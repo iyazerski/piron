@@ -23,6 +23,7 @@ pub const FRAME: Duration = Duration::from_millis(150);
 const OUT_QUEUE: usize = 64;
 
 pub const MAX_LINE: u64 = 64 << 20;
+const MAX_RETAINED_LINE: usize = 64 << 10;
 
 pub fn bind(path: &Path) -> Result<UnixListener> {
     match std::os::unix::net::UnixStream::connect(path) {
@@ -77,7 +78,11 @@ async fn connection(engine: Engine, stream: UnixStream) {
         while calls.try_join_next().is_some() {}
         while subscriptions.try_join_next().is_some() {}
         handles.retain(|_, handle| !handle.is_finished());
-        line.clear();
+        if line.capacity() > MAX_RETAINED_LINE {
+            line = Vec::new();
+        } else {
+            line.clear();
+        }
         match (&mut reader)
             .take(MAX_LINE + 1)
             .read_until(b'\n', &mut line)

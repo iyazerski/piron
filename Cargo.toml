@@ -54,6 +54,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 dispatch2 = { version = "0.3", default-features = false, features = ["alloc"] }
 libc = "0.2"
 linkify = "0.12"
+memchr = "2"
+rustc-hash = "2"
+smallvec = "1"
 notify = { version = "9", default-features = false }
 piron-json-file = { path = "crates/json-file" }
 piron-prompt = { path = "crates/prompt" }

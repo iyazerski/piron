@@ -309,11 +309,17 @@ async fn reap(mut child: Child, exited: watch::Sender<Option<Option<ExitStatus>>
     exited.send_replace(Some(status.ok()));
 }
 
+const MAX_RETAINED_LINE: usize = 64 << 10;
+
 async fn read(stdout: ChildStdout, pending: Pending, events: mpsc::Sender<Event>) {
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
     loop {
-        line.clear();
+        if line.capacity() > MAX_RETAINED_LINE {
+            line = Vec::new();
+        } else {
+            line.clear();
+        }
         match reader.read_until(b'\n', &mut line).await {
             Ok(0) => break,
             Ok(_) => {}

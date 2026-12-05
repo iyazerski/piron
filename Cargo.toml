@@ -125,3 +125,6 @@ undocumented_unsafe_blocks = "warn"
 # leaving it running with a poisoned lock and failing every call.
 [profile.release]
 panic = "abort"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

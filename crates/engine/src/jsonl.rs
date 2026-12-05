@@ -12,7 +12,11 @@ pub(crate) fn open(path: &Path) -> Result<(BufReader<File>, u64, SystemTime)> {
     let meta = file
         .metadata()
         .with_context(|| format!("reading {}", path.display()))?;
-    Ok((BufReader::new(file), meta.len(), meta.modified()?))
+    Ok((
+        BufReader::with_capacity(64 << 10, file),
+        meta.len(),
+        meta.modified()?,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

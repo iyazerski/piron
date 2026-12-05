@@ -106,7 +106,7 @@ impl Runtime {
     }
 
     fn save(&self) -> Result<()> {
-        piron_json_file::save(&self.path, &self.processes)
+        piron_json_file::save_compact(&self.path, &self.processes)
     }
 }
 

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -191,13 +192,38 @@ impl Summary {
             if let Ok(entry) = serde_json::from_slice::<Entry>(buf) {
                 self.add(entry);
             }
+            if buf.capacity() > 64 << 10 {
+                *buf = Vec::new();
+            }
         }
         Ok(())
     }
 
-    fn add(&mut self, entry: Entry) {
-        if entry.id.is_some() {
-            self.leaf = entry.id;
+    fn set_model(&mut self, provider: &str, model: &str) {
+        let same = self.model.as_deref().is_some_and(|cur| {
+            cur.len() == provider.len() + 1 + model.len()
+                && cur.starts_with(provider)
+                && cur.as_bytes()[provider.len()] == b'/'
+                && cur.ends_with(model)
+        });
+        if !same {
+            let mut next = String::with_capacity(provider.len() + 1 + model.len());
+            next.push_str(provider);
+            next.push('/');
+            next.push_str(model);
+            self.model = Some(next);
+        }
+    }
+
+    fn add(&mut self, entry: Entry<'_>) {
+        if let Some(id) = entry.id {
+            match &mut self.leaf {
+                Some(leaf) => {
+                    leaf.clear();
+                    leaf.push_str(&id);
+                }
+                None => self.leaf = Some(id.into_owned()),
+            }
         }
         match entry.kind {
             Kind::SessionInfo => {
@@ -213,12 +239,14 @@ impl Summary {
             }
             Kind::ModelChange => {
                 if let (Some(provider), Some(model)) = (entry.provider, entry.model_id) {
-                    self.model = Some(format!("{provider}/{model}"));
+                    self.set_model(&provider, &model);
                 }
             }
             Kind::ThinkingLevelChange => {
-                if entry.thinking_level.is_some() {
-                    self.thinking = entry.thinking_level;
+                if let Some(level) = entry.thinking_level
+                    && self.thinking.as_deref() != Some(level.as_ref())
+                {
+                    self.thinking = Some(level.into_owned());
                 }
             }
             Kind::Compaction => {
@@ -252,7 +280,7 @@ impl Summary {
         }
         if message.role == Role::Assistant {
             if let (Some(provider), Some(model)) = (message.provider, message.model) {
-                self.model = Some(format!("{provider}/{model}"));
+                self.set_model(&provider, &model);
             }
             // pi's estimate skips answers that failed, were stopped, or report no
             // usage.
@@ -292,16 +320,19 @@ impl Summary {
 struct Entry<'a> {
     #[serde(rename = "type")]
     kind: Kind,
-    id: Option<String>,
+    #[serde(borrow)]
+    id: Option<Cow<'a, str>>,
     timestamp: Option<DateTime<Utc>>,
-    name: Option<String>,
+    #[serde(borrow)]
+    name: Option<Cow<'a, str>>,
     #[serde(borrow)]
     message: Option<Message<'a>>,
-    provider: Option<String>,
-    #[serde(rename = "modelId")]
-    model_id: Option<String>,
-    #[serde(rename = "thinkingLevel")]
-    thinking_level: Option<String>,
+    #[serde(borrow)]
+    provider: Option<Cow<'a, str>>,
+    #[serde(borrow, rename = "modelId")]
+    model_id: Option<Cow<'a, str>>,
+    #[serde(borrow, rename = "thinkingLevel")]
+    thinking_level: Option<Cow<'a, str>>,
     usage: Option<Usage>,
 }
 
@@ -313,8 +344,10 @@ struct Message<'a> {
     content: Option<&'a RawValue>,
     timestamp: Option<i64>,
     stop_reason: Option<StopReason>,
-    provider: Option<String>,
-    model: Option<String>,
+    #[serde(borrow)]
+    provider: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    model: Option<Cow<'a, str>>,
     usage: Option<Usage>,
 }
 

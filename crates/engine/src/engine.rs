@@ -102,6 +102,8 @@ struct Inner {
     titler: Arc<Titler>,
     /// Hold through persistence so concurrent settings writes land in order.
     settings: Mutex<Settings>,
+    /// Serialize background index saves so older snapshots never overwrite newer ones.
+    index_save: tokio::sync::Mutex<()>,
     turns: Arc<Turns>,
     catalog: Catalog,
     relay: Mutex<Option<AbortHandle>>,
@@ -404,6 +406,7 @@ impl Engine {
             watching: watching.abort_handle(),
             titler: Arc::new(Titler::new(config.pi.clone())),
             settings: Mutex::new(settings),
+            index_save: tokio::sync::Mutex::default(),
             relay: Mutex::default(),
             phones,
             phone_links: Mutex::default(),
@@ -1114,7 +1117,7 @@ impl Engine {
                 chat.changed();
             }
         }
-        self.save_index()?;
+        self.save_index().await?;
         self.changed();
         Ok(())
     }
@@ -1158,7 +1161,7 @@ impl Engine {
         }
         self.0.jobs.cancel_chat(id);
         self.0.turns.forget(id)?;
-        self.save_index()?;
+        self.save_index().await?;
         self.changed();
         // Folders of live sessions and drafts are referenced or about to be; only orphans need a scan.
         let engine = self.clone();
@@ -1863,7 +1866,7 @@ impl Engine {
                 index.set_interrupted(&id);
             }
         }
-        self.save_index()
+        self.save_index().await
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -1990,7 +1993,7 @@ impl Engine {
                             | Event::CompactionStart { .. }
                             | Event::CompactionEnd { .. }
                     );
-                    if let Err(e) = self.apply(&id, &pi, event) {
+                    if let Err(e) = self.apply(&id, &pi, event).await {
                         eprintln!("chat {id}: {e:#}");
                     }
                     if lifecycle {
@@ -2044,7 +2047,7 @@ impl Engine {
         }
     }
 
-    fn apply(&self, id: &str, pi: &Arc<Pi>, event: Event) -> Result<()> {
+    async fn apply(&self, id: &str, pi: &Arc<Pi>, event: Event) -> Result<()> {
         if let Event::ExtensionUiRequest {
             method,
             status_key,
@@ -2058,134 +2061,141 @@ impl Engine {
             }
             return Ok(());
         }
-        let mut state = self.state();
-        let State {
-            index,
-            runtime,
-            chats,
-            ..
-        } = &mut *state;
-        let Some(chat) = chats.get_mut(id) else {
-            return Ok(());
-        };
-        if !chat
-            .process
-            .as_ref()
-            .is_some_and(|r| Arc::ptr_eq(&r.pi, pi))
-        {
-            return Ok(());
-        }
-        if let Event::MessageStart { message } | Event::MessageEnd { message } = &event {
-            chat.sent(message);
-            if let Some(run) = chat.run.as_mut().filter(|run| run.key.is_none())
-                && (message["role"] == "user"
-                    || (message["role"] == "custom" && message["customType"] == jobs::CUSTOM_TYPE))
-            {
-                run.key = message["timestamp"].as_i64();
-                chat.latest_turn = run.key;
-                chat.turns_revision += 1;
-            }
-        }
-        let mut finish = false;
-        let mut alert = None;
-        let mut settled = None;
-        let running = chat.process.as_mut().expect("checked above");
-        let (view_changed, list_changed) = match event {
-            Event::ExtensionUiRequest {
-                id: question,
-                method,
-                title,
-                message,
-                options,
-                prefill,
-                timeout,
+        let (list_changed, alert, finish, settled) = {
+            let mut state = self.state();
+            let State {
+                index,
+                runtime,
+                chats,
                 ..
-            } => {
-                let dialog = match method.as_str() {
-                    "select" => Dialog::Select,
-                    "confirm" => Dialog::Confirm,
-                    "input" => Dialog::Input,
-                    "editor" => Dialog::Editor,
-                    _ => return Ok(()),
-                };
-                if running.questions.is_empty() {
-                    alert = Some(AlertKind::Input);
+            } = &mut *state;
+            let Some(chat) = chats.get_mut(id) else {
+                return Ok(());
+            };
+            if !chat
+                .process
+                .as_ref()
+                .is_some_and(|r| Arc::ptr_eq(&r.pi, pi))
+            {
+                return Ok(());
+            }
+            if let Event::MessageStart { message } | Event::MessageEnd { message } = &event {
+                chat.sent(message);
+                if let Some(run) = chat.run.as_mut().filter(|run| run.key.is_none())
+                    && (message["role"] == "user"
+                        || (message["role"] == "custom"
+                            && message["customType"] == jobs::CUSTOM_TYPE))
+                {
+                    run.key = message["timestamp"].as_i64();
+                    chat.latest_turn = run.key;
+                    chat.turns_revision += 1;
                 }
-                if let Some(timeout) = timeout {
-                    let wait = Duration::from_millis(timeout);
-                    let expire =
-                        self.clone()
-                            .expire(id.to_owned(), pi.clone(), question.clone(), wait);
-                    tokio::spawn(expire);
-                }
-                running.questions.push(Question {
+            }
+            let mut finish = false;
+            let mut alert = None;
+            let mut settled = None;
+            let running = chat.process.as_mut().expect("checked above");
+            let (view_changed, list_changed) = match event {
+                Event::ExtensionUiRequest {
                     id: question,
-                    dialog,
-                    title: title.unwrap_or_default(),
+                    method,
+                    title,
                     message,
-                    options: options.unwrap_or_default(),
+                    options,
                     prefill,
-                });
-                (true, true)
-            }
-            Event::SessionInfoChanged { .. } => {
-                if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
-                    index.refresh_file(&path)?;
-                }
-                (true, true)
-            }
-            event => {
-                enum Side {
-                    Start,
-                    Compaction,
-                    Settled(bool),
-                    None,
-                }
-                let side = match &event {
-                    Event::AgentStart => Side::Start,
-                    Event::CompactionStart { .. } | Event::CompactionEnd { .. } => Side::Compaction,
-                    Event::AgentSettled { aborted } => Side::Settled(*aborted),
-                    _ => Side::None,
-                };
-                let working = running.live.working();
-                let mut view_changed = running.live.apply(event);
-                let mut list_changed = running.live.working() != working;
-                match side {
-                    Side::Start => runtime.set_running(id, true)?,
-                    Side::Compaction => runtime.set_running(id, running.live.working())?,
-                    Side::Settled(aborted) => {
-                        settled = Some(aborted);
-                        if !aborted {
-                            let failed = running.live.failure().is_some();
-                            if failed || (chat.waiting.is_empty() && chat.job_results.is_empty()) {
-                                alert = Some(if failed {
-                                    AlertKind::Failed
-                                } else {
-                                    AlertKind::Finished
-                                });
-                            }
-                        }
-                        runtime.set_running(id, false)?;
-                        if let Some(run) = chat.run.as_mut() {
-                            run.settled = true;
-                            finish = true;
-                        }
-                        if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
-                            index.refresh_file(&path)?;
-                        }
-                        running.live.clear_messages();
-                        list_changed = true;
-                        view_changed = true;
+                    timeout,
+                    ..
+                } => {
+                    let dialog = match method.as_str() {
+                        "select" => Dialog::Select,
+                        "confirm" => Dialog::Confirm,
+                        "input" => Dialog::Input,
+                        "editor" => Dialog::Editor,
+                        _ => return Ok(()),
+                    };
+                    if running.questions.is_empty() {
+                        alert = Some(AlertKind::Input);
                     }
-                    Side::None => {}
+                    if let Some(timeout) = timeout {
+                        let wait = Duration::from_millis(timeout);
+                        let expire =
+                            self.clone()
+                                .expire(id.to_owned(), pi.clone(), question.clone(), wait);
+                        tokio::spawn(expire);
+                    }
+                    running.questions.push(Question {
+                        id: question,
+                        dialog,
+                        title: title.unwrap_or_default(),
+                        message,
+                        options: options.unwrap_or_default(),
+                        prefill,
+                    });
+                    (true, true)
                 }
-                (view_changed, list_changed)
+                Event::SessionInfoChanged { .. } => {
+                    if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
+                        index.refresh_file(&path)?;
+                    }
+                    (true, true)
+                }
+                event => {
+                    enum Side {
+                        Start,
+                        Compaction,
+                        Settled(bool),
+                        None,
+                    }
+                    let side = match &event {
+                        Event::AgentStart => Side::Start,
+                        Event::CompactionStart { .. } | Event::CompactionEnd { .. } => {
+                            Side::Compaction
+                        }
+                        Event::AgentSettled { aborted } => Side::Settled(*aborted),
+                        _ => Side::None,
+                    };
+                    let working = running.live.working();
+                    let mut view_changed = running.live.apply(event);
+                    let mut list_changed = running.live.working() != working;
+                    match side {
+                        Side::Start => runtime.set_running(id, true)?,
+                        Side::Compaction => runtime.set_running(id, running.live.working())?,
+                        Side::Settled(aborted) => {
+                            settled = Some(aborted);
+                            if !aborted {
+                                let failed = running.live.failure().is_some();
+                                if failed
+                                    || (chat.waiting.is_empty() && chat.job_results.is_empty())
+                                {
+                                    alert = Some(if failed {
+                                        AlertKind::Failed
+                                    } else {
+                                        AlertKind::Finished
+                                    });
+                                }
+                            }
+                            runtime.set_running(id, false)?;
+                            if let Some(run) = chat.run.as_mut() {
+                                run.settled = true;
+                                finish = true;
+                            }
+                            if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
+                                index.refresh_file(&path)?;
+                            }
+                            running.live.clear_messages();
+                            list_changed = true;
+                            view_changed = true;
+                        }
+                        Side::None => {}
+                    }
+                    (view_changed, list_changed)
+                }
+            };
+            if view_changed {
+                chat.changed();
             }
+            (list_changed, alert, finish, settled)
         };
-        if view_changed {
-            chat.changed();
-        }
-        drop(state);
         if let Some(kind) = alert {
             self.alert(id, kind);
         }
@@ -2198,7 +2208,7 @@ impl Engine {
             });
         }
         if let Some(aborted) = settled {
-            self.save_index()?;
+            self.save_index().await?;
             if !aborted && self.live_of(id, pi, |live| live.failure().is_none()) == Some(true) {
                 self.queue_soon(id);
             }
@@ -2423,9 +2433,11 @@ impl Engine {
         self.changed();
     }
 
-    fn save_index(&self) -> Result<()> {
+    async fn save_index(&self) -> Result<()> {
+        let _saving = self.0.index_save.lock().await;
+        let index = self.state().index.clone();
         let path = self.0.config.state_dir.join("index.json");
-        self.state().index.save(&path)
+        tokio::task::spawn_blocking(move || index.save(&path)).await?
     }
 
     fn changed(&self) {

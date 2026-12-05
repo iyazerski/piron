@@ -235,7 +235,7 @@ impl Turns {
             .parent()
             .expect("a run's file is in its session's folder");
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        piron_json_file::save(&path, run)?;
+        piron_json_file::save_compact(&path, run)?;
         {
             let mut cache = self.lock();
             cache.saves += 1;

@@ -139,7 +139,7 @@ pub fn run(opts: Opts) -> Result<()> {
         .then(|| VERSION.to_owned());
     let onboarding_changed = prefs.note_onboarding_default(existed);
     if (prefs.last_version != previous_version || onboarding_changed)
-        && let Err(e) = piron_json_file::save(&prefs_path, &prefs)
+        && let Err(e) = piron_json_file::save_compact(&prefs_path, &prefs)
     {
         eprintln!("{e:#}");
     }
@@ -317,7 +317,7 @@ pub fn run(opts: Opts) -> Result<()> {
         ]
     });
     let prefs_path = opts.state_dir.join("ui.json");
-    if let Err(e) = piron_json_file::save(&prefs_path, &*last_prefs.borrow()) {
+    if let Err(e) = piron_json_file::save_compact(&prefs_path, &*last_prefs.borrow()) {
         eprintln!("{e:#}");
     }
     drop(rt);

@@ -235,7 +235,7 @@ impl Phones {
                     .lock()
                     .expect("the replays lock isn't poisoned");
                 replays.check(&opened, seal::now_ms())?;
-                piron_json_file::save(&phone.replays_path, &*replays)?;
+                piron_json_file::save_compact(&phone.replays_path, &*replays)?;
             }
             Ok((phone, opened))
         })
@@ -344,7 +344,7 @@ impl Link {
             relay: self.relay.clone(),
             secrets,
         };
-        piron_json_file::save(&Self::path(state_dir), &saved)
+        piron_json_file::save_compact(&Self::path(state_dir), &saved)
     }
 
     pub fn remove(state_dir: &Path, store: SecretStore) -> Result<()> {

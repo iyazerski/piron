@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Write};
+use std::io::{BufWriter, ErrorKind, Write};
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
@@ -23,7 +23,24 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     save_bytes(path, &serde_json::to_vec_pretty(value)?)
 }
 
+/// Stream compact JSON directly to the temp file without buffering the whole payload in RAM.
+pub fn save_compact<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    save_with(path, |file| {
+        let mut writer = BufWriter::with_capacity(64 << 10, file);
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
+        Ok(())
+    })
+}
+
 pub fn save_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+    save_with(path, |file| {
+        file.write_all(bytes)?;
+        Ok(())
+    })
+}
+
+fn save_with(path: &Path, write_fn: impl FnOnce(&mut std::fs::File) -> Result<()>) -> Result<()> {
     // Per process and write, so two runs (say, `--install` and the agent),
     // or two tasks in one, can't share it.
     static WRITES: AtomicU64 = AtomicU64::new(0);
@@ -44,7 +61,7 @@ pub fn save_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = options
         .open(&tmp)
         .with_context(|| format!("writing {}", tmp.display()))?;
-    file.write_all(bytes)?;
+    write_fn(&mut file)?;
     file.sync_all()?;
     std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
 }

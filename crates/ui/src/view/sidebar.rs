@@ -1,19 +1,62 @@
-use chrono::Utc;
-use rune::{El, col, el, row, text};
+use std::hash::{Hash, Hasher};
+
+use chrono::{DateTime, Utc};
+use rune::{El, col, el, memo, row, text};
 use rune_kit::shell::{ROW_HEIGHT, RowStatus, Sidebar, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use rustc_hash::FxHasher;
 
 use super::icons;
 use super::list;
 use super::widgets::{busy, dot, tones};
-use crate::app::{GROUP_CHATS, State, project_drop_key};
+use crate::app::{GROUP_CHATS, ListFilter, State, project_drop_key};
 use crate::data::{Chat, Status};
 use crate::labels::ago;
+use crate::prefs::Prefs;
 
 const NAME_X: f32 = 16.0 + 6.0;
 
 pub fn view(s: &State, k: &Kit) -> El {
+    let now = Utc::now();
     let on_new = s.chat().is_some_and(|p| p.draft().is_some());
+    let selected_chat = s.chat().and_then(|p| p.existing()).map(|c| c.id.as_str());
+    let time_bucket = if s.list.filter == ListFilter::Recent {
+        now.timestamp() / 5
+    } else {
+        now.timestamp() / 60
+    };
+    let version = {
+        let mut h = FxHasher::default();
+        k.ty.ui.size.to_bits().hash(&mut h);
+        on_new.hash(&mut h);
+        selected_chat.hash(&mut h);
+        s.engine_starting.hash(&mut h);
+        s.list.error.hash(&mut h);
+        s.list.filter.hash(&mut h);
+        s.list.query.hash(&mut h);
+        s.list.drag_chat.hash(&mut h);
+        s.list.drop_project.hash(&mut h);
+        if !s.list.more.is_empty() {
+            let mut more: Vec<(&str, usize)> = s
+                .list
+                .more
+                .iter()
+                .map(|(key, &limit)| (key.as_str(), limit))
+                .collect();
+            more.sort_unstable_by_key(|(key, _)| *key);
+            more.hash(&mut h);
+        }
+        s.list.chats.hash(&mut h);
+        let prefs = s.prefs.borrow();
+        prefs.collapsed.hash(&mut h);
+        prefs.seen_rev().hash(&mut h);
+        time_bucket.hash(&mut h);
+        h.finish()
+    };
+    memo("sidebar", version, || build_view(s, k, on_new, now))
+}
+
+fn build_view(s: &State, k: &Kit, on_new: bool, now: DateTime<Utc>) -> El {
     let search = if s.list.query.focused || !s.list.query.text.is_empty() {
         list::search_field(s, k)
     } else {
@@ -62,14 +105,17 @@ pub fn view(s: &State, k: &Kit) -> El {
             return bar.child(waiting).build(k);
         }
     };
-    let shown = list::filtered(s);
+    let shown = list::filtered(s, now);
     if let Some(why) = list::none_shown(s, chats, &shown) {
         return bar.child(list::empty(k, why)).build(k);
     }
+    let prefs = s.prefs.borrow();
     if !s.list.query.text.trim().is_empty() {
         return shown
             .into_iter()
-            .fold(bar, |bar, c| bar.child(chat_row(s, k, c, true)))
+            .fold(bar, |bar, c| {
+                bar.child(chat_row(s, &prefs, k, c, true, now))
+            })
             .build(k);
     }
     bar = bar.child(
@@ -82,16 +128,23 @@ pub fn view(s: &State, k: &Kit) -> El {
             .key("projects"),
     );
     for (key, items) in list::groups(shown) {
-        bar = bar.child(project(s, k, key, &items));
+        bar = bar.child(project(s, &prefs, k, key, &items, now));
     }
     bar.build(k)
 }
 
-fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
+fn project(
+    s: &State,
+    prefs: &Prefs,
+    k: &Kit,
+    key: &str,
+    items: &[&Chat],
+    now: DateTime<Utc>,
+) -> El {
     let project = items[0].project.as_ref();
     let name = project.map_or("No project", |p| p.name.as_str());
-    let collapsed = s.prefs.borrow().collapsed.contains(&key);
-    let toggle = key.clone();
+    let collapsed = prefs.collapsed.contains(key);
+    let toggle = key.to_owned();
     let id = project.map(|p| p.id.clone());
     let folder = SidebarRow::new(name)
         .icon(if collapsed {
@@ -122,9 +175,9 @@ fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
         .expanded(!collapsed)
         .key("folder");
     let mut out = col()
-        .key(project_drop_key(&key))
+        .key(project_drop_key(key))
         .radius(8.0)
-        .fill(if s.list.drop_project.as_ref() == Some(&key) {
+        .fill(if s.list.drop_project.as_deref() == Some(key) {
             k.c.text_accent.alpha(0.1)
         } else {
             rune::Color::TRANSPARENT
@@ -137,9 +190,15 @@ fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
     if collapsed {
         return out;
     }
-    let limit = s.list.more.get(&key).copied().unwrap_or(GROUP_CHATS);
-    out = out.children(items.iter().take(limit).map(|c| chat_row(s, k, c, false)));
+    let limit = s.list.more.get(key).copied().unwrap_or(GROUP_CHATS);
+    out = out.children(
+        items
+            .iter()
+            .take(limit)
+            .map(|c| chat_row(s, prefs, k, c, false, now)),
+    );
     if items.len() > limit {
+        let more_key = key.to_owned();
         let more = row()
             .w_full()
             .h(ROW_HEIGHT)
@@ -153,16 +212,23 @@ fn project(s: &State, k: &Kit, key: String, items: &[&Chat]) -> El {
                 .role("button")
                 .label(format!("Show more chats in {name}"))
                 .on_press(move |s: &mut State| {
-                    *s.list.more.entry(key.clone()).or_insert(GROUP_CHATS) += GROUP_CHATS;
+                    *s.list.more.entry(more_key.clone()).or_insert(GROUP_CHATS) += GROUP_CHATS;
                 }),
         );
     }
     out
 }
 
-fn chat_row(s: &State, k: &Kit, c: &Chat, with_project: bool) -> El {
+fn chat_row(
+    s: &State,
+    prefs: &Prefs,
+    k: &Kit,
+    c: &Chat,
+    with_project: bool,
+    now: DateTime<Utc>,
+) -> El {
     let t = tones(k);
-    let unseen = list::is_done(s, c);
+    let unseen = list::is_done_with(prefs, c);
     let (status, said) = match c.status {
         // Not `RowStatus::Busy`: its spinner redraws the window at 60 frames a second.
         Status::Working => (Some(RowStatus::Other(busy(12.0, k))), Some("Working")),
@@ -175,7 +241,7 @@ fn chat_row(s: &State, k: &Kit, c: &Chat, with_project: bool) -> El {
     let id = c.id.clone();
     let mut r = SidebarRow::new(c.title());
     if c.status != Status::Working {
-        r = r.detail(ago(c.active_at(), Utc::now()));
+        r = r.detail(ago(c.active_at(), now));
     }
     r = r
         .selected(s.shows_chat(&c.id))

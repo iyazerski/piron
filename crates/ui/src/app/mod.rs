@@ -171,7 +171,7 @@ pub struct ListState {
     stale: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ListFilter {
     #[default]
     All,
@@ -594,8 +594,13 @@ impl State {
                 match result {
                     Ok(mut got) => {
                         got.chats.sort_by_key(|c| std::cmp::Reverse(c.active_at()));
-                        let primed = s.prefs.borrow_mut().prime(&got.chats);
-                        if primed {
+                        let mut prefs = s.prefs.borrow_mut();
+                        let mut changed = prefs.prime(&got.chats);
+                        if got.total == got.chats.len() {
+                            changed |= prefs.prune_seen(&got.chats);
+                        }
+                        drop(prefs);
+                        if changed {
                             s.save_prefs();
                         }
                         s.list.chats = Some(got.chats);

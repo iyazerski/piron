@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: String,
@@ -19,7 +19,7 @@ pub struct Chat {
     pub first_prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
     Idle,
@@ -29,7 +29,7 @@ pub enum Status {
     Interrupted,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 pub struct Project {
     pub id: String,
     pub name: String,
@@ -57,6 +57,8 @@ impl Chat {
 
 #[derive(Debug, Deserialize)]
 pub struct Chats {
+    #[serde(default)]
+    pub total: usize,
     pub chats: Vec<Chat>,
 }
 

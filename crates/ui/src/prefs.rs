@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 
 use super::data::Chat;
@@ -12,6 +13,8 @@ const SHORTCUT: &str = "ctrl+alt+space";
 #[serde(default)]
 pub struct Prefs {
     seen: BTreeMap<String, Option<DateTime<Utc>>>,
+    #[serde(skip)]
+    seen_rev: u64,
     pub collapsed: BTreeSet<String>,
     pub new_chat: NewChat,
     pub shortcut: Option<String>,
@@ -38,6 +41,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             seen: BTreeMap::new(),
+            seen_rev: 0,
             collapsed: BTreeSet::new(),
             new_chat: NewChat::default(),
             shortcut: Some(SHORTCUT.to_owned()),
@@ -195,6 +199,10 @@ impl Prefs {
         self.onboarding_done != Some(true)
     }
 
+    pub fn seen_rev(&self) -> u64 {
+        self.seen_rev
+    }
+
     #[must_use]
     pub fn prime(&mut self, chats: &[Chat]) -> bool {
         let mut changed = false;
@@ -204,7 +212,23 @@ impl Prefs {
                 changed = true;
             }
         }
+        if changed {
+            self.seen_rev = self.seen_rev.wrapping_add(1);
+        }
         changed
+    }
+
+    #[must_use]
+    pub fn prune_seen(&mut self, chats: &[Chat]) -> bool {
+        let live: FxHashSet<&str> = chats.iter().map(|c| c.id.as_str()).collect();
+        let before = self.seen.len();
+        self.seen.retain(|id, _| live.contains(id.as_str()));
+        if self.seen.len() != before {
+            self.seen_rev = self.seen_rev.wrapping_add(1);
+            true
+        } else {
+            false
+        }
     }
 
     #[must_use]
@@ -212,7 +236,12 @@ impl Prefs {
         let Some(at) = chat.last_message_at else {
             return false;
         };
-        self.seen.insert(chat.id.clone(), Some(at)) != Some(Some(at))
+        if self.seen.insert(chat.id.clone(), Some(at)) != Some(Some(at)) {
+            self.seen_rev = self.seen_rev.wrapping_add(1);
+            true
+        } else {
+            false
+        }
     }
 
     pub fn unseen(&self, chat: &Chat) -> bool {

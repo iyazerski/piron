@@ -171,6 +171,30 @@ impl State {
             Vec::new()
         };
         chat.page = Some(page);
+        if chat.thumbs.len() > 64 {
+            let visible: rustc_hash::FxHashSet<&str> = chat
+                .before
+                .iter()
+                .chain(chat.page.iter().flatten())
+                .map(|m| m.id.as_str())
+                .collect();
+            chat.thumbs
+                .retain(|(id, _), _| visible.contains(id.as_str()));
+        }
+        if chat.tool_outputs.len() > 64 {
+            let visible: rustc_hash::FxHashSet<&str> = chat
+                .before
+                .iter()
+                .chain(chat.page.iter().flatten())
+                .flat_map(|m| &m.parts)
+                .filter_map(|p| match p {
+                    Part::Tool { id, .. } => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect();
+            chat.tool_outputs
+                .retain(|id, _| visible.contains(id.as_str()));
+        }
         chat.confirm_pending(frame.run.as_ref());
         if chat.question.as_ref().map(|q| &q.dialog.id)
             != frame.pending_input.as_ref().map(|d| &d.id)

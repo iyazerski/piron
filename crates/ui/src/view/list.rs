@@ -113,7 +113,7 @@ pub(super) fn search_field(s: &State, k: &Kit) -> El {
             if key.key != rune::Key::Enter {
                 return false;
             }
-            let first = filtered(s).first().map(|c| c.id.clone());
+            let first = filtered(s, Utc::now()).first().map(|c| c.id.clone());
             if let Some(id) = first {
                 s.open_chat(id);
                 tx.blur();
@@ -145,38 +145,58 @@ pub(super) fn empty(k: &Kit, why: &str) -> El {
         .child(text(why).font(k.ty.ui).color(k.c.text_muted).wrap())
 }
 
-pub(super) fn filtered(s: &State) -> Vec<&Chat> {
-    let q = s.list.query.text.trim().to_lowercase();
-    let now = Utc::now();
+pub(super) fn filtered(s: &State, now: DateTime<Utc>) -> Vec<&Chat> {
+    let trimmed = s.list.query.text.trim();
+    let ascii = trimmed.is_ascii();
+    let lower = (!trimmed.is_empty() && !ascii).then(|| trimmed.to_lowercase());
+    let prefs = s.prefs.borrow();
     s.list
         .chats
         .iter()
         .flatten()
-        .filter(|c| keeps(s, c, now) && (q.is_empty() || matches(c, &q)))
+        .filter(|c| {
+            keeps(s.list.filter, &prefs, c, now)
+                && (trimmed.is_empty() || matches_query(c, trimmed, lower.as_deref()))
+        })
         .collect()
 }
 
-fn keeps(s: &State, c: &Chat, now: DateTime<Utc>) -> bool {
-    match s.list.filter {
+fn keeps(filter: ListFilter, prefs: &crate::prefs::Prefs, c: &Chat, now: DateTime<Utc>) -> bool {
+    match filter {
         ListFilter::All => true,
         ListFilter::Working => c.is_working(),
-        ListFilter::Done => is_done(s, c),
+        ListFilter::Done => is_done_with(prefs, c),
         ListFilter::Recent => now - c.active_at() <= RECENT,
     }
 }
 
-pub(super) fn is_done(s: &State, c: &Chat) -> bool {
-    matches!(c.status, Status::Idle) && s.prefs.borrow().unseen(c)
+pub(super) fn is_done_with(prefs: &crate::prefs::Prefs, c: &Chat) -> bool {
+    matches!(c.status, Status::Idle) && prefs.unseen(c)
 }
 
-fn matches(c: &Chat, q: &str) -> bool {
+fn contains_ascii_ci(hay: &str, needle: &str) -> bool {
+    let h = hay.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if h.len() < n.len() {
+        return false;
+    }
+    h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
+fn matches_query(c: &Chat, trimmed: &str, lower: Option<&str>) -> bool {
     let project = c.project.as_ref().map_or("", |p| p.name.as_str());
     let hay = [
         c.title(),
         project,
         c.last_message_preview.as_deref().unwrap_or_default(),
     ];
-    hay.iter().any(|h| h.to_lowercase().contains(q))
+    match lower {
+        None => hay.iter().any(|h| contains_ascii_ci(h, trimmed)),
+        Some(q) => hay.iter().any(|h| h.to_lowercase().contains(q)),
+    }
 }
 
 pub(super) fn none_shown(s: &State, chats: &[Chat], shown: &[&Chat]) -> Option<&'static str> {
@@ -197,39 +217,50 @@ pub(super) fn none_shown(s: &State, chats: &[Chat], shown: &[&Chat]) -> Option<&
     })
 }
 
-pub(super) fn groups(chats: Vec<&Chat>) -> Vec<(String, Vec<&Chat>)> {
-    let mut groups: Vec<(String, Vec<&Chat>)> = Vec::new();
+pub(super) fn groups<'a>(chats: Vec<&'a Chat>) -> Vec<(&'a str, Vec<&'a Chat>)> {
+    let mut groups: Vec<(&'a str, Vec<&'a Chat>)> = Vec::new();
+    let mut index: rustc_hash::FxHashMap<&'a str, usize> = rustc_hash::FxHashMap::default();
     for c in chats {
-        let key = c
-            .project
-            .as_ref()
-            .map_or_else(|| "home".to_owned(), |p| p.id.clone());
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, items)) => items.push(c),
-            None => groups.push((key, vec![c])),
+        let key = c.project.as_ref().map_or("home", |p| p.id.as_str());
+        if let Some(&at) = index.get(key) {
+            groups[at].1.push(c);
+        } else {
+            index.insert(key, groups.len());
+            groups.push((key, vec![c]));
         }
     }
     groups
 }
 
 fn rows(s: &State, k: &Kit, chats: &[Chat]) -> Vec<El> {
-    let shown = filtered(s);
+    let now = Utc::now();
+    let shown = filtered(s, now);
     if let Some(why) = none_shown(s, chats, &shown) {
         return vec![empty(k, why)];
     }
+    let prefs = s.prefs.borrow();
     if !s.list.query.text.trim().is_empty() {
-        return shown.into_iter().map(|c| chat_row(s, k, c, true)).collect();
+        return shown
+            .into_iter()
+            .map(|c| chat_row(s, &prefs, k, c, true, now))
+            .collect();
     }
     let mut out = Vec::new();
     for (key, items) in groups(shown) {
-        let collapsed = s.prefs.borrow().collapsed.contains(&key);
-        out.push(section(s, k, &key, &items, collapsed));
+        let collapsed = prefs.collapsed.contains(key);
+        out.push(section(s, k, key, &items, collapsed));
         if collapsed {
             continue;
         }
-        let limit = s.list.more.get(&key).copied().unwrap_or(GROUP_CHATS);
+        let limit = s.list.more.get(key).copied().unwrap_or(GROUP_CHATS);
         let hidden = items.len().saturating_sub(limit);
-        out.extend(items.iter().take(limit).map(|c| chat_row(s, k, c, false)));
+        out.extend(
+            items
+                .iter()
+                .take(limit)
+                .map(|c| chat_row(s, &prefs, k, c, false, now)),
+        );
+        let key = key.to_owned();
         if hidden > 0 {
             out.push(
                 row().key(format!("more-{key}")).w_full().pl(2.0).child(
@@ -295,10 +326,17 @@ fn section(s: &State, k: &Kit, key: &str, items: &[&Chat], collapsed: bool) -> E
         })
 }
 
-fn chat_row(s: &State, k: &Kit, c: &Chat, with_project: bool) -> El {
+fn chat_row(
+    s: &State,
+    prefs: &crate::prefs::Prefs,
+    k: &Kit,
+    c: &Chat,
+    with_project: bool,
+    now: DateTime<Utc>,
+) -> El {
     let t = tones(k);
     let status = c.status;
-    let unseen = is_done(s, c);
+    let unseen = is_done_with(prefs, c);
     let corner = match status {
         Status::Working => row()
             .gap(5.0)
@@ -312,7 +350,7 @@ fn chat_row(s: &State, k: &Kit, c: &Chat, with_project: bool) -> El {
             labelled(k, icon(&icons::CHECK, 12.0).color(t.done), "Done", t.done)
         }
         Status::Idle => row().child(
-            text(ago(c.active_at(), Utc::now()))
+            text(ago(c.active_at(), now))
                 .font(k.ty.small)
                 .color(k.c.text_muted),
         ),

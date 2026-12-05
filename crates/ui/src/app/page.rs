@@ -412,10 +412,21 @@ impl Existing {
 
 impl Pending {
     fn matches(&self, m: &Message) -> bool {
-        m.role == Role::User
-            && m.created_at >= self.at - CLOCK_SLACK_MS
-            && m.text().trim() == self.text
-            && m.images().count() == self.images.len()
+        if m.role != Role::User
+            || m.created_at < self.at - CLOCK_SLACK_MS
+            || m.images().count() != self.images.len()
+        {
+            return false;
+        }
+        let mut texts = m.parts.iter().filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        });
+        match (texts.next(), texts.next()) {
+            (None, _) => self.text.is_empty(),
+            (Some(only), None) => only.trim() == self.text,
+            (Some(_), Some(_)) => m.text().trim() == self.text,
+        }
     }
 }
 

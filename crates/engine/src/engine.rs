@@ -613,7 +613,7 @@ impl Engine {
         let page = tokio::task::spawn_blocking(move || {
             let tail = Tail {
                 messages: &messages,
-                streaming: streaming.as_ref(),
+                streaming: streaming.as_deref(),
                 calls: Some(&calls),
             };
             let mut transcripts = transcripts.lock().expect("lock poisoned");

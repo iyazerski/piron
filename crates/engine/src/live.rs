@@ -2,6 +2,7 @@
 //! Match the live tail to persisted messages by role and timestamp.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
@@ -17,8 +18,8 @@ pub struct Live {
     working: bool,
     #[serde(skip)]
     settled: u64,
-    messages: Vec<Value>,
-    streaming: Option<Value>,
+    messages: Vec<Arc<Value>>,
+    streaming: Option<Arc<Value>>,
     tools: BTreeMap<String, Value>,
     calls: HashMap<String, Vec<NestedCall>>,
     steering: Vec<String>,
@@ -94,11 +95,11 @@ impl Live {
         true
     }
 
-    pub fn messages(&self) -> &[Value] {
+    pub fn messages(&self) -> &[Arc<Value>] {
         &self.messages
     }
 
-    pub fn streaming(&self) -> Option<&Value> {
+    pub fn streaming(&self) -> Option<&Arc<Value>> {
         self.streaming.as_ref()
     }
 
@@ -157,7 +158,7 @@ impl Live {
                 if !message["content"].is_array() {
                     message["content"] = json!([]);
                 }
-                self.streaming = Some(message);
+                self.streaming = Some(Arc::new(message));
             }
             Event::MessageUpdate {
                 assistant_message_event,
@@ -165,7 +166,7 @@ impl Live {
                 let Some(streaming) = &mut self.streaming else {
                     return false;
                 };
-                return update_block(streaming, assistant_message_event);
+                return update_block(Arc::make_mut(streaming), assistant_message_event);
             }
             Event::MessageEnd { message } => {
                 if message["role"] == "assistant" {
@@ -187,7 +188,7 @@ impl Live {
                 {
                     self.calls.remove(id);
                 }
-                self.messages.push(slim(message));
+                self.messages.push(Arc::new(slim(message)));
             }
             Event::ToolExecutionStart {
                 tool_call_id,

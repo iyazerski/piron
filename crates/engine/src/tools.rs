@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
@@ -614,9 +615,15 @@ async fn chat_view(engine: &Engine, args: ViewArgs) -> Result<Value> {
     let mut view = engine.view(&args.chat, window).await?;
     if !args.thinking {
         for message in &mut view.page.messages {
-            message
+            if message
                 .parts
-                .retain(|part| !matches!(part, Part::Thinking { .. }));
+                .iter()
+                .any(|part| matches!(part, Part::Thinking { .. }))
+            {
+                Arc::make_mut(message)
+                    .parts
+                    .retain(|part| !matches!(part, Part::Thinking { .. }));
+            }
         }
     }
     let version = format!(
@@ -655,11 +662,11 @@ async fn chat_view(engine: &Engine, args: ViewArgs) -> Result<Value> {
 
 /// Attach a run's diff to its last assistant reply; steering prompts stay in that run.
 pub(crate) fn turn_changes_of(
-    messages: &[Message],
+    messages: &[Arc<Message>],
     runs: &BTreeMap<i64, Counts>,
     latest_turn: Option<i64>,
 ) -> Vec<Value> {
-    let starts = |m: &Message| {
+    let starts = |m: &Arc<Message>| {
         m.role == Role::User
             && (runs.contains_key(&m.created_at) || latest_turn == Some(m.created_at))
     };

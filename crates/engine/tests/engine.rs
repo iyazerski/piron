@@ -343,7 +343,7 @@ async fn a_chat_runs_stops_when_idle_and_resumes() {
         .page
         .messages
         .into_iter()
-        .map(|m| (m.role, m.parts))
+        .map(|m| (m.role, m.parts.clone()))
         .collect();
     let text = |text: &str| Part::Text { text: text.into() };
     assert_eq!(

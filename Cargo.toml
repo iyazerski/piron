@@ -75,7 +75,7 @@ qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 plist = { version = "1", default-features = false, features = ["serde"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 semver = "1"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 ring = "0.17"

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -331,18 +332,19 @@ async fn read(stdout: ChildStdout, pending: Pending, events: mpsc::Sender<Event>
         fix_surrogates(&mut line);
         let record = line.strip_suffix(b"\n").unwrap_or(&line);
         let record = record.strip_suffix(b"\r").unwrap_or(record);
-        let value: Value = match serde_json::from_slice(record) {
-            Ok(value) => value,
-            Err(e) => {
-                eprintln!("skipping a record from pi that isn't JSON: {e}");
-                continue;
-            }
-        };
-        if value["type"] == "response" {
-            respond(&pending, value);
+        #[derive(Deserialize)]
+        struct KindProbe<'a> {
+            #[serde(rename = "type", borrow)]
+            kind: Option<Cow<'a, str>>,
+        }
+        if memchr::memmem::find(record, b"\"response\"").is_some()
+            && serde_json::from_slice::<KindProbe<'_>>(record)
+                .is_ok_and(|probe| probe.kind.as_deref() == Some("response"))
+        {
+            respond(&pending, record);
             continue;
         }
-        match serde_json::from_value::<Event>(value) {
+        match serde_json::from_slice::<Event>(record) {
             Ok(event) => {
                 if events.send(event).await.is_err() {
                     // Nobody listens, but responses still need reading.
@@ -355,8 +357,8 @@ async fn read(stdout: ChildStdout, pending: Pending, events: mpsc::Sender<Event>
     pending.lock().expect("lock poisoned").take();
 }
 
-fn respond(pending: &Pending, value: Value) {
-    let response: Response = match serde_json::from_value(value) {
+fn respond(pending: &Pending, record: &[u8]) {
+    let response: Response = match serde_json::from_slice(record) {
         Ok(response) => response,
         Err(e) => return eprintln!("skipping a response from pi: {e}"),
     };

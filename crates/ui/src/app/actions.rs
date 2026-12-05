@@ -32,17 +32,31 @@ struct Sent {
     text: String,
 }
 
-fn finished_in(page: &[Message], call: &str) -> bool {
-    page.iter().flat_map(|m| &m.parts).any(|part| {
-        matches!(part, Part::Tool { id, state, .. } if id == call && *state != ToolState::Running)
-    })
+fn is_read_only_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "read"
+            | "grep"
+            | "find"
+            | "ls"
+            | "web_search"
+            | "fetch_content"
+            | "get_search_content"
+            | "source_check"
+    )
 }
 
-fn finished_tools(message: &Message) -> usize {
+fn finished_mutating_tools(message: &Message) -> usize {
     message
         .parts
         .iter()
-        .filter(|part| matches!(part, Part::Tool { state, .. } if *state != ToolState::Running))
+        .filter(|part| {
+            matches!(
+                part,
+                Part::Tool { name, state, .. }
+                    if *state != ToolState::Running && !is_read_only_tool(name)
+            )
+        })
         .count()
 }
 
@@ -75,12 +89,17 @@ impl State {
         }
         let old_page = chat.page.take().unwrap_or_default();
         let has_message_updates = !frame.messages.is_empty();
-        let tool_finished = frame.messages.iter().any(|message| {
-            let new_done = finished_tools(message);
-            let old_done = old_page
+        let old_mutating: rustc_hash::FxHashMap<&str, usize> = if frame.messages.is_empty() {
+            rustc_hash::FxHashMap::default()
+        } else {
+            old_page
                 .iter()
-                .find(|old| old.id == message.id)
-                .map_or(0, finished_tools);
+                .map(|old| (old.id.as_str(), finished_mutating_tools(old)))
+                .collect()
+        };
+        let tool_finished = frame.messages.iter().any(|message| {
+            let new_done = finished_mutating_tools(message);
+            let old_done = old_mutating.get(message.id.as_str()).copied().unwrap_or(0);
             new_done > old_done
         });
         let mut kept: HashMap<String, Message> = if frame.reset {
@@ -122,18 +141,60 @@ impl State {
             .filter_map(|id| fresh.remove(id).or_else(|| kept.remove(id)))
             .collect();
         // A snapshot taken while its tool ran misses the end, often the error or summary.
-        let partials: Vec<_> = chat
+        let has_running_partials = chat
             .tool_outputs
-            .iter_mut()
-            .filter(|(call, output)| {
-                matches!(output, Some(Ok(output)) if output.running) && finished_in(&page, call)
-            })
-            .filter_map(|(call, output)| match output.take() {
-                Some(Ok(partial)) => Some((call.clone(), partial)),
-                _ => None,
-            })
-            .collect();
+            .values()
+            .any(|output| matches!(output, Some(Ok(output)) if output.running));
+        let partials: Vec<_> = if has_running_partials {
+            let done_calls: rustc_hash::FxHashSet<&str> = page
+                .iter()
+                .flat_map(|m| &m.parts)
+                .filter_map(|part| match part {
+                    Part::Tool { id, state, .. } if *state != ToolState::Running => {
+                        Some(id.as_str())
+                    }
+                    _ => None,
+                })
+                .collect();
+            chat.tool_outputs
+                .iter_mut()
+                .filter(|(call, output)| {
+                    matches!(output, Some(Ok(output)) if output.running)
+                        && done_calls.contains(call.as_str())
+                })
+                .filter_map(|(call, output)| match output.take() {
+                    Some(Ok(partial)) => Some((call.clone(), partial)),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         chat.page = Some(page);
+        if chat.thumbs.len() > 64 {
+            let visible: rustc_hash::FxHashSet<&str> = chat
+                .before
+                .iter()
+                .chain(chat.page.iter().flatten())
+                .map(|m| m.id.as_str())
+                .collect();
+            chat.thumbs
+                .retain(|(id, _), _| visible.contains(id.as_str()));
+        }
+        if chat.tool_outputs.len() > 64 {
+            let visible: rustc_hash::FxHashSet<&str> = chat
+                .before
+                .iter()
+                .chain(chat.page.iter().flatten())
+                .flat_map(|m| &m.parts)
+                .filter_map(|p| match p {
+                    Part::Tool { id, .. } => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect();
+            chat.tool_outputs
+                .retain(|id, _| visible.contains(id.as_str()));
+        }
         chat.confirm_pending(frame.run.as_ref());
         if chat.question.as_ref().map(|q| &q.dialog.id)
             != frame.pending_input.as_ref().map(|d| &d.id)
@@ -172,10 +233,14 @@ impl State {
         let external_update = !working && has_message_updates;
         if moved || frame.reset || settled || turns_changed || external_update {
             chat.file_links.borrow_mut().clear();
+            chat.file_links_gen = chat.file_links_gen.wrapping_add(1);
         } else if tool_finished {
-            chat.file_links
-                .borrow_mut()
-                .retain(|_, found| found.is_some());
+            let mut links = chat.file_links.borrow_mut();
+            let before = links.len();
+            links.retain(|_, found| found.is_some());
+            if links.len() != before {
+                chat.file_links_gen = chat.file_links_gen.wrapping_add(1);
+            }
         }
         let seen = self.prefs.borrow_mut().mark_seen(&frame.chat);
         if seen {

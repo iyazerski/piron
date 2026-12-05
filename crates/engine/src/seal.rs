@@ -1,6 +1,7 @@
 //! Shared wire format with seal.js: base64url(version || nonce || ciphertext || tag).
 //! Timestamped plaintext uses purpose-specific AAD to bind replies and ordered frames to requests.
 
+use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -9,7 +10,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::hmac;
 use ring::rand::SystemRandom;
-use serde::{Deserialize, Serialize};
+use rustc_hash::FxHashSet;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const SECRET_LEN: usize = 32;
 const VERSION: u8 = 1;
@@ -52,8 +54,30 @@ pub struct Opened {
     pub sealed_at: u64,
 }
 
-#[derive(Default, Serialize, Deserialize)]
-pub struct Replays(Vec<(u64, [u8; NONCE_LEN])>);
+#[derive(Default)]
+pub struct Replays {
+    by_time: BTreeSet<(u64, [u8; NONCE_LEN])>,
+    nonces: FxHashSet<[u8; NONCE_LEN]>,
+}
+
+impl Serialize for Replays {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.by_time.iter())
+    }
+}
+
+impl<'de> Deserialize<'de> for Replays {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let entries = Vec::<(u64, [u8; NONCE_LEN])>::deserialize(deserializer)?;
+        let mut replays = Self::default();
+        for (at, nonce) in entries {
+            if replays.nonces.insert(nonce) {
+                replays.by_time.insert((at, nonce));
+            }
+        }
+        Ok(replays)
+    }
+}
 
 pub fn new_secret() -> Result<String> {
     Ok(B64.encode(random::<SECRET_LEN>()?))
@@ -162,12 +186,27 @@ impl Replays {
             off / 1000
         );
         // Expired calls fail the time check, so their nonce records can be discarded.
-        self.0.retain(|(at, _)| now.abs_diff(*at) <= MAX_AGE_MS);
+        while let Some(&(at, _)) = self.by_time.first() {
+            if now.abs_diff(at) <= MAX_AGE_MS {
+                break;
+            }
+            if let Some((_, nonce)) = self.by_time.pop_first() {
+                self.nonces.remove(&nonce);
+            }
+        }
+        while let Some(&(at, _)) = self.by_time.last() {
+            if now.abs_diff(at) <= MAX_AGE_MS {
+                break;
+            }
+            if let Some((_, nonce)) = self.by_time.pop_last() {
+                self.nonces.remove(&nonce);
+            }
+        }
         ensure!(
-            !self.0.iter().any(|(_, seen)| *seen == opened.nonce),
+            self.nonces.insert(opened.nonce),
             "the call came before: it's a replay"
         );
-        self.0.push((opened.sealed_at, opened.nonce));
+        self.by_time.insert((opened.sealed_at, opened.nonce));
         Ok(())
     }
 }

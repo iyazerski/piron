@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -23,6 +23,7 @@ pub const FRAME: Duration = Duration::from_millis(150);
 const OUT_QUEUE: usize = 64;
 
 pub const MAX_LINE: u64 = 64 << 20;
+const MAX_RETAINED_LINE: usize = 64 << 10;
 
 pub fn bind(path: &Path) -> Result<UnixListener> {
     match std::os::unix::net::UnixStream::connect(path) {
@@ -55,13 +56,17 @@ struct Request {
     unsubscribe: Option<Value>,
 }
 
+fn encode_line<T: Serialize>(record: &T) -> Vec<u8> {
+    let mut line = serde_json::to_vec(record).expect("JSON values serialize");
+    line.push(b'\n');
+    line
+}
+
 async fn connection(engine: Engine, stream: UnixStream) {
     let (read, mut write) = stream.into_split();
-    let (out, mut queue) = mpsc::channel::<Value>(OUT_QUEUE);
+    let (out, mut queue) = mpsc::channel::<Vec<u8>>(OUT_QUEUE);
     let writer = tokio::spawn(async move {
-        while let Some(record) = queue.recv().await {
-            let mut line = serde_json::to_vec(&record).expect("JSON values serialize");
-            line.push(b'\n');
+        while let Some(line) = queue.recv().await {
             if write.write_all(&line).await.is_err() {
                 break;
             }
@@ -77,7 +82,11 @@ async fn connection(engine: Engine, stream: UnixStream) {
         while calls.try_join_next().is_some() {}
         while subscriptions.try_join_next().is_some() {}
         handles.retain(|_, handle| !handle.is_finished());
-        line.clear();
+        if line.capacity() > MAX_RETAINED_LINE {
+            line = Vec::new();
+        } else {
+            line.clear();
+        }
         match (&mut reader)
             .take(MAX_LINE + 1)
             .read_until(b'\n', &mut line)
@@ -90,7 +99,7 @@ async fn connection(engine: Engine, stream: UnixStream) {
         if !line.ends_with(b"\n") && line.len() as u64 > MAX_LINE {
             let refused =
                 json!({"id": null, "error": format!("a request longer than {MAX_LINE} bytes")});
-            let _ = out.send(refused).await;
+            let _ = out.send(encode_line(&refused)).await;
             break;
         }
         let record = match serde_json::from_slice::<Request>(&line) {
@@ -137,7 +146,7 @@ async fn connection(engine: Engine, stream: UnixStream) {
             }
             Err(e) => json!({"id": null, "error": format!("invalid request: {e}")}),
         };
-        if out.send(record).await.is_err() {
+        if out.send(encode_line(&record)).await.is_err() {
             break;
         }
     }
@@ -149,7 +158,7 @@ async fn connection(engine: Engine, stream: UnixStream) {
     let _ = writer.await;
 }
 
-async fn call(engine: Engine, id: Value, name: String, args: Value, out: mpsc::Sender<Value>) {
+async fn call(engine: Engine, id: Value, name: String, args: Value, out: mpsc::Sender<Vec<u8>>) {
     let answer = match name.parse::<Tool>() {
         Ok(tool) => tools::call(&engine, tool, args).await,
         Err(e) => Err(e),
@@ -158,7 +167,7 @@ async fn call(engine: Engine, id: Value, name: String, args: Value, out: mpsc::S
         Ok(value) => json!({"id": id, "ok": value}),
         Err(e) => json!({"id": id, "error": format!("{e:#}")}),
     };
-    let _ = out.send(record).await;
+    let _ = out.send(encode_line(&record)).await;
 }
 
 type Pushing = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -168,7 +177,7 @@ fn subscription(
     topic: &str,
     args: Value,
     id: Value,
-    out: mpsc::Sender<Value>,
+    out: mpsc::Sender<Vec<u8>>,
 ) -> Result<Pushing> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -211,10 +220,10 @@ fn subscription(
                     match alerts.recv().await {
                         Ok(alert) => {
                             if let AlertKind::Job { id: job, title, status } = alert.kind
-                                && out.send(json!({
+                                && out.send(encode_line(&json!({
                                     "event": "job_notices", "subscription": id,
                                     "chat": alert.chat, "id": job, "title": title, "status": status,
-                                })).await.is_err()
+                                }))).await.is_err()
                             {
                                 break;
                             }
@@ -234,12 +243,23 @@ fn subscription(
                 changes,
                 feed,
                 FRAME,
-                move |mut frame| {
-                    frame["event"] = json!("chat");
-                    frame["chatId"] = json!(chat);
-                    frame["subscription"] = id.clone();
+                move |result| {
+                    let bytes = match result {
+                        Ok(mut frame) => {
+                            frame.event = Some("chat");
+                            frame.chat_id = Some(chat.clone());
+                            frame.subscription = Some(id.clone());
+                            encode_line(&frame)
+                        }
+                        Err(error) => encode_line(&json!({
+                            "event": "chat",
+                            "chatId": chat,
+                            "subscription": id,
+                            "error": error,
+                        })),
+                    };
                     let out = out.clone();
-                    async move { out.send(frame).await.is_ok() }
+                    async move { out.send(bytes).await.is_ok() }
                 },
             )))
         }
@@ -247,12 +267,12 @@ fn subscription(
     }
 }
 
-async fn push(mut changes: watch::Receiver<u64>, event: Value, out: mpsc::Sender<Value>) {
+async fn push(mut changes: watch::Receiver<u64>, event: Value, out: mpsc::Sender<Vec<u8>>) {
     changes.mark_unchanged();
     while changes.changed().await.is_ok() {
         let mut notice = event.clone();
         notice["revision"] = json!(*changes.borrow_and_update());
-        if out.send(notice).await.is_err() {
+        if out.send(encode_line(&notice)).await.is_err() {
             break;
         }
     }

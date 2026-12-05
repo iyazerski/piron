@@ -12,7 +12,11 @@ pub(crate) fn open(path: &Path) -> Result<(BufReader<File>, u64, SystemTime)> {
     let meta = file
         .metadata()
         .with_context(|| format!("reading {}", path.display()))?;
-    Ok((BufReader::new(file), meta.len(), meta.modified()?))
+    Ok((
+        BufReader::with_capacity(64 << 10, file),
+        meta.len(),
+        meta.modified()?,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +40,10 @@ pub(crate) enum Reopen {
 }
 
 pub(crate) fn reopen(path: &Path, mark: &Mark) -> Result<Reopen> {
+    let meta = std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    if meta.len() == mark.len && meta.modified()? == mark.modified {
+        return Ok(Reopen::Unchanged);
+    }
     let (mut reader, len, modified) = open(path)?;
     if len == mark.len && modified == mark.modified {
         return Ok(Reopen::Unchanged);
@@ -85,11 +93,8 @@ pub(crate) fn fix_surrogates(buf: &mut [u8]) {
         (buf.get(at..at + 2)? == b"\\u").then(|| hex(buf, at + 2))?
     };
     let mut i = 0;
-    while i < buf.len() {
-        if buf[i] != b'\\' {
-            i += 1;
-            continue;
-        }
+    while let Some(offset) = memchr::memchr(b'\\', &buf[i..]) {
+        i += offset;
         let Some(unit) = escape(buf, i) else {
             // Another escape, like `\\`, whose second byte mustn't start one.
             i += 2;

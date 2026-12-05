@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::de::DeserializeOwned;
@@ -144,7 +145,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
     match tool {
         Tool::ListChats => list_chats(engine, parse(args)?),
         Tool::ListChatGroups => list_chat_groups(engine, parse(args)?),
-        Tool::ListProjects => Ok(list_projects(engine)),
+        Tool::ListProjects => list_projects(engine).await,
         Tool::ChatView => chat_view(engine, parse(args)?).await,
         Tool::ToolOutput => {
             let args: ToolArgs = parse(args)?;
@@ -505,14 +506,13 @@ struct ListChatsArgs {
 }
 
 fn list_chats(engine: &Engine, args: ListChatsArgs) -> Result<Value> {
-    let chats = engine.chats();
     let limit = args.limit.unwrap_or(DEFAULT_CHATS).clamp(1, MAX_CHATS);
+    let (total, chats) = engine.chats_top(limit);
     let summaries: Vec<Value> = chats
         .iter()
-        .take(limit)
         .map(|chat| summary(chat, engine.config()))
         .collect();
-    Ok(json!({"total": chats.len(), "chats": summaries}))
+    Ok(json!({"total": total, "chats": summaries}))
 }
 
 #[derive(Deserialize)]
@@ -566,24 +566,20 @@ fn list_chat_groups(engine: &Engine, args: ListChatGroupsArgs) -> Result<Value> 
     Ok(json!({"groups": groups}))
 }
 
-fn list_projects(engine: &Engine) -> Value {
-    let mut folders: Vec<PathBuf> = engine
-        .chats()
-        .into_iter()
-        .map(|chat| chat.cwd)
-        .filter(|cwd| engine.config().is_project(cwd))
-        .collect();
-    folders.sort();
-    folders.dedup();
-    let projects: Vec<Value> = folders
-        .iter()
-        .map(|path| {
-            let mut project = project(path);
-            project["git"] = json!(path.join(".git").exists());
-            project
-        })
-        .collect();
-    json!({"projects": projects})
+async fn list_projects(engine: &Engine) -> Result<Value> {
+    let folders = engine.projects();
+    let projects: Vec<Value> = tokio::task::spawn_blocking(move || {
+        folders
+            .iter()
+            .map(|path| {
+                let mut project = project(path);
+                project["git"] = json!(path.join(".git").exists());
+                project
+            })
+            .collect()
+    })
+    .await?;
+    Ok(json!({"projects": projects}))
 }
 
 #[derive(Deserialize)]
@@ -619,9 +615,15 @@ async fn chat_view(engine: &Engine, args: ViewArgs) -> Result<Value> {
     let mut view = engine.view(&args.chat, window).await?;
     if !args.thinking {
         for message in &mut view.page.messages {
-            message
+            if message
                 .parts
-                .retain(|part| !matches!(part, Part::Thinking { .. }));
+                .iter()
+                .any(|part| matches!(part, Part::Thinking { .. }))
+            {
+                Arc::make_mut(message)
+                    .parts
+                    .retain(|part| !matches!(part, Part::Thinking { .. }));
+            }
         }
     }
     let version = format!(
@@ -660,11 +662,11 @@ async fn chat_view(engine: &Engine, args: ViewArgs) -> Result<Value> {
 
 /// Attach a run's diff to its last assistant reply; steering prompts stay in that run.
 pub(crate) fn turn_changes_of(
-    messages: &[Message],
+    messages: &[Arc<Message>],
     runs: &BTreeMap<i64, Counts>,
     latest_turn: Option<i64>,
 ) -> Vec<Value> {
-    let starts = |m: &Message| {
+    let starts = |m: &Arc<Message>| {
         m.role == Role::User
             && (runs.contains_key(&m.created_at) || latest_turn == Some(m.created_at))
     };
@@ -971,11 +973,7 @@ struct MoveArgs {
 }
 
 fn find(engine: &Engine, id: &str) -> Result<ChatInfo> {
-    engine
-        .chats()
-        .into_iter()
-        .find(|chat| chat.id == id)
-        .with_context(|| format!("no chat {id}"))
+    engine.chat(id).with_context(|| format!("no chat {id}"))
 }
 
 pub(crate) fn summary(chat: &ChatInfo, config: &Config) -> Value {

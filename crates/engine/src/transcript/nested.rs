@@ -1,3 +1,4 @@
+use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -49,17 +50,32 @@ struct Call {
 }
 
 pub(super) fn recorded(record: Option<&Calls>, details: Option<&Calls>) -> Vec<NestedCall> {
-    let mut records = record.map_or_else(Vec::new, |record| convert(record, false));
+    let records = record.map_or_else(Vec::new, |record| convert(record, false));
     let mut calls = details.map_or_else(Vec::new, |details| convert(details, false));
+    if records.is_empty() {
+        return calls;
+    }
+    if calls.is_empty() {
+        return records;
+    }
+    let mut slots: Vec<Option<NestedCall>> = records.into_iter().map(Some).collect();
+    let mut by_id: FxHashMap<String, usize> =
+        FxHashMap::with_capacity_and_hasher(slots.len(), Default::default());
+    for (i, slot) in slots.iter().enumerate() {
+        if let Some(rec) = slot {
+            by_id.entry(rec.id.clone()).or_insert(i);
+        }
+    }
     for call in &mut calls {
-        if let Some(at) = records.iter().position(|record| record.id == call.id) {
-            let record = records.remove(at);
+        if let Some(at) = by_id.remove(call.id.as_str())
+            && let Some(record) = slots[at].take()
+        {
             call.subject = record.subject.or_else(|| call.subject.take());
             call.duration_ms = call.duration_ms.or(record.duration_ms);
             call.error = call.error.take().or(record.error);
         }
     }
-    calls.extend(records);
+    calls.extend(slots.into_iter().flatten());
     calls
 }
 
@@ -71,8 +87,17 @@ pub(crate) fn progress(details: &Value) -> Vec<NestedCall> {
 
 /// Update calls by id while preserving launch order and richer event subjects.
 pub(crate) fn merge(calls: &mut Vec<NestedCall>, updates: Vec<NestedCall>) {
+    if updates.is_empty() {
+        return;
+    }
+    let mut by_id: FxHashMap<String, usize> =
+        FxHashMap::with_capacity_and_hasher(calls.len() + updates.len(), Default::default());
+    for (i, call) in calls.iter().enumerate() {
+        by_id.entry(call.id.clone()).or_insert(i);
+    }
     for update in updates {
-        if let Some(call) = calls.iter_mut().find(|call| call.id == update.id) {
+        if let Some(&i) = by_id.get(update.id.as_str()) {
+            let call = &mut calls[i];
             if update.subject.is_some() && call.subject.is_none() {
                 call.subject = update.subject;
             }
@@ -80,6 +105,8 @@ pub(crate) fn merge(calls: &mut Vec<NestedCall>, updates: Vec<NestedCall>) {
             call.duration_ms = update.duration_ms.or(call.duration_ms);
             call.error = update.error.or_else(|| call.error.take());
         } else {
+            let idx = calls.len();
+            by_id.insert(update.id.clone(), idx);
             calls.push(update);
         }
     }

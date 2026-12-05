@@ -54,6 +54,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 dispatch2 = { version = "0.3", default-features = false, features = ["alloc"] }
 libc = "0.2"
 linkify = "0.12"
+memchr = "2"
+rustc-hash = "2"
+smallvec = "1"
 notify = { version = "9", default-features = false }
 piron-json-file = { path = "crates/json-file" }
 piron-prompt = { path = "crates/prompt" }
@@ -72,7 +75,7 @@ qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 plist = { version = "1", default-features = false, features = ["serde"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 semver = "1"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 ring = "0.17"
@@ -122,3 +125,6 @@ undocumented_unsafe_blocks = "warn"
 # leaving it running with a poisoned lock and failing every call.
 [profile.release]
 panic = "abort"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

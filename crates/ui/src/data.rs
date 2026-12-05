@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: String,
@@ -19,7 +19,7 @@ pub struct Chat {
     pub first_prompt: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
     Idle,
@@ -29,7 +29,7 @@ pub enum Status {
     Interrupted,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 pub struct Project {
     pub id: String,
     pub name: String,
@@ -57,6 +57,8 @@ impl Chat {
 
 #[derive(Debug, Deserialize)]
 pub struct Chats {
+    #[serde(default)]
+    pub total: usize,
     pub chats: Vec<Chat>,
 }
 
@@ -127,7 +129,7 @@ pub struct Retry {
     pub at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
 pub struct TurnChanges {
     pub turn: String,
     pub after: String,
@@ -136,7 +138,7 @@ pub struct TurnChanges {
     pub deletions: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
@@ -147,7 +149,7 @@ pub struct Message {
     pub parts: Vec<Part>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageStatus {
     Complete,
@@ -155,7 +157,7 @@ pub enum MessageStatus {
     Aborted,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     User,
@@ -163,7 +165,7 @@ pub enum Role {
     System,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Part {
     Text {
@@ -191,7 +193,7 @@ pub enum Part {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ToolState {
     Running,
@@ -200,7 +202,7 @@ pub enum ToolState {
     Cancelled,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NestedCall {
     pub id: String,

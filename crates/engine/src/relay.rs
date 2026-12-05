@@ -235,7 +235,7 @@ impl Phones {
                     .lock()
                     .expect("the replays lock isn't poisoned");
                 replays.check(&opened, seal::now_ms())?;
-                piron_json_file::save(&phone.replays_path, &*replays)?;
+                piron_json_file::save_compact(&phone.replays_path, &*replays)?;
             }
             Ok((phone, opened))
         })
@@ -344,7 +344,7 @@ impl Link {
             relay: self.relay.clone(),
             secrets,
         };
-        piron_json_file::save(&Self::path(state_dir), &saved)
+        piron_json_file::save_compact(&Self::path(state_dir), &saved)
     }
 
     pub fn remove(state_dir: &Path, store: SecretStore) -> Result<()> {
@@ -719,12 +719,16 @@ async fn watch(
     let ended = out.clone();
     let watch_nonce = request.nonce;
     let mut sent = 0;
-    let mut send = move |frame: Value| {
+    let mut send = move |payload: Result<feed::Frame, String>| {
         let n = sent;
         sent += 1;
+        let encoded = match payload {
+            Ok(frame) => serde_json::to_string(&frame).expect("frame serializes"),
+            Err(error) => json!({"error": error}).to_string(),
+        };
         let frame = phone
             .keys
-            .seal(Purpose::Frame(watch_nonce, n), &frame.to_string())
+            .seal(Purpose::Frame(watch_nonce, n), &encoded)
             .map(|(data, _)| data)
             .map_err(|e| format!("{e:#}"));
         let out = out.clone();
@@ -733,7 +737,7 @@ async fn watch(
     let chat = match serde_json::from_str::<WatchRequest>(&request.text) {
         Ok(request) => request.chat,
         Err(e) => {
-            send(json!({"error": format!("a bad request: {e}")})).await;
+            send(Err(format!("a bad request: {e}"))).await;
             return;
         }
     };
@@ -754,7 +758,7 @@ async fn watch(
                     .await;
             }
         }
-        Err(e) => _ = send(json!({"error": format!("{e:#}")})).await,
+        Err(e) => _ = send(Err(format!("{e:#}"))).await,
     }
 }
 
@@ -826,9 +830,12 @@ async fn notice(engine: &Engine, alert: &Alert) -> Result<Option<Notice>> {
     let last = view.page.messages.last();
     let (kind, body) = match alert.kind {
         AlertKind::Job { .. } => unreachable!("job alerts return above"),
-        AlertKind::Finished => (NoticeKind::Finished, last.map(text).unwrap_or_default()),
+        AlertKind::Finished => (
+            NoticeKind::Finished,
+            last.map(|m| text(m)).unwrap_or_default(),
+        ),
         AlertKind::Failed => {
-            let error = last.and_then(error);
+            let error = last.and_then(|m| error(m));
             (
                 NoticeKind::Failed,
                 error.unwrap_or_else(|| "The run failed.".into()),

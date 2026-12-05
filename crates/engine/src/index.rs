@@ -1,11 +1,14 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 
 use crate::session::{Freshness, Summary};
 
@@ -13,7 +16,7 @@ use crate::session::{Freshness, Summary};
 /// index is built again from the session files.
 const FORMAT: u32 = 6;
 
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Index {
     sessions: BTreeMap<PathBuf, Summary>,
     /// Match the last activity: pi records the same abort for Stop and engine shutdown.
@@ -21,20 +24,65 @@ pub struct Index {
     interrupted: BTreeMap<String, DateTime<Utc>>,
     /// A session may have several files; the most recently written copy wins.
     #[serde(skip)]
-    ids: HashMap<String, PathBuf>,
+    ids: FxHashMap<String, PathBuf>,
+    /// All known file paths per session ID for O(1) re-election.
+    #[serde(skip)]
+    by_id: FxHashMap<String, SmallVec<[PathBuf; 1]>>,
+}
+
+impl PartialEq for Index {
+    fn eq(&self, other: &Self) -> bool {
+        self.sessions == other.sessions
+            && self.ids == other.ids
+            && self.interrupted == other.interrupted
+    }
 }
 
 impl Index {
     pub fn load(path: &Path) -> Result<Self> {
-        let Some(saved) = piron_json_file::load::<serde_json::Value>(path)? else {
-            return Ok(Self::default());
-        };
-        if saved["format"] != FORMAT {
-            return Ok(Self::default());
+        #[derive(Deserialize)]
+        struct Saved {
+            format: u32,
+            #[serde(default)]
+            sessions: BTreeMap<PathBuf, Summary>,
+            #[serde(default)]
+            interrupted: BTreeMap<String, DateTime<Utc>>,
         }
-        let mut index =
-            Self::deserialize(saved).with_context(|| format!("parsing {}", path.display()))?;
+        #[derive(Deserialize)]
+        struct Probe {
+            format: Option<u32>,
+        }
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        };
+        let saved = match serde_json::from_slice::<Saved>(&bytes) {
+            Ok(saved) if saved.format == FORMAT => saved,
+            Ok(_) => return Ok(Self::default()),
+            Err(err) => {
+                if serde_json::from_slice::<Probe>(&bytes)
+                    .is_ok_and(|probe| probe.format != Some(FORMAT))
+                {
+                    return Ok(Self::default());
+                }
+                return Err(err).with_context(|| format!("parsing {}", path.display()));
+            }
+        };
+        let mut index = Self {
+            sessions: saved.sessions,
+            interrupted: saved.interrupted,
+            ids: FxHashMap::default(),
+            by_id: FxHashMap::default(),
+        };
+        index.ids.reserve(index.sessions.len());
+        index.by_id.reserve(index.sessions.len());
         for (path, summary) in &index.sessions {
+            index
+                .by_id
+                .entry(summary.id.clone())
+                .or_default()
+                .push(path.clone());
             let best = index.ids.get(&summary.id);
             if best.is_none_or(|best| {
                 rank(path.as_path(), summary) > rank(best.as_path(), &index.sessions[best])
@@ -50,14 +98,15 @@ impl Index {
         #[derive(Serialize)]
         struct SavedRef<'a> {
             format: u32,
-            #[serde(flatten)]
-            index: &'a Index,
+            sessions: &'a BTreeMap<PathBuf, Summary>,
+            interrupted: &'a BTreeMap<String, DateTime<Utc>>,
         }
-        piron_json_file::save(
+        piron_json_file::save_compact(
             path,
             &SavedRef {
                 format: FORMAT,
-                index: self,
+                sessions: &self.sessions,
+                interrupted: &self.interrupted,
             },
         )
     }
@@ -73,9 +122,51 @@ impl Index {
         for path in &changed {
             self.remove(path);
         }
+        let mut to_read = Vec::new();
         for path in files {
-            if self.refresh_file(&path)? {
-                changed.push(path);
+            if let Some(summary) = self.sessions.get_mut(&path) {
+                let prev_modified = summary.modified();
+                match summary.update(&path) {
+                    Ok(Freshness::Unchanged) => {}
+                    Ok(Freshness::Updated) => {
+                        let id = summary.id.clone();
+                        self.elect_updated(&path, &id, Some(prev_modified));
+                        changed.push(path);
+                    }
+                    Ok(Freshness::Rewritten) => to_read.push(path),
+                    Err(e) if is_not_found(&e) => {
+                        if self.remove(&path) {
+                            changed.push(path);
+                        }
+                    }
+                    Err(e) => return Err(e),
+                }
+            } else {
+                to_read.push(path);
+            }
+        }
+        if to_read.len() <= 1 {
+            for path in to_read {
+                let summary = match Summary::read(&path) {
+                    Ok(summary) => summary,
+                    Err(e) if is_not_found(&e) => None,
+                    Err(e) => return Err(e),
+                };
+                if self.apply_read(&path, summary) {
+                    changed.push(path);
+                }
+            }
+        } else {
+            let results = read_summaries_parallel(&to_read);
+            for (path, result) in to_read.into_iter().zip(results) {
+                let summary = match result {
+                    Ok(summary) => summary,
+                    Err(e) if is_not_found(&e) => None,
+                    Err(e) => return Err(e),
+                };
+                if self.apply_read(&path, summary) {
+                    changed.push(path);
+                }
             }
         }
         Ok(changed)
@@ -102,28 +193,54 @@ impl Index {
             Err(e) if is_not_found(&e) => None,
             Err(e) => return Err(e),
         };
-        Ok(match summary {
+        Ok(self.apply_read(path, summary))
+    }
+
+    fn apply_read(&mut self, path: &Path, summary: Option<Summary>) -> bool {
+        match summary {
             Some(summary) => {
                 let id = summary.id.clone();
                 let same_id_prev = match self.sessions.insert(path.to_owned(), summary) {
                     Some(old) if old.id != id => {
+                        self.detach_by_id(&old.id, path);
                         self.elect(&old.id);
+                        self.attach_by_id(&id, path);
                         None
                     }
                     Some(old) => Some(old.modified()),
-                    None => None,
+                    None => {
+                        self.attach_by_id(&id, path);
+                        None
+                    }
                 };
                 self.elect_updated(path, &id, same_id_prev);
                 true
             }
             None => self.remove(path),
-        })
+        }
+    }
+
+    fn attach_by_id(&mut self, id: &str, path: &Path) {
+        let paths = self.by_id.entry(id.to_owned()).or_default();
+        if !paths.iter().any(|existing| existing == path) {
+            paths.push(path.to_owned());
+        }
+    }
+
+    fn detach_by_id(&mut self, id: &str, path: &Path) {
+        if let Some(paths) = self.by_id.get_mut(id) {
+            paths.retain(|existing| existing != path);
+            if paths.is_empty() {
+                self.by_id.remove(id);
+            }
+        }
     }
 
     fn remove(&mut self, path: &Path) -> bool {
         let Some(old) = self.sessions.remove(path) else {
             return false;
         };
+        self.detach_by_id(&old.id, path);
         if self.ids.get(&old.id).is_some_and(|best| best == path) {
             self.elect(&old.id);
         }
@@ -157,8 +274,12 @@ impl Index {
     }
 
     fn elect(&mut self, id: &str) {
-        let files = self.sessions.iter().filter(|(_, s)| s.id == id);
-        let best = files.max_by_key(|(path, summary)| rank(path.as_path(), summary));
+        let best = self.by_id.get(id).and_then(|paths| {
+            paths
+                .iter()
+                .filter_map(|path| self.sessions.get(path).map(|summary| (path, summary)))
+                .max_by_key(|(path, summary)| rank(path.as_path(), summary))
+        });
         let Some((path, summary)) = best else {
             self.ids.remove(id);
             self.interrupted.remove(id);
@@ -255,6 +376,40 @@ pub(crate) fn session_files(sessions_dir: &Path) -> Result<Vec<PathBuf>> {
     }
     files.sort();
     Ok(files)
+}
+
+fn read_summaries_parallel(paths: &[PathBuf]) -> Vec<Result<Option<Summary>>> {
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .min(paths.len())
+        .min(4);
+    let next = AtomicUsize::new(0);
+    let mut slots: Vec<Option<Result<Option<Summary>>>> = (0..paths.len()).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let next = &next;
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(move || {
+                    let mut out = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= paths.len() {
+                            break;
+                        }
+                        out.push((i, Summary::read(&paths[i])));
+                    }
+                    out
+                })
+            })
+            .collect();
+        for handle in handles {
+            for (i, res) in handle.join().expect("index worker panicked") {
+                slots[i] = Some(res);
+            }
+        }
+    });
+    slots.into_iter().map(|slot| slot.unwrap()).collect()
 }
 
 fn is_not_found(e: &anyhow::Error) -> bool {

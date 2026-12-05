@@ -37,6 +37,7 @@ static COLORS: LazyLock<[(Syntax, Color); 10]> = LazyLock::new(|| {
 
 pub fn markdown_style(k: &Kit) -> MarkdownStyle {
     let style = MarkdownStyle::from_kit(k)
+        .syntax_highlight(false)
         .inline_code_bg(Color::TRANSPARENT)
         .inline_code_text(super::theme::inline_code(k))
         .inline_code_pad(1.0)
@@ -48,13 +49,18 @@ pub fn markdown_style(k: &Kit) -> MarkdownStyle {
 
 pub fn frames(md: Markdown, page: &Existing, k: &Kit, key: &str) -> Markdown {
     let prefix = format!("{key}#code-");
-    let mut wrapped: Vec<String> = page
-        .wrapped_code
-        .iter()
-        .filter(|k| k.starts_with(&prefix))
-        .cloned()
-        .collect();
-    wrapped.sort_unstable();
+    let mut wrapped: Vec<String> = if page.wrapped_code.is_empty() {
+        Vec::new()
+    } else {
+        page.wrapped_code
+            .iter()
+            .filter(|k| k.starts_with(&prefix))
+            .cloned()
+            .collect()
+    };
+    if wrapped.len() > 1 {
+        wrapped.sort_unstable();
+    }
     let copied = page
         .copied_key()
         .filter(|c| c.starts_with(&prefix))
@@ -189,11 +195,13 @@ pub fn file_links(
     let cwd = expand_home(cwd);
     let found = found.clone();
     move |code| {
-        found
-            .borrow_mut()
-            .entry(code.to_owned())
-            .or_insert_with(|| file_link(code, &cwd))
-            .clone()
+        let mut cache = found.borrow_mut();
+        if let Some(hit) = cache.get(code) {
+            return hit.clone();
+        }
+        let resolved = file_link(code, &cwd);
+        cache.insert(code.to_owned(), resolved.clone());
+        resolved
     }
 }
 

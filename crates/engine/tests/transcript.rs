@@ -1,10 +1,11 @@
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 
 use piron_engine::live::Live;
 use piron_engine::pi::Event;
 use piron_engine::transcript::{
-    Image, Message, MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window,
+    Image, MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window,
 };
 use serde_json::{Value, json};
 
@@ -53,7 +54,7 @@ fn tool(id: &str, name: &str, subject: &str, state: ToolState) -> Part {
 fn shown(page: &Page) -> Vec<(Role, MessageStatus, Vec<Part>)> {
     page.messages
         .iter()
-        .map(|m: &Message| (m.role, m.status, m.parts.clone()))
+        .map(|m| (m.role, m.status, m.parts.clone()))
         .collect()
 }
 
@@ -594,7 +595,11 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
     let streaming = json!({"role": "assistant", "timestamp": 1777629600003_i64,
         "content": [{"type": "text", "text": "Checking the failure."}]});
     let output = json!({"role": "toolResult", "toolCallId": "c1", "content": [], "timestamp": 1777629600003_i64});
-    let messages = [result, first.clone(), output.clone()];
+    let messages = [
+        Arc::new(result),
+        Arc::new(first.clone()),
+        Arc::new(output.clone()),
+    ];
     let tail = Tail {
         messages: &messages,
         streaming: Some(&streaming),
@@ -646,7 +651,12 @@ fn the_live_tail_adds_what_the_file_lacks_to_the_running_turn() {
     );
     let second = json!({"role": "assistant", "stopReason": "toolUse", "timestamp": 5, "content": [bash("c2", "make")]});
     let streaming = json!({"role": "assistant", "stopReason": "pending", "timestamp": 6, "content": [{"type": "text", "text": "Buil"}]});
-    let messages = [user("go", 2), first, result, second];
+    let messages = [
+        Arc::new(user("go", 2)),
+        Arc::new(first),
+        Arc::new(result),
+        Arc::new(second),
+    ];
     let tail = Tail {
         messages: &messages,
         streaming: Some(&streaming),

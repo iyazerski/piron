@@ -391,7 +391,11 @@ async fn serve(
             if write.write_all(&out).await.is_err() {
                 break true;
             }
-            out.clear();
+            if out.capacity() > 64 << 10 {
+                out = Vec::new();
+            } else {
+                out.clear();
+            }
         }
         tokio::select! {
             request = queue.recv() => match request {

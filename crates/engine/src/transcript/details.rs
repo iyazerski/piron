@@ -1,3 +1,4 @@
+use memchr::memmem;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -21,6 +22,10 @@ pub struct PullRequest {
 }
 
 pub(super) fn pull_requests(content: &RawValue) -> Vec<PullRequest> {
+    let raw = content.get().as_bytes();
+    if memmem::find(raw, b"https:").is_none() || memmem::find(raw, b"pull").is_none() {
+        return Vec::new();
+    }
     #[derive(Deserialize)]
     struct Block {
         #[serde(rename = "type")]

@@ -13,10 +13,12 @@ use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use chrono::DateTime;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -130,7 +132,7 @@ pub const MAX_OUTPUT: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Tail<'a> {
-    pub messages: &'a [Value],
+    pub messages: &'a [Arc<Value>],
     pub streaming: Option<&'a Value>,
     pub calls: Option<&'a HashMap<String, Vec<NestedCall>>>,
 }
@@ -150,7 +152,7 @@ pub enum Window {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub total: usize,
-    pub messages: Vec<Message>,
+    pub messages: Vec<Arc<Message>>,
     pub leaf: Option<String>,
 }
 
@@ -294,6 +296,9 @@ impl Transcripts {
     }
 }
 
+const RENDERED_MAX: usize = 128;
+const RENDERED_PRUNE: usize = 160;
+
 #[derive(Debug, Default)]
 struct Scan {
     id: String,
@@ -302,19 +307,20 @@ struct Scan {
     len: u64,
     modified: Option<SystemTime>,
     entries: Vec<Meta>,
-    by_id: HashMap<String, usize>,
+    by_id: FxHashMap<String, usize>,
     branch: Branch,
-    rendered: HashMap<(usize, usize), Message>,
+    rendered: FxHashMap<(usize, usize), (u64, Arc<Message>)>,
+    clock: u64,
 }
 
 /// Cached active branch state so live streaming deltas don't walk the whole session history.
 #[derive(Debug, Default)]
 struct Branch {
     chain: Vec<usize>,
-    written: HashSet<Stamp>,
+    written: FxHashSet<Stamp>,
     groups: Vec<Vec<usize>>,
     /// Maps a group's first file-entry index to its position in `groups` for O(1) `Window::From`.
-    group_starts: HashMap<usize, usize>,
+    group_starts: FxHashMap<usize, usize>,
     in_turn: bool,
     /// True when the last non-hidden file entry is a Compaction preceded by an open turn:
     /// it starts a standalone group in the file alone, but joins that turn if followed by Turn.
@@ -478,7 +484,8 @@ impl Scan {
     fn parse<T: serde::de::DeserializeOwned>(&self, path: &Path, i: usize) -> Result<T> {
         let meta = &self.entries[i];
         let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        let buf = read_entry_bytes(&mut file, path, meta)?;
+        let mut buf = Vec::new();
+        read_entry_bytes(&mut file, path, meta, &mut buf)?;
         serde_json::from_slice(&buf)
             .with_context(|| format!("{}: parsing entry {}", path.display(), meta.id))
     }
@@ -594,13 +601,14 @@ impl Scan {
 
     fn page(&mut self, path: &Path, tail: Tail, window: &Window) -> Result<Page> {
         // The file can be any number of entries ahead of the events.
-        let unwritten =
-            |m: &&Value| Stamp::of(m).is_none_or(|stamp| !self.branch.written.contains(&stamp));
-        let streaming = tail.streaming.filter(unwritten);
+        let is_unwritten =
+            |m: &Value| Stamp::of(m).is_none_or(|stamp| !self.branch.written.contains(&stamp));
+        let streaming = tail.streaming.filter(|m| is_unwritten(m));
         let live: Vec<&Value> = tail
             .messages
             .iter()
-            .filter(unwritten)
+            .map(Arc::as_ref)
+            .filter(|m| is_unwritten(m))
             .chain(streaming)
             .collect();
         let streaming = streaming.map(|_| live.len() - 1);
@@ -651,26 +659,33 @@ impl Scan {
         };
 
         let mut reader = None;
-        let mut previous = std::mem::take(&mut self.rendered);
+        let mut buf = Vec::new();
         let mut messages = Vec::with_capacity(total - skip);
         for index in skip..prefix_len {
             let span = &self.branch.groups[index];
             let whole = span.first().copied().zip(span.last().copied());
-            let message = if let Some(message) = whole.and_then(|key| previous.remove(&key)) {
-                message
+            let message = if let Some(key) = whole
+                && let Some(entry) = self.rendered.get_mut(&key)
+            {
+                self.clock += 1;
+                entry.0 = self.clock;
+                Arc::clone(&entry.1)
             } else {
                 let mut pieces = Vec::with_capacity(span.len());
                 for &i in span {
-                    pieces.extend(self.piece(&mut reader, path, i)?);
+                    pieces.extend(self.piece(&mut reader, &mut buf, path, i)?);
                 }
                 let Some(message) = render(pieces) else {
                     continue;
                 };
+                let message = Arc::new(message);
+                if let Some(key) = whole {
+                    self.clock += 1;
+                    self.rendered
+                        .insert(key, (self.clock, Arc::clone(&message)));
+                }
                 message
             };
-            if let Some(key) = whole {
-                self.rendered.insert(key, message.clone());
-            }
             messages.push(message);
         }
         for span in &tail_groups[skip.saturating_sub(prefix_len)..] {
@@ -678,13 +693,17 @@ impl Scan {
                 (Some(Item::File(first)), Some(Item::File(last))) => Some((*first, *last)),
                 _ => None,
             };
-            let message = if let Some(message) = whole.and_then(|key| previous.remove(&key)) {
-                message
+            let message = if let Some(key) = whole
+                && let Some(entry) = self.rendered.get_mut(&key)
+            {
+                self.clock += 1;
+                entry.0 = self.clock;
+                Arc::clone(&entry.1)
             } else {
                 let mut pieces = Vec::with_capacity(span.len());
                 for item in span {
                     let piece = match *item {
-                        Item::File(i) => self.piece(&mut reader, path, i)?,
+                        Item::File(i) => self.piece(&mut reader, &mut buf, path, i)?,
                         Item::Live(i) => Piece::live(i, live[i], streaming == Some(i)),
                     };
                     pieces.extend(piece);
@@ -692,16 +711,34 @@ impl Scan {
                 let Some(message) = render(pieces) else {
                     continue;
                 };
+                let message = Arc::new(message);
+                if let Some(key) = whole {
+                    self.clock += 1;
+                    self.rendered
+                        .insert(key, (self.clock, Arc::clone(&message)));
+                }
                 message
             };
-            if let Some(key) = whole {
-                self.rendered.insert(key, message.clone());
-            }
             messages.push(message);
         }
-        if let Some(live) = tail.calls {
+        if self.rendered.len() > RENDERED_PRUNE {
+            let mut ticks: Vec<u64> = self.rendered.values().map(|(tick, _)| *tick).collect();
+            let evict = ticks.len() - RENDERED_MAX;
+            let (_, &mut cutoff, _) = ticks.select_nth_unstable(evict);
+            self.rendered.retain(|_, (tick, _)| *tick >= cutoff);
+        }
+        if let Some(live) = tail.calls
+            && !live.is_empty()
+        {
             for message in &mut messages {
-                for part in &mut message.parts {
+                let has_live = message
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, Part::Tool { id, .. } if live.contains_key(id)));
+                if !has_live {
+                    continue;
+                }
+                for part in &mut Arc::make_mut(message).parts {
                     if let Part::Tool {
                         id, state, calls, ..
                     } = part
@@ -723,6 +760,7 @@ impl Scan {
     fn piece(
         &self,
         reader: &mut Option<BufReader<File>>,
+        buf: &mut Vec<u8>,
         path: &Path,
         i: usize,
     ) -> Result<Option<Piece>> {
@@ -740,29 +778,40 @@ impl Scan {
         }
         let reader = match reader {
             Some(reader) => reader,
-            None => reader.insert(BufReader::new(
+            None => reader.insert(BufReader::with_capacity(
+                64 << 10,
                 File::open(path).with_context(|| format!("opening {}", path.display()))?,
             )),
         };
-        let buf = read_entry_bytes(reader, path, meta)?;
-        match serde_json::from_slice::<EntryView>(&buf) {
+        read_entry_bytes(reader, path, meta, buf)?;
+        let parsed = match serde_json::from_slice::<EntryView>(buf) {
             Ok(entry) => Ok(Some(Piece::file(&meta.id, entry))),
             Err(e) => {
                 eprintln!("{}: skipping entry {}: {e}", path.display(), meta.id);
                 Ok(None)
             }
+        };
+        if buf.capacity() > 64 << 10 {
+            *buf = Vec::new();
         }
+        parsed
     }
 }
 
-fn read_entry_bytes(reader: &mut (impl Read + Seek), path: &Path, meta: &Meta) -> Result<Vec<u8>> {
+fn read_entry_bytes(
+    reader: &mut (impl Read + Seek),
+    path: &Path,
+    meta: &Meta,
+    buf: &mut Vec<u8>,
+) -> Result<()> {
     reader.seek(SeekFrom::Start(meta.start))?;
-    let mut buf = vec![0; usize::try_from(meta.len).context("a line longer than memory")?];
+    let len = usize::try_from(meta.len).context("a line longer than memory")?;
+    buf.resize(len, 0);
     reader
-        .read_exact(&mut buf)
+        .read_exact(buf)
         .with_context(|| format!("reading {}", path.display()))?;
-    fix_surrogates(&mut buf);
-    Ok(buf)
+    fix_surrogates(buf);
+    Ok(())
 }
 
 /// Group assistant work through the next prompt; keep a continued compaction inside its turn.

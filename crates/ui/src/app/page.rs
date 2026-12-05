@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use rune::{Image, TextEdit};
 use rune_kit::diff::DiffState;
+use rustc_hash::FxHashMap;
 
 use super::ModelSelectorState;
 use super::attach::Attached;
@@ -36,6 +37,8 @@ pub struct ChatPage {
     /// Edits aimed at a field that's gone (an answered question) land here.
     pub(super) scratch: TextEdit,
     pub(super) next_dictation: u64,
+    /// Cached composer Markdown markup keyed by source text.
+    pub composer_markup: RefCell<(String, crate::markup::Markup)>,
 }
 
 pub const LEVELS_KEPT: usize = 60;
@@ -97,6 +100,8 @@ pub struct Existing {
     pub question: Option<QuestionForm>,
     pub thumbs: HashMap<(String, usize), Option<Image>>,
     pub file_links: FileLinks,
+    pub file_links_gen: u64,
+    pub prepared: PreparedCache,
     pub(super) info_at: Option<Instant>,
     pub(super) copied: Option<(String, Instant)>,
     pub changes: Option<Changes>,
@@ -114,7 +119,17 @@ pub struct Existing {
 }
 
 /// Rune asks for inline-code links while drawing; cache filesystem lookups within the frame.
-pub type FileLinks = Rc<RefCell<HashMap<String, Option<String>>>>;
+pub type FileLinks = Rc<RefCell<FxHashMap<String, Option<String>>>>;
+
+pub struct PreparedText {
+    pub hard_breaks: bool,
+    pub source: Rc<str>,
+    pub shown: Rc<str>,
+    pub modified: bool,
+}
+
+/// Cache display-prepared message text across frames to skip per-frame Markdown/skill parsing.
+pub type PreparedCache = Rc<RefCell<FxHashMap<String, PreparedText>>>;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum ChangeTarget {
@@ -214,6 +229,7 @@ impl ChatPage {
             voice: Voice::Idle,
             scratch: TextEdit::default(),
             next_dictation: 0,
+            composer_markup: RefCell::default(),
         }
     }
 
@@ -343,6 +359,8 @@ impl Existing {
             question: None,
             thumbs: HashMap::new(),
             file_links: FileLinks::default(),
+            file_links_gen: 0,
+            prepared: PreparedCache::default(),
             info_at: None,
             copied: None,
             changes: None,
@@ -394,10 +412,21 @@ impl Existing {
 
 impl Pending {
     fn matches(&self, m: &Message) -> bool {
-        m.role == Role::User
-            && m.created_at >= self.at - CLOCK_SLACK_MS
-            && m.text().trim() == self.text
-            && m.images().count() == self.images.len()
+        if m.role != Role::User
+            || m.created_at < self.at - CLOCK_SLACK_MS
+            || m.images().count() != self.images.len()
+        {
+            return false;
+        }
+        let mut texts = m.parts.iter().filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        });
+        match (texts.next(), texts.next()) {
+            (None, _) => self.text.is_empty(),
+            (Some(only), None) => only.trim() == self.text,
+            (Some(_), Some(_)) => m.text().trim() == self.text,
+        }
     }
 }
 

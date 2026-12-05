@@ -23,12 +23,18 @@ pub struct Markup {
 }
 
 pub fn analyze(text: &str) -> Markup {
+    if text.is_empty() {
+        return Markup::default();
+    }
     let mut markup = Markup::default();
     let out = &mut markup.shades;
-    let mut finder = LinkFinder::new();
-    finder.kinds(&[LinkKind::Url]);
     let autolink = text.contains("://");
-    let skills = text.contains('$');
+    let skills = piron_prompt::has_skill_word(text);
+    let finder = autolink.then(|| {
+        let mut f = LinkFinder::new();
+        f.kinds(&[LinkKind::Url]);
+        f
+    });
     let mut protected = 0;
     let mut events = parse(text).peekable();
     while let Some((event, mut range)) = events.next() {
@@ -85,9 +91,9 @@ pub fn analyze(text: &str) -> Markup {
                         at = end;
                     }
                 }
-                if !autolink {
+                let Some(finder) = finder.as_ref() else {
                     continue;
-                }
+                };
                 for link in finder
                     .links(&text[range.clone()])
                     .filter(|l| is_web_url(l.as_str()))
@@ -123,20 +129,45 @@ pub fn skill_links(text: &str) -> Option<String> {
 }
 
 pub(crate) fn skill_link_edits(text: &str) -> Vec<(Range<usize>, String)> {
-    if !text.contains('$') {
+    if !piron_prompt::has_skill_word(text) {
         return Vec::new();
     }
-    analyze(text)
-        .shades
-        .into_iter()
-        .filter_map(|(range, shade)| {
-            if shade != Shade::Skill {
-                return None;
+    let mut edits = Vec::new();
+    let mut protected = 0usize;
+    let mut events = parse(text).peekable();
+    while let Some((event, mut range)) = events.next() {
+        match event {
+            Event::Start(Tag::Link { .. } | Tag::Image { .. } | Tag::CodeBlock(_)) => {
+                protected += 1;
             }
-            let mention = &text[range.clone()];
-            Some((range, link(mention, &format!("skill:{}", &mention[1..]))))
-        })
-        .collect()
+            Event::End(TagEnd::Link | TagEnd::Image | TagEnd::CodeBlock) => {
+                protected = protected.saturating_sub(1);
+            }
+            Event::Text(_) if protected == 0 => {
+                while let Some((Event::Text(_), next)) = events.peek() {
+                    if next.start != range.end {
+                        break;
+                    }
+                    range.end = next.end;
+                    events.next();
+                }
+                let slice = &text[range.clone()];
+                if !piron_prompt::has_skill_word(slice) {
+                    continue;
+                }
+                let mut at = range.start;
+                for (piece, skill) in piron_prompt::skill_words(slice) {
+                    let end = at + piece.len();
+                    if skill {
+                        edits.push((at..end, link(piece, &format!("skill:{}", &piece[1..]))));
+                    }
+                    at = end;
+                }
+            }
+            _ => {}
+        }
+    }
+    edits
 }
 
 pub fn is_web_url(text: &str) -> bool {

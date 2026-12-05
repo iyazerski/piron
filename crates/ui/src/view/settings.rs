@@ -1125,7 +1125,7 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
     let mut shades = markup::analyze(&editor.text.text).shades;
     shades.retain(|(_, shade)| *shade != Shade::Skill);
     let area = TextArea::new(&editor.text)
-        .spans(markdown_spans(k, shades))
+        .spans(markdown_spans(k, &shades))
         .label("Instructions")
         .placeholder("Use uv for Python.\nRun the tests before you commit.")
         .plain()

@@ -21,7 +21,12 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let stop = editing.is_none() && !typed && working;
     let dictating = !matches!(page.voice, Voice::Idle);
     let edit = &page.composer;
-    let parsed = markup::analyze(&edit.text);
+    let mut cached_markup = page.composer_markup.borrow_mut();
+    if cached_markup.0 != edit.text {
+        cached_markup.0.clone_from(&edit.text);
+        cached_markup.1 = markup::analyze(&edit.text);
+    }
+    let parsed = &cached_markup.1;
     let field = text_input(edit, k.ty.ui.lh(19.0))
         .key("composer")
         .label("Message")
@@ -41,7 +46,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             k.c.text_faint,
         )
         .caret(k.c.text_base, k.selection())
-        .spans(markdown_spans(k, parsed.shades))
+        .spans(markdown_spans(k, &parsed.shades))
         .spellcheck(true)
         .on_edit(State::composer_field)
         .on_input_key(composer_key)
@@ -110,11 +115,12 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let open_link = if !dictating && edit.focus == edit.anchor && !edit.is_composing() {
         parsed
             .links
-            .into_iter()
+            .iter()
             .find(|(range, url)| {
                 (range.start..=range.end).contains(&edit.focus) && markup::is_web_url(url)
             })
             .map(|(_, url)| {
+                let url = url.clone();
                 Button::new("Open link")
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)

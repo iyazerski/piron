@@ -1,11 +1,14 @@
+use std::hash::{Hash, Hasher};
+
 use rune::{
-    Color, El, ScrollSpec, SpringPair, TextStyle, Transition, Tx, col, el, icon, row, text,
+    Color, El, ScrollSpec, SpringPair, TextStyle, Transition, Tx, col, el, icon, memo, row, text,
 };
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, Menu,
     MenuItem, TextArea, TextInput,
 };
+use rustc_hash::FxHasher;
 
 use super::{breaks, code, icons, widgets};
 
@@ -499,6 +502,9 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
     let last = shown.last().map(|m| m.id.as_str());
     let mut started = None;
     let mut top = None;
+    let cwd = page.chat.as_ref().map(|c| c.cwd.as_str());
+    let copied = page.copied_key();
+    let text_size = k.ty.ui.size.to_bits();
     for m in page.messages() {
         let key = format!("m-{}", m.id);
         match m.role {
@@ -507,29 +513,46 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
                 if let Some(held) = held {
                     top = Some((out.len(), held.sent));
                 }
-                let images = m
-                    .images()
-                    .map(|i| {
-                        let thumb = page.thumbs.get(&(m.id.clone(), i)).and_then(Option::as_ref);
-                        (thumb, m.written().then(|| (m.id.clone(), i)))
-                    })
-                    .collect();
                 started = Some(m.created_at);
-                let bubble = user_bubble(page, k, &style, &m.id, &m.text(), images, Shade::Sent)
-                    .hover_group()
-                    .child(footer(page, k, m).group_opacity(0.0, 1.0));
+                let build = || {
+                    let images = m
+                        .images()
+                        .map(|i| {
+                            let thumb =
+                                page.thumbs.get(&(m.id.clone(), i)).and_then(Option::as_ref);
+                            (thumb, m.written().then(|| (m.id.clone(), i)))
+                        })
+                        .collect();
+                    user_bubble(page, k, &style, &m.id, &m.text(), images, Shade::Sent)
+                        .hover_group()
+                        .child(footer(page, k, m).group_opacity(0.0, 1.0))
+                };
                 out.push(match held {
-                    Some(held) => rise_held(bubble, held),
-                    None => bubble.key(key),
+                    Some(held) => rise_held(build(), held),
+                    None => {
+                        let ver = message_memo_version(page, m, 0, false, cwd, copied, text_size);
+                        memo(key.clone(), ver, || build().key(key))
+                    }
                 });
             }
             Role::Assistant => {
-                let streaming = m.status == MessageStatus::Streaming
-                    || (Some(m.id.as_str()) == last && working);
+                let is_last = Some(m.id.as_str()) == last;
+                let streaming = m.status == MessageStatus::Streaming || (is_last && working);
                 let started = started.take().unwrap_or(m.created_at);
-                out.push(assistant(page, k, &style, m, started, streaming, expanded).key(key));
+                if streaming {
+                    out.push(assistant(page, k, &style, m, started, true, expanded).key(key));
+                } else {
+                    let ver =
+                        message_memo_version(page, m, started, is_last, cwd, copied, text_size);
+                    out.push(memo(key.clone(), ver, || {
+                        assistant(page, k, &style, m, started, false, expanded).key(key)
+                    }));
+                }
             }
-            Role::System => out.push(system_note(k, m).key(key)),
+            Role::System => {
+                let ver = message_memo_version(page, m, 0, false, cwd, copied, text_size);
+                out.push(memo(key.clone(), ver, || system_note(k, m).key(key)));
+            }
         }
     }
     for (i, p) in page.pending.iter().enumerate() {
@@ -598,6 +621,88 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
         );
     }
     out
+}
+
+fn belongs_to_message(key: &str, id: &str) -> bool {
+    key == id || (key.len() > id.len() && key.starts_with(id) && key.as_bytes()[id.len()] == b'#')
+}
+
+fn message_memo_version(
+    page: &Existing,
+    m: &Message,
+    started: i64,
+    is_last: bool,
+    cwd: Option<&str>,
+    copied: Option<&str>,
+    text_size: u32,
+) -> u64 {
+    let mut h = FxHasher::default();
+    text_size.hash(&mut h);
+    cwd.hash(&mut h);
+    page.file_links_gen.hash(&mut h);
+    started.hash(&mut h);
+    is_last.hash(&mut h);
+    m.hash(&mut h);
+    copied.filter(|c| belongs_to_message(c, &m.id)).hash(&mut h);
+    if !page.wrapped_code.is_empty() {
+        let mut keys: Vec<&str> = page
+            .wrapped_code
+            .iter()
+            .filter(|k| belongs_to_message(k, &m.id))
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        keys.hash(&mut h);
+    }
+    if !page.open_groups.is_empty() {
+        let mut groups: Vec<(&str, bool)> = page
+            .open_groups
+            .iter()
+            .filter(|(k, _)| belongs_to_message(k, &m.id))
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        groups.sort_unstable_by_key(|(k, _)| *k);
+        groups.hash(&mut h);
+    }
+    if !page.tool_outputs.is_empty() {
+        for part in &m.parts {
+            if let Part::Tool { id, .. } = part
+                && let Some(slot) = page.tool_outputs.get(id)
+            {
+                id.hash(&mut h);
+                match slot {
+                    None => 0u8.hash(&mut h),
+                    Some(Ok(out)) => {
+                        1u8.hash(&mut h);
+                        out.running.hash(&mut h);
+                        out.truncated.hash(&mut h);
+                        out.text.hash(&mut h);
+                    }
+                    Some(Err(err)) => {
+                        2u8.hash(&mut h);
+                        err.hash(&mut h);
+                    }
+                }
+            }
+        }
+    }
+    if m.role == Role::User && !page.thumbs.is_empty() {
+        for i in m.images() {
+            page.thumbs
+                .get(&(m.id.clone(), i))
+                .and_then(Option::as_ref)
+                .is_some()
+                .hash(&mut h);
+        }
+    }
+    if m.role == Role::Assistant {
+        page.before_changes
+            .iter()
+            .chain(&page.turn_changes)
+            .find(|counts| counts.after == m.id)
+            .hash(&mut h);
+    }
+    h.finish()
 }
 
 fn rise_held(bubble: El, top: &Top) -> El {
@@ -866,12 +971,43 @@ fn prose(
     streaming: bool,
     hard_breaks: bool,
 ) -> El {
-    let shown = breaks::prepare(text, hard_breaks);
-    let modified = matches!(shown, std::borrow::Cow::Owned(_));
-    let links = page
-        .chat
-        .as_ref()
-        .map(|c| code::file_links(&c.cwd, &page.file_links));
+    let (original, shown, modified) = {
+        let mut cache = page.prepared.borrow_mut();
+        if let Some(entry) = cache.get(key)
+            && entry.hard_breaks == hard_breaks
+            && entry.source.as_ref() == text
+        {
+            (
+                std::rc::Rc::clone(&entry.source),
+                std::rc::Rc::clone(&entry.shown),
+                entry.modified,
+            )
+        } else {
+            let prepared = breaks::prepare(text, hard_breaks);
+            let modified = matches!(prepared, std::borrow::Cow::Owned(_));
+            let source: std::rc::Rc<str> = std::rc::Rc::from(text);
+            let shown: std::rc::Rc<str> = if modified {
+                std::rc::Rc::from(prepared.as_ref())
+            } else {
+                std::rc::Rc::clone(&source)
+            };
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.insert(
+                key.to_owned(),
+                crate::app::PreparedText {
+                    hard_breaks,
+                    source: std::rc::Rc::clone(&source),
+                    shown: std::rc::Rc::clone(&shown),
+                    modified,
+                },
+            );
+            (source, shown, modified)
+        }
+    };
+    let has_backtick = shown.contains('`');
+    let has_fence = shown.contains("```") || shown.contains("~~~");
     let mut md = Markdown::new(shown.as_ref().to_owned())
         .style(style.clone())
         .streaming(streaming)
@@ -895,14 +1031,21 @@ fn prose(
         .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| {
             s.open_link(url, tx);
         });
-    if let Some(links) = links {
-        md = md.code_link(k.c.text_accent, links);
+    if has_backtick && let Some(chat) = page.chat.as_ref() {
+        md = md.code_link(
+            k.c.text_accent,
+            code::file_links(&chat.cwd, &page.file_links),
+        );
     }
-    let built = code::frames(md, page, k, key).build(k);
+    let md = if has_fence {
+        code::frames(md, page, k, key)
+    } else {
+        md
+    };
+    let built = md.build(k);
     if !modified {
         return built;
     }
-    let original: std::rc::Rc<str> = std::rc::Rc::from(text);
     built.selection_copy(move |sel| breaks::copy_selection(&original, hard_breaks, sel))
 }
 

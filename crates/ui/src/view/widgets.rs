@@ -69,9 +69,9 @@ pub fn input_box(k: &Kit) -> El {
         .border(1.0, k.c.border_base)
 }
 
-pub fn markdown_spans(k: &Kit, shades: Vec<(Range<usize>, Shade)>) -> Vec<Span> {
+pub fn markdown_spans(k: &Kit, shades: &[(Range<usize>, Shade)]) -> Vec<Span> {
     shades
-        .into_iter()
+        .iter()
         .map(|(range, shade)| {
             let span = Span::new(range.start, range.end);
             match shade {

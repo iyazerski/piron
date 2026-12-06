@@ -85,6 +85,7 @@ jobs:
           cargo build --locked
           scripts/bundle.sh target/debug/piron 0.0.0 target
           plutil -lint target/Piron.app/Contents/Info.plist
+          plutil -lint assets/entitlements.plist
           codesign --verify --strict target/Piron.app
 
   # Windows runs only the app; its engine is the Linux one, in WSL.

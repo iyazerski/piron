@@ -1,18 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="540" height="432" viewBox="0 0 540 432">
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="360" viewBox="0 0 540 360">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f8f8f9"/>
-      <stop offset="1" stop-color="#ececef"/>
+      <stop offset="0" stop-color="#f8f8f8"/>
+      <stop offset="1" stop-color="#ececec"/>
     </linearGradient>
   </defs>
-  <rect width="540" height="432" fill="url(#bg)"/>
-  <text x="270" y="46" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#1d1d1f">Drag Piron into Applications</text>
-  <path d="M222 144 H312" stroke="#1d1d1f" stroke-width="3" stroke-linecap="round" fill="none"/>
-  <path d="M302 133 L316 144 L302 155" stroke="#1d1d1f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-
-  <rect x="36" y="248" width="468" height="128" rx="12" fill="#ffffff" fill-opacity="0.76" stroke="#d5d5da" stroke-width="1"/>
-  <text x="56" y="278" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" fill="#424245">1. Drag <tspan font-weight="600" fill="#1d1d1f">Piron</tspan> into <tspan font-weight="600" fill="#1d1d1f">Applications</tspan></text>
-  <text x="56" y="303" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" fill="#424245">2. Open <tspan font-weight="600" fill="#1d1d1f">Piron</tspan> from Applications once, then click <tspan font-weight="600" fill="#1d1d1f">Done</tspan></text>
-  <text x="56" y="328" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" fill="#424245">3. Open <tspan font-weight="600" fill="#1d1d1f">System Settings → Privacy &amp; Security</tspan></text>
-  <text x="56" y="353" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12.5" fill="#424245">4. Scroll down and click <tspan font-weight="600" fill="#1d1d1f">Open Anyway</tspan></text>
+  <rect width="540" height="360" fill="url(#bg)"/>
+  <text x="270" y="62" text-anchor="middle" font-family="-apple-system, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#1d1d1f">Drag Piron into Applications</text>
+  <path d="M222 170 H312" stroke="#1d1d1f" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path d="M302 159 L316 170 L302 181" stroke="#1d1d1f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </svg>

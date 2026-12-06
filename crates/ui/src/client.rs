@@ -58,7 +58,7 @@ impl Link {
         })
     }
 
-    /// The engine runs in the default WSL distribution, where install.sh puts it in ~/.local.
+    /// The engine runs in the default WSL distribution, where scripts/wsl-install.sh puts it in ~/.local.
     #[cfg(windows)]
     pub fn new(_state_dir: &Path) -> std::io::Result<Self> {
         Ok(Self {

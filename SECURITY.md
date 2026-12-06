@@ -10,7 +10,7 @@ Include what you found, how to reproduce it, and the Piron version (shown in Set
 
 ## Supported versions
 
-Only the latest release gets fixes. On Mac and Windows, Piron updates itself from Settings. On Linux, re-run the install script.
+Only the latest release gets fixes. On Mac and Windows, Piron updates itself from Settings.
 
 ## Phone and relay
 
@@ -19,10 +19,10 @@ Everything sent between your phone and your computer over the relay is end-to-en
 ## How releases are protected
 
 - Every release is built by [GitHub Actions](.github/workflows/release.yml) from the public source. The workflow attests each download, so anyone can check which commit and workflow run built it.
-- Every macOS release is signed with the same certificate. Piron's updater and `install.sh` refuse a download that isn't signed with it.
+- Every macOS release is signed with Apple Developer ID (`78AKVJ55P3`) and notarized by Apple. Piron's updater refuses downloads that don't match it.
 - Every Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Piron (`assets/update-public-key.der`).
 - GitHub lists a SHA-256 digest for every release asset (shown on the release page and in the Releases API).
-- Piron isn't notarized by Apple or Authenticode-signed on Windows yet.
+- Windows installers aren't Authenticode-signed yet.
 
 ## Check a download
 
@@ -46,8 +46,9 @@ sha256sum piron-linux-x86_64.tar.gz
 
 On Windows, run `Get-FileHash Piron-Setup.exe` in PowerShell.
 
-You can also check that an installed `Piron.app` on macOS is signed with Piron's release certificate:
+You can also check that an installed `Piron.app` on macOS is signed by Piron's Apple Developer ID and notarized:
 
 ```sh
-codesign --verify --strict -R '=identifier "dev.iyazerski.piron" and certificate leaf = H"38ce964ae937f26e1d64f7e4fa64cf417958d4ab"' /Applications/Piron.app
+codesign --verify --strict -R '=identifier "dev.iyazerski.piron" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "78AKVJ55P3"' /Applications/Piron.app
+spctl --assess --type execute -vv /Applications/Piron.app
 ```

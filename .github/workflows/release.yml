@@ -3,7 +3,7 @@ name: Release
 # Trigger manually from Actions (or `gh workflow run release.yml`).
 # Default is a dry run that uploads build artifacts; set publish=true on main to ship.
 # Keep Piron.zip, Piron-Setup.exe, and piron-linux-*.tar.gz stable:
-# install.sh and the in-app updaters download them by name.
+# the in-app updaters and Homebrew cask download them by name.
 on:
   workflow_dispatch:
     inputs:
@@ -117,7 +117,8 @@ jobs:
         run: |
           mkdir dist
           scripts/bundle.sh "target/$TARGET/release/piron" "$VERSION" dist
-          team=$(sed -nE 's/^team="([A-Z0-9]+)"$/\1/p' install.sh)
+          team=$(sed -nE 's/.*subject\.OU\] = "([A-Z0-9]+)".*/\1/p' crates/ui/src/update/bundle.rs)
+          test -n "$team"
           signer="=identifier \"dev.iyazerski.piron\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""
           if [ -n "${PIRON_SIGN_IDENTITY:-}" ]; then
             codesign --verify --strict --deep -R "$signer" dist/Piron.app
@@ -371,9 +372,6 @@ jobs:
 
           - **Mac (Apple silicon):** [Piron.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron.dmg) · \`brew install --cask iyazerski/tap/piron\`
           - **Windows (WSL):** [Piron-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron-Setup.exe)
-          - **Mac / Linux (Terminal):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`
-
-          Ready right after install - guided setup installs [pi](https://pi.dev) and connects your provider on first launch. See [install notes](https://github.com/$GH_REPO#install) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
           EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \

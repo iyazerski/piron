@@ -43,11 +43,6 @@ Download from the [website](https://iyazerski.github.io/piron/) or install direc
 
 - **macOS (Apple silicon):** [Piron.dmg](https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg) · `brew install --cask iyazerski/tap/piron`
 - **Windows (WSL):** [Piron-Setup.exe](https://github.com/iyazerski/piron/releases/latest/download/Piron-Setup.exe)
-- **Linux & macOS (terminal):**
-
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/iyazerski/piron/main/install.sh | sh
-  ```
 
 Windows builds aren't Authenticode-signed yet: click **More info → Run anyway** in SmartScreen. Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
 
@@ -68,7 +63,7 @@ Linux and Windows ship without macOS dictation, Computer use, or Open at login. 
 <details>
 <summary><b>How do I update or uninstall?</b></summary>
 
-- **Update:** Click **Update** in Settings on Mac and Windows, or re-run the terminal install command on Linux.
+- **Update:** Click **Update** in Settings on Mac and Windows.
 - **Uninstall (Mac):** Run `/Applications/Piron.app/Contents/MacOS/piron uninstall`, then delete `Piron.app`. Piron's files live in `~/Library/Application Support/Piron`; your pi chats stay untouched.
 
 </details>

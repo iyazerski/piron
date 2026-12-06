@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use super::{REPO, curl};
 
 const ASSET: &str = "Piron.zip";
-/// Keep this release-certificate requirement in sync with install.sh and CI signing.
+/// Keep this release-certificate requirement in sync with CI signing.
 const SIGNER: &str = concat!(
     r#"=identifier "dev.iyazerski.piron" and anchor apple generic "#,
     r#"and certificate 1[field.1.2.840.113635.100.6.2.6] "#,
@@ -107,20 +107,4 @@ fn run(command: &mut Command) -> Result<()> {
         );
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SIGNER;
-
-    #[test]
-    fn trusts_the_certificate_install_sh_trusts() {
-        let script = include_str!("../../../../install.sh");
-        let team = script
-            .lines()
-            .find_map(|l| l.strip_prefix("team=\""))
-            .and_then(|l| l.strip_suffix('"'))
-            .expect("install.sh names the Apple Team ID");
-        assert!(SIGNER.contains(&format!("subject.OU] = \"{team}\"")));
-    }
 }

@@ -6,7 +6,8 @@ asset="Piron.zip"
 id="dev.iyazerski.piron"
 # The checksum detects damage; this certificate authenticates releases. Keep it in sync with the updater.
 leaf="38ce964ae937f26e1d64f7e4fa64cf417958d4ab"
-signer="=identifier \"$id\" and certificate leaf = H\"$leaf\""
+team="78AKVJ55P3"
+signer="=identifier \"$id\" and (certificate leaf = H\"$leaf\" or (anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\"))"
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) os=macos ;;

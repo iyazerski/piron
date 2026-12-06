@@ -373,7 +373,7 @@ jobs:
           - **Windows (WSL):** [Piron-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron-Setup.exe)
           - **Mac / Linux (Terminal):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`
 
-          Ready right after install - guided setup installs [pi](https://pi.dev) and connects your provider on first launch. macOS builds are signed and notarized by Apple; see [install notes](https://github.com/$GH_REPO#install) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
+          Ready right after install - guided setup installs [pi](https://pi.dev) and connects your provider on first launch. See [install notes](https://github.com/$GH_REPO#install) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
           EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \

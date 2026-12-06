@@ -49,7 +49,7 @@ Download from the [website](https://iyazerski.github.io/piron/) or install direc
   curl -fsSL https://raw.githubusercontent.com/iyazerski/piron/main/install.sh | sh
   ```
 
-macOS builds are signed and notarized by Apple. Windows builds aren't Authenticode-signed yet: click **More info → Run anyway** in SmartScreen. Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
+Windows builds aren't Authenticode-signed yet: click **More info → Run anyway** in SmartScreen. Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
 
 ## FAQ
 

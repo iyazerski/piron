@@ -734,7 +734,7 @@
         </a>
       </div>
       <p id="dl-note" class="note">
-        macOS 13+ on Apple silicon · Signed and notarized by Apple.
+        macOS 13+ on Apple silicon.
       </p>
     </div>
 
@@ -910,7 +910,7 @@
               </button>
             </div>
             <p class="install-caption">
-              Installs on macOS (verifies signature and skips the first-launch warning) or Linux (<code>~/.local/bin/piron</code>). <a href="https://raw.githubusercontent.com/iyazerski/piron/main/install.sh">Read script</a>.
+              Installs on macOS or Linux (<code>~/.local/bin/piron</code>). <a href="https://raw.githubusercontent.com/iyazerski/piron/main/install.sh">Read script</a>.
             </p>
           </div>
         </div>
@@ -934,7 +934,7 @@
 
         <div id="first-launch" class="install-foot">
           <p class="install-note">
-            macOS builds are signed and notarized by Apple. On Windows, choose <strong>More info → Run anyway</strong> if SmartScreen prompts.
+            On Windows, choose <strong>More info → Run anyway</strong> if SmartScreen prompts.
           </p>
           <div class="install-links">
             <a href="https://github.com/iyazerski/piron/releases/latest">Release notes and checksums</a>
@@ -983,7 +983,7 @@
           <details>
             <summary>How can I verify a download?</summary>
             <div class="faq-body">
-              <p>macOS builds are signed with Apple Developer ID and notarized by Apple. Every release is built from this repository by GitHub Actions and attested with GitHub Artifact Attestations, so you can check any download with <code>gh attestation verify</code>, SHA-256 checksums, or macOS Gatekeeper. See <a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md#check-a-download">SECURITY.md</a>.</p>
+              <p>Every release is built from this repository by GitHub Actions and attested with GitHub Artifact Attestations. You can check any download with <code>gh attestation verify</code>, SHA-256 checksums, or the macOS signature. See <a href="https://github.com/iyazerski/piron/blob/main/SECURITY.md#check-a-download">SECURITY.md</a>.</p>
             </div>
           </details>
 
@@ -1021,7 +1021,7 @@
           name: 'Download for macOS',
           href: base + 'Piron.dmg',
           icon: '#os-mac',
-          note: 'macOS 13+ on Apple silicon · Signed and notarized by Apple.'
+          note: 'macOS 13+ on Apple silicon.'
         },
         win: {
           name: 'Download for Windows',

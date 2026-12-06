@@ -17,6 +17,14 @@ cp LICENSE THIRD_PARTY_LICENSES.md "$app/Contents/Resources/"
 resources=$(cd "$app/Contents/Resources" && pwd)
 (cd extensions && bun install --frozen-lockfile >/dev/null && bun run build "$resources/pi" >/dev/null)
 sed -e "s/@VERSION@/$version/g" assets/Info.plist >"$app/Contents/Info.plist"
-codesign --force --sign "${PIRON_SIGN_IDENTITY:--}" ${PIRON_SIGN_KEYCHAIN:+--keychain "$PIRON_SIGN_KEYCHAIN"} \
-  --identifier "$id" "$app"
+sign_args=(--force --sign "${PIRON_SIGN_IDENTITY:--}" --identifier "$id")
+if [ -n "${PIRON_SIGN_KEYCHAIN:-}" ]; then
+  sign_args+=(--keychain "$PIRON_SIGN_KEYCHAIN")
+fi
+case "${PIRON_SIGN_IDENTITY:-}" in
+  "Developer ID Application:"*)
+    sign_args+=(--options runtime --timestamp --entitlements assets/entitlements.plist)
+    ;;
+esac
+codesign "${sign_args[@]}" "$app"
 echo "$app"

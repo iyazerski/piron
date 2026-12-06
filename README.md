@@ -49,7 +49,7 @@ Download from the [website](https://iyazerski.github.io/piron/) or install direc
   curl -fsSL https://raw.githubusercontent.com/iyazerski/piron/main/install.sh | sh
   ```
 
-Mac and Windows builds aren't notarized or signed yet: on Mac (`.dmg` or Homebrew), open Piron once and allow it under **System Settings → Privacy & Security → Open Anyway** (the terminal script skips this); on Windows, click **More info → Run anyway** in SmartScreen. Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
+macOS builds are signed and notarized by Apple. Windows builds aren't Authenticode-signed yet: click **More info → Run anyway** in SmartScreen. Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
 
 ## FAQ
 

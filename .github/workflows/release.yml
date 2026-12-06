@@ -64,7 +64,7 @@ jobs:
   macos:
     needs: version
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       VERSION: ${{ needs.version.outputs.version }}
       ASSET: Piron.zip
@@ -83,16 +83,16 @@ jobs:
         with:
           enable-cache: false
       - uses: oven-sh/setup-bun@v2
-      # A self-signed certificate, the same for every release, so macOS keeps
-      # the microphone, speech and Keychain grants when Piron updates.
+      # Apple Developer ID Application certificate (bundles G2 intermediate CA)
+      # for Gatekeeper-trusted signing, notarization, and stable macOS grants.
       - name: Import signing certificate
         env:
-          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
         run: |
           if [ -z "$CERT_P12" ]; then
             if [ "$PUBLISH" = true ]; then
-              echo "::error::MACOS_CERT_P12 is required to publish a release"
+              echo "::error::APPLE_CERT_P12 is required to publish a release"
               exit 1
             fi
             echo "No signing certificate configured; dry run will sign ad hoc."
@@ -108,20 +108,84 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
-          echo "PIRON_SIGN_IDENTITY=Piron Code Signing" >> "$GITHUB_ENV"
-      - name: Package app
+          echo "PIRON_SIGN_IDENTITY=Developer ID Application: Ihar Yazerski (78AKVJ55P3)" >> "$GITHUB_ENV"
+      - name: Package, notarize, and verify app
+        env:
+          NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           mkdir dist
           scripts/bundle.sh "target/$TARGET/release/piron" "$VERSION" dist
+          team=$(sed -nE 's/^team="([A-Z0-9]+)"$/\1/p' install.sh)
+          signer="=identifier \"dev.iyazerski.piron\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""
           if [ -n "${PIRON_SIGN_IDENTITY:-}" ]; then
-            codesign --verify --strict -R "=identifier \"dev.iyazerski.piron\" and certificate leaf = H\"$(sed -nE 's/^leaf="([0-9a-f]+)"$/\1/p' install.sh)\"" dist/Piron.app
+            codesign --verify --strict --deep -R "$signer" dist/Piron.app
           else
             codesign --verify --strict dist/Piron.app
           fi
-          # Without extended attributes, which `codesign --verify --strict` refuses
-          # in install.sh and the updater.
-          ditto -c -k --norsrc --noextattr --keepParent dist/Piron.app "dist/$ASSET"
+          if [ -n "${PIRON_SIGN_IDENTITY:-}" ] && [ -n "$NOTARY_KEY_P8" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ]; then
+            key_file="$RUNNER_TEMP/notary.p8"
+            trap 'rm -f "$key_file"' EXIT
+            printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$key_file"
+            chmod 600 "$key_file"
+            notarize() {
+              local target=$1 result id status
+              result=$(xcrun notarytool submit "$target" \
+                --key "$key_file" \
+                --key-id "$NOTARY_KEY_ID" \
+                --issuer "$NOTARY_ISSUER_ID" \
+                --wait \
+                --output-format json)
+              echo "$result"
+              id=$(jq -r '.id // empty' <<< "$result")
+              status=$(jq -r '.status // empty' <<< "$result")
+              if [ "$status" != "Accepted" ]; then
+                if [ -n "$id" ]; then
+                  xcrun notarytool log "$id" \
+                    --key "$key_file" \
+                    --key-id "$NOTARY_KEY_ID" \
+                    --issuer "$NOTARY_ISSUER_ID" || true
+                fi
+                echo "::error::Notarization of $target failed (status: ${status:-unknown})"
+                exit 1
+              fi
+            }
+            # Notarize and staple Piron.app first so both Piron.zip and the app inside Piron.dmg carry the ticket.
+            ditto -c -k --norsrc --noextattr --keepParent dist/Piron.app "$RUNNER_TEMP/Piron-submit.zip"
+            notarize "$RUNNER_TEMP/Piron-submit.zip"
+            rm -f "$RUNNER_TEMP/Piron-submit.zip"
+            xcrun stapler staple dist/Piron.app
+            spctl --assess --type execute -vvv dist/Piron.app
+          elif [ "$PUBLISH" = true ]; then
+            echo "::error::APPLE_NOTARY_KEY_P8, APPLE_NOTARY_KEY_ID, and APPLE_NOTARY_ISSUER_ID are required to publish a release"
+            exit 1
+          fi
           uvx dmgbuild -s scripts/dmg.py -D app=dist/Piron.app Piron dist/Piron.dmg
+          if [ -n "${PIRON_SIGN_IDENTITY:-}" ]; then
+            codesign --force --timestamp --sign "$PIRON_SIGN_IDENTITY" dist/Piron.dmg
+            codesign --verify --strict dist/Piron.dmg
+            if [ -n "$NOTARY_KEY_P8" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ]; then
+              notarize dist/Piron.dmg
+              xcrun stapler staple dist/Piron.dmg
+              xcrun stapler validate dist/Piron.dmg
+              spctl --assess --type open --context context:primary-signature -vvv dist/Piron.dmg
+            fi
+          fi
+          # Zip after stapling so the notarization ticket is inside Piron.zip,
+          # without extended attributes (which `codesign --verify --strict` refuses).
+          ditto -c -k --norsrc --noextattr --keepParent dist/Piron.app "dist/$ASSET"
+          if [ -n "${PIRON_SIGN_IDENTITY:-}" ]; then
+            check_dir="$RUNNER_TEMP/zip-check"
+            rm -rf "$check_dir" && mkdir -p "$check_dir"
+            ditto -x -k "dist/$ASSET" "$check_dir"
+            codesign --verify --strict -R "$signer" "$check_dir/Piron.app"
+            if [ -n "$NOTARY_KEY_P8" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ]; then
+              xcrun stapler validate "$check_dir/Piron.app"
+              spctl --assess --type execute -vvv "$check_dir/Piron.app"
+            fi
+            rm -rf "$check_dir"
+          fi
           rm -rf dist/Piron.app
           cd dist
           shasum -a 256 "$ASSET" > "$ASSET.sha256"
@@ -309,7 +373,7 @@ jobs:
           - **Windows (WSL):** [Piron-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron-Setup.exe)
           - **Mac / Linux (Terminal):** \`curl -fsSL https://raw.githubusercontent.com/$GH_REPO/main/install.sh | sh\`
 
-          Ready right after install - guided setup installs [pi](https://pi.dev) and connects your provider on first launch. See [install & unsigned-app notes](https://github.com/$GH_REPO#install) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
+          Ready right after install - guided setup installs [pi](https://pi.dev) and connects your provider on first launch. macOS builds are signed and notarized by Apple; see [install notes](https://github.com/$GH_REPO#install) and [download verification](https://github.com/$GH_REPO/blob/main/SECURITY.md#check-a-download).
           EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \

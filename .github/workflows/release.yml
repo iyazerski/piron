@@ -108,7 +108,12 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
-          echo "PIRON_SIGN_IDENTITY=Developer ID Application: Ihar Yazerski (78AKVJ55P3)" >> "$GITHUB_ENV"
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -nE 's/.*"([^"]+)"$/\1/p' | head -n 1)
+          if [ -z "$identity" ]; then
+            echo "::error::No valid code-signing identity found in APPLE_CERT_P12"
+            exit 1
+          fi
+          echo "PIRON_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Package, notarize, and verify app
         env:
           NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}

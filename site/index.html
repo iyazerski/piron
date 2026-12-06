@@ -737,9 +737,7 @@
           <span id="version" class="ver"></span>
         </a>
       </div>
-      <p id="dl-note" class="note">
-        macOS 13+ on Apple silicon.
-      </p>
+      <p id="dl-note" class="note" hidden></p>
     </div>
 
     <div class="shot">
@@ -1006,7 +1004,7 @@
           name: 'Download for macOS',
           href: base + 'Piron.dmg',
           icon: '#os-mac',
-          note: 'macOS 13+ on Apple silicon.'
+          note: ''
         },
         win: {
           name: 'Download for Windows',
@@ -1018,7 +1016,7 @@
           name: 'Install on Linux',
           href: '#install-linux',
           icon: '#os-linux',
-          note: 'x86_64 &amp; ARM64 · Installs to <code>~/.local/bin</code>.'
+          note: 'x86_64 &amp; ARM64 · tar.gz archives.'
         }
       };
 
@@ -1037,10 +1035,15 @@
         dl.href = links[os].href;
         dl.querySelector('use').setAttribute('href', links[os].icon);
         dl.querySelector('span').textContent = links[os].name;
-        document.getElementById('dl-note').innerHTML = links[os].note;
+        var dlNote = document.getElementById('dl-note');
+        if (links[os].note) {
+          dlNote.innerHTML = links[os].note;
+          dlNote.hidden = false;
+        }
         if (os === 'mac') onIntelMac(function () {
           document.getElementById('hero-actions').hidden = true;
-          document.getElementById('dl-note').innerHTML = 'This Mac looks like it has an Intel chip, and Piron needs Apple silicon (M1 or later). <a href="' + links.mac.href + '">Download anyway</a>.';
+          dlNote.innerHTML = 'This Mac looks like it has an Intel chip, and Piron needs Apple silicon (M1 or later). <a href="' + links.mac.href + '">Download anyway</a>.';
+          dlNote.hidden = false;
         });
       }
 

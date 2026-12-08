@@ -217,10 +217,12 @@ impl Turns {
                 .filter(|entry| entry.mode != GITLINK)
                 .map(|entry| entry.oid.as_str())
                 .collect();
-            let list: String = blobs.into_iter().flat_map(|oid| [oid, "\n"]).collect();
-            let mut pack = git(&["pack-objects", "--quiet"]);
-            pack.arg(store.join("objects/pack/pack"));
-            run(pack, &[], Some(list.into_bytes())).await?;
+            if !blobs.is_empty() {
+                let list: String = blobs.into_iter().flat_map(|oid| [oid, "\n"]).collect();
+                let mut pack = git(&["pack-objects", "--quiet"]);
+                pack.arg(store.join("objects/pack/pack"));
+                run(pack, &[], Some(list.into_bytes())).await?;
+            }
         }
         Ok(Run {
             changes,

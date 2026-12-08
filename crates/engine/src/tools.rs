@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
+use rustc_hash::FxHashMap;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -88,42 +89,36 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// Phone calls must not change this Mac's or pi's settings, or redirect its relay.
-    /// The phone doesn't show tool output, so the relay never carries it.
+    /// Allowlist of tools exposed to linked phones: fail closed on new desktop/admin tools.
     pub fn for_phone(self) -> bool {
-        !matches!(
+        matches!(
             self,
-            Self::ToolOutput
-                | Self::BackgroundJob
-                | Self::SetSettings
-                | Self::AgentToolStatus
-                | Self::SetUpAgentTool
-                | Self::SetWebAccess
-                | Self::CheckAgentToolUpdate
-                | Self::UpdateAgentTool
-                | Self::ListResources
-                | Self::SetResource
-                | Self::InstallPackage
-                | Self::RemovePackage
-                | Self::GetInstructions
-                | Self::SaveInstructions
-                | Self::LinkInstructions
-                | Self::ListMcpServers
-                | Self::AddMcpServer
-                | Self::SetMcpServer
-                | Self::McpSignIn
-                | Self::McpSignOut
-                | Self::ListAccounts
-                | Self::AccountQuota
-                | Self::SignIn
-                | Self::SignInState
-                | Self::AnswerSignIn
-                | Self::CancelSignIn
-                | Self::SignOut
-                | Self::GetPhoneLink
-                | Self::LinkPhone
-                | Self::StopLinkingPhone
-                | Self::UnlinkPhone
+            Self::ListChats
+                | Self::ListChatGroups
+                | Self::ListProjects
+                | Self::ChatView
+                | Self::ChatImage
+                | Self::SendMessage
+                | Self::EditQueuedMessage
+                | Self::DeleteQueuedMessage
+                | Self::SteerQueuedMessage
+                | Self::ResumeQueue
+                | Self::CreateChat
+                | Self::InterruptChat
+                | Self::TakeOverChat
+                | Self::RespondToInput
+                | Self::RenameChat
+                | Self::MoveChat
+                | Self::DeleteChat
+                | Self::TurnChanges
+                | Self::ChatDetails
+                | Self::ChatChanges
+                | Self::ListModels
+                | Self::SetChatModel
+                | Self::ComposerInfo
+                | Self::ListSkills
+                | Self::PolishDictation
+                | Self::GetSettings
         )
     }
 }
@@ -239,7 +234,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
                 Err(error) => (None, Some(format!("{error:#}"))),
             };
             Ok(
-                json!({"compactions": details.compactions, "pullRequests": details.pull_requests, "spent": spent, "contextUsage": settings(&composer)["contextUsage"], "quota": quota, "changes": changes, "changesError": error}),
+                json!({"compactions": details.compactions, "pullRequests": details.pull_requests, "spent": spent, "contextUsage": context_usage(&composer), "quota": quota, "changes": changes, "changesError": error}),
             )
         }
         Tool::ChatChanges => {
@@ -537,13 +532,25 @@ fn list_chat_groups(engine: &Engine, args: ListChatGroupsArgs) -> Result<Value> 
         .unwrap_or(DEFAULT_GROUP_CHATS)
         .clamp(1, MAX_CHATS);
     let mut groups: Vec<(Option<PathBuf>, Vec<ChatInfo>)> = Vec::new();
-    let mut positions: HashMap<Option<PathBuf>, usize> = HashMap::new();
+    let mut by_project: FxHashMap<PathBuf, usize> = FxHashMap::default();
+    let mut ungrouped: Option<usize> = None;
     for chat in engine.chats() {
-        let project = config.is_project(&chat.cwd).then(|| chat.cwd.clone());
-        let at = *positions.entry(project.clone()).or_insert_with(|| {
-            groups.push((project, Vec::new()));
-            groups.len() - 1
-        });
+        let at = if config.is_project(&chat.cwd) {
+            if let Some(&at) = by_project.get(chat.cwd.as_path()) {
+                at
+            } else {
+                let at = groups.len();
+                by_project.insert(chat.cwd.clone(), at);
+                groups.push((Some(chat.cwd.clone()), Vec::new()));
+                at
+            }
+        } else {
+            *ungrouped.get_or_insert_with(|| {
+                let at = groups.len();
+                groups.push((None, Vec::new()));
+                at
+            })
+        };
         groups[at].1.push(chat);
     }
     let groups: Vec<Value> = groups
@@ -614,17 +621,7 @@ async fn chat_view(engine: &Engine, args: ViewArgs) -> Result<Value> {
     };
     let mut view = engine.view(&args.chat, window).await?;
     if !args.thinking {
-        for message in &mut view.page.messages {
-            if message
-                .parts
-                .iter()
-                .any(|part| matches!(part, Part::Thinking { .. }))
-            {
-                Arc::make_mut(message)
-                    .parts
-                    .retain(|part| !matches!(part, Part::Thinking { .. }));
-            }
-        }
+        strip_thinking(&mut view.page.messages);
     }
     let version = format!(
         "{}|{}|{}|{shape}",
@@ -815,16 +812,34 @@ struct PolishArgs {
     text: String,
 }
 
+fn context_usage(composer: &Composer) -> Value {
+    json!({
+        "tokens": composer.context_tokens,
+        "window": composer.context_window,
+    })
+}
+
 fn settings(composer: &Composer) -> Value {
     json!({
         "model": composer.model,
         "reasoning": composer.thinking,
-        "contextUsage": {
-            "tokens": composer.context_tokens,
-            "window": composer.context_window,
-        },
+        "contextUsage": context_usage(composer),
         "spent": composer.spent,
     })
+}
+
+pub(crate) fn strip_thinking(messages: &mut [Arc<Message>]) {
+    for message in messages {
+        if message
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Thinking { .. }))
+        {
+            Arc::make_mut(message)
+                .parts
+                .retain(|part| !matches!(part, Part::Thinking { .. }));
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -880,7 +895,15 @@ async fn create_chat(engine: &Engine, args: CreateChatArgs) -> Result<Value> {
             cwd
         }
     };
-    let id = engine.create(&cwd).await?;
+    let id = match engine.create(&cwd).await {
+        Ok(id) => id,
+        Err(e) => {
+            if args.project.is_none() {
+                drop(std::fs::remove_dir(&cwd));
+            }
+            return Err(e);
+        }
+    };
     let mut answer = json!({
         "chatId": id,
         "project": args.project.as_deref().map(project),

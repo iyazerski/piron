@@ -9,8 +9,8 @@ use tokio::sync::watch;
 
 use crate::engine::{Engine, Queued, Status};
 use crate::live::Run;
-use crate::tools::{pending_input, summary, turn_changes_of};
-use crate::transcript::{LATEST, Message, Part, Window};
+use crate::tools::{pending_input, strip_thinking, summary, turn_changes_of};
+use crate::transcript::{LATEST, Message, Window};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,17 +105,7 @@ impl Feed {
         let total = view.page.total;
         let mut messages = std::mem::take(&mut view.page.messages);
         if !self.thinking {
-            for message in &mut messages {
-                if message
-                    .parts
-                    .iter()
-                    .any(|part| matches!(part, Part::Thinking { .. }))
-                {
-                    Arc::make_mut(message)
-                        .parts
-                        .retain(|part| !matches!(part, Part::Thinking { .. }));
-                }
-            }
+            strip_thinking(&mut messages);
         }
         self.anchor = messages
             .first()

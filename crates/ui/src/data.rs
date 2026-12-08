@@ -439,7 +439,6 @@ pub struct Skills {
 #[serde(rename_all = "camelCase")]
 pub struct Created {
     pub chat_id: String,
-    pub text: String,
     #[serde(default)]
     pub send_error: Option<String>,
 }

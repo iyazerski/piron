@@ -6,6 +6,7 @@ use rune_kit::diff::{self, DiffState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::attach::Attached;
 use super::page::{ChangeTarget, Changes, Dictating, LEVELS_KEPT, SkillList, SkillMenu, Voice};
 use super::{ChatPage, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
@@ -529,16 +530,28 @@ impl State {
         page.composer.clear();
         let attached = std::mem::take(&mut page.attached);
         tx.scroll_to_bottom("transcript");
+        self.sync_tick();
+        self.send_to_chat(id, Some(nav), typed, images, attached, at);
+    }
+
+    pub(super) fn send_to_chat(
+        &mut self,
+        id: String,
+        nav: Option<u64>,
+        typed: String,
+        images: Option<Value>,
+        attached: Vec<Attached>,
+        at: i64,
+    ) {
         let mut args = json!({ "chat": id, "text": typed });
         if let Some(images) = images {
             args["images"] = images;
         }
-        self.sync_tick();
         self.api.call(
             "send_message",
             args,
             move |s, result: Result<Sent, String>, _| {
-                let Some(page) = s.page_at(nav) else {
+                let Some(page) = nav.and_then(|nav| s.page_at(nav)) else {
                     if let Err(e) = result {
                         s.fail("Not sent", e);
                     }

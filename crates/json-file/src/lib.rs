@@ -61,7 +61,15 @@ fn save_with(path: &Path, write_fn: impl FnOnce(&mut std::fs::File) -> Result<()
     let mut file = options
         .open(&tmp)
         .with_context(|| format!("writing {}", tmp.display()))?;
-    write_fn(&mut file)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
+    let result = (|| -> Result<()> {
+        write_fn(&mut file)?;
+        file.sync_all()?;
+        // Close before renaming so Windows doesn't reject renaming an open handle.
+        drop(file);
+        std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
+    })();
+    if result.is_err() {
+        drop(std::fs::remove_file(&tmp));
+    }
+    result
 }

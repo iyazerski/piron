@@ -1,8 +1,10 @@
 //! launchd, and on Linux whatever ran `piron connect`, gives a bare environment; import the
 //! login shell's tool paths, API keys and proxy settings.
 
-use std::ffi::CStr;
+use std::ffi::{CStr, OsStr, OsString};
 use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -85,7 +87,7 @@ fn augmented_path(
     changed.then(|| std::env::join_paths(dirs).ok()).flatten()
 }
 
-fn login_env() -> Result<Vec<(String, String)>> {
+fn login_env() -> Result<Vec<(OsString, OsString)>> {
     let shell = user_shell().unwrap_or_else(|| "/bin/zsh".into());
     // Interactive and login, so both `.zprofile` and `.zshrc` edits count.
     // `env` prints the same in every shell, fish's list `PATH` included.
@@ -102,12 +104,54 @@ fn login_env() -> Result<Vec<(String, String)>> {
         .spawn()
         .with_context(|| format!("running {}", shell.display()))?;
     let mut stdout = child.stdout.take().context("the shell has no stdout")?;
-    // Read alongside waiting, so chatty rc files can't fill the pipe.
-    let reader = std::thread::spawn(move || {
-        let mut out = String::new();
-        stdout.read_to_string(&mut out).map(|_| out)
-    });
+    // Poll on this thread rather than spawning a reader thread so no background
+    // thread can still be alive when `adopt_login_env` calls `set_var`.
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let fd = stdout.as_raw_fd();
     let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            drop(child.kill());
+            drop(child.wait());
+            bail!(
+                "{} didn't answer in {}s",
+                shell.display(),
+                TIMEOUT.as_secs()
+            );
+        }
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ms = remaining.as_millis().min(i32::MAX as u128) as i32;
+        // SAFETY: `pfd` points to one initialized `pollfd` for the duration of the call.
+        let ready = unsafe { libc::poll(&mut pfd, 1, ms) };
+        if ready < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            drop(child.kill());
+            drop(child.wait());
+            return Err(err).context("reading shell environment");
+        }
+        if ready == 0 {
+            continue;
+        }
+        match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                drop(child.kill());
+                drop(child.wait());
+                return Err(e).context("reading shell environment");
+            }
+        }
+    }
     while child.try_wait()?.is_none() {
         if Instant::now() > deadline {
             drop(child.kill());
@@ -120,18 +164,36 @@ fn login_env() -> Result<Vec<(String, String)>> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let out = reader.join().expect("the reader doesn't panic")?;
-    let block = out.split(MARK).nth(1).unwrap_or_default();
-    let vars: Vec<(String, String)> = block
-        .split('\0')
-        .filter_map(|var| var.split_once('='))
-        .filter(|(name, _)| !name.is_empty() && !SKIP.contains(name))
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect();
+    let vars = parse_env_block(&out);
     if !vars.iter().any(|(name, _)| name == "PATH") {
         bail!("{} printed no environment", shell.display());
     }
     Ok(vars)
+}
+
+fn parse_env_block(out: &[u8]) -> Vec<(OsString, OsString)> {
+    let mark = MARK.as_bytes();
+    let Some(start) = out.windows(mark.len()).position(|w| w == mark) else {
+        return Vec::new();
+    };
+    let rest = &out[start + mark.len()..];
+    let Some(end) = rest.windows(mark.len()).position(|w| w == mark) else {
+        return Vec::new();
+    };
+    rest[..end]
+        .split(|&b| b == 0)
+        .filter_map(|var| {
+            let eq = var.iter().position(|&b| b == b'=')?;
+            let (name, value) = (&var[..eq], &var[eq + 1..]);
+            if name.is_empty() || SKIP.iter().any(|s| s.as_bytes() == name) {
+                return None;
+            }
+            Some((
+                OsStr::from_bytes(name).to_os_string(),
+                OsStr::from_bytes(value).to_os_string(),
+            ))
+        })
+        .collect()
 }
 
 /// Your login shell, from the user database rather than `SHELL`, which

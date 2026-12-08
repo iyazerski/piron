@@ -6,7 +6,7 @@ use rune::{
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, Menu,
-    MenuItem, TextArea, TextInput,
+    MenuItem, TextArea, TextInput, TextLink,
 };
 use rustc_hash::FxHasher;
 
@@ -971,51 +971,61 @@ fn prose(
     streaming: bool,
     hard_breaks: bool,
 ) -> El {
-    let (original, shown, modified) = {
-        let mut cache = page.prepared.borrow_mut();
-        if let Some(entry) = cache.get(key)
-            && entry.hard_breaks == hard_breaks
-            && entry.source.as_ref() == text
-        {
-            (
-                std::rc::Rc::clone(&entry.source),
-                std::rc::Rc::clone(&entry.shown),
-                entry.modified,
-            )
-        } else {
-            let prepared = breaks::prepare(text, hard_breaks);
-            let modified = matches!(prepared, std::borrow::Cow::Owned(_));
-            let source: std::rc::Rc<str> = std::rc::Rc::from(text);
-            let shown: std::rc::Rc<str> = if modified {
-                std::rc::Rc::from(prepared.as_ref())
+    let (original, shown): (Option<std::rc::Rc<str>>, std::borrow::Cow<'_, str>) =
+        if hard_breaks && text.contains('\n') {
+            let mut cache = page.prepared.borrow_mut();
+            if let Some(entry) = cache.get(key)
+                && entry.source.as_ref() == text
+            {
+                if entry.modified {
+                    (
+                        Some(std::rc::Rc::clone(&entry.source)),
+                        std::borrow::Cow::Owned(entry.shown.as_ref().to_owned()),
+                    )
+                } else {
+                    (None, std::borrow::Cow::Borrowed(text))
+                }
             } else {
-                std::rc::Rc::clone(&source)
-            };
-            if cache.len() >= 256 {
-                cache.clear();
+                let source: std::rc::Rc<str> = std::rc::Rc::from(text);
+                let (shown, modified) = match breaks::list_exits(text) {
+                    Some(s) => (std::rc::Rc::from(s), true),
+                    None => (std::rc::Rc::clone(&source), false),
+                };
+                if cache.len() >= 256 {
+                    cache.clear();
+                }
+                cache.insert(
+                    key.to_owned(),
+                    crate::app::PreparedText {
+                        source: std::rc::Rc::clone(&source),
+                        shown: std::rc::Rc::clone(&shown),
+                        modified,
+                    },
+                );
+                if modified {
+                    (
+                        Some(source),
+                        std::borrow::Cow::Owned(shown.as_ref().to_owned()),
+                    )
+                } else {
+                    (None, std::borrow::Cow::Borrowed(text))
+                }
             }
-            cache.insert(
-                key.to_owned(),
-                crate::app::PreparedText {
-                    hard_breaks,
-                    source: std::rc::Rc::clone(&source),
-                    shown: std::rc::Rc::clone(&shown),
-                    modified,
-                },
-            );
-            (source, shown, modified)
-        }
-    };
+        } else {
+            (None, std::borrow::Cow::Borrowed(text))
+        };
+    let modified = original.is_some();
     let has_backtick = shown.contains('`');
     let has_fence = shown.contains("```") || shown.contains("~~~");
-    let mut md = Markdown::new(shown.as_ref().to_owned())
+    let has_dollar = shown.contains('$');
+    let mut md = Markdown::new(shown.into_owned())
         .style(style.clone())
         .streaming(streaming)
         .wrap_anywhere(true)
         .hard_breaks(hard_breaks)
         .selectable(true)
         // Use Rune's source copy when unmodified; otherwise map selections back to the original
-        // Markdown so display-only list exits and skill links never leak to the clipboard.
+        // Markdown so synthetic list-exit blank lines never leak to the clipboard.
         .copy_source(!modified)
         .link_style({
             let color = k.c.text_accent;
@@ -1031,6 +1041,9 @@ fn prose(
         .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| {
             s.open_link(url, tx);
         });
+    if has_dollar {
+        md = md.text_links((), skill_text_links);
+    }
     if has_backtick && let Some(chat) = page.chat.as_ref() {
         md = md.code_link(
             k.c.text_accent,
@@ -1043,10 +1056,26 @@ fn prose(
         md
     };
     let built = md.build(k);
-    if !modified {
+    let Some(original) = original else {
         return built;
+    };
+    built.selection_copy(move |sel| breaks::copy_selection(&original, sel))
+}
+
+fn skill_text_links(run: &str) -> Vec<TextLink> {
+    if !piron_prompt::has_skill_word(run) {
+        return Vec::new();
     }
-    built.selection_copy(move |sel| breaks::copy_selection(&original, hard_breaks, sel))
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (piece, skill) in piron_prompt::skill_words(run) {
+        let end = at + piece.len();
+        if skill {
+            out.push(TextLink::new(at..end, format!("skill:{}", &piece[1..])));
+        }
+        at = end;
+    }
+    out
 }
 
 fn worked(k: &Kit, key: &str, millis: i64, open: bool) -> El {
@@ -1673,6 +1702,7 @@ fn question(k: &Kit, form: &QuestionForm) -> El {
                 TextArea::new(&form.field)
                     .placeholder("Your answer")
                     .auto_grow(3, 12)
+                    .return_inserts_newline(true)
                     .on_edit(State::answer_field)
                     .on_submit(|s: &mut State, _: &mut Tx| s.respond_typed())
                     .build(k)

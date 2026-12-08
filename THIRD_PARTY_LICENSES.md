@@ -873,9 +873,10 @@ Used by:
 Used by:
 - as-raw-xcb-connection 1.0.1
 - cmov 0.5.4
-- ctutils 0.4.8
+- ctutils 0.4.9
 - flagset 0.4.7
-- kurbo 0.11.3
+- kurbo 0.13.1
+- polycool 0.4.0
 - qrcode 0.15.0
 - raw-window-metal 1.1.0
 - siphasher 1.0.4
@@ -4789,9 +4790,7 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- ecdsa 0.16.9
 - ecdsa 0.17.0
-- rfc6979 0.4.0
 - rfc6979 0.6.0
 
 ```text
@@ -6473,7 +6472,7 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- ahash 0.8.15
+- ahash 0.8.16
 - arrayvec 0.7.9
 - asn1-rs-derive 0.6.0
 - asn1-rs 0.7.2
@@ -6481,9 +6480,9 @@ Used by:
 - async-executor 1.14.1
 - async-io 2.6.0
 - async-lock 3.5.0
-- async-process 2.5.0
-- async-signal 0.2.14
-- async-task 4.7.1
+- async-process 2.6.0
+- async-signal 0.2.15
+- async-task 4.8.0
 - atomic-waker 1.1.2
 - base64 0.21.7
 - base64 0.22.1
@@ -6513,7 +6512,6 @@ Used by:
 - form_urlencoded 1.2.3
 - futures-lite 2.7.0
 - gethostname 1.1.0
-- group 0.13.0
 - group 0.14.0
 - hashbrown 0.15.5
 - hashbrown 0.16.1
@@ -6524,6 +6522,7 @@ Used by:
 - idna 1.1.0
 - idna_adapter 1.2.2
 - indexmap 2.14.2
+- jpeg-decoder 0.3.2
 - lazy_static 1.5.1
 - linkify 0.12.0
 - linux-raw-sys 0.12.1
@@ -6547,20 +6546,19 @@ Used by:
 - percent-encoding 2.3.2
 - petgraph 0.8.3
 - piper 0.2.5
-- png 0.17.16
 - png 0.18.1
-- polling 3.11.0
+- polling 3.12.0
 - pollster 1.0.3
 - renderdoc-sys 1.1.0
 - ring 0.17.14
-- roxmltree 0.20.0
+- roxmltree 0.21.2
 - rustc-demangle 0.1.28
 - rustc-hash 1.1.0
 - rusticata-macros 4.1.0
 - rustix 0.38.44
 - rustix 1.1.6
 - rustls-native-certs 0.8.5
-- rustls 0.23.47
+- rustls 0.23.48
 - scoped-tls 1.0.1
 - scopeguard 1.2.0
 - security-framework-sys 2.17.0
@@ -6568,14 +6566,14 @@ Used by:
 - serde_cbor_2 0.13.0
 - serde_with 3.25.0
 - serde_with_macros 3.25.0
-- signal-hook-registry 1.4.8
+- signal-hook-registry 1.4.9
 - simplecss 0.2.2
 - smallvec 1.16.6
 - smol_str 0.2.2
 - socket2 0.6.5
 - stable_deref_trait 1.2.1
 - stacker 0.1.25
-- svgtypes 0.15.3
+- svgtypes 0.16.2
 - tempfile 3.27.0
 - ttf-parser 0.25.1
 - tungstenite 0.29.0
@@ -6796,7 +6794,6 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- ff 0.13.1
 - ff 0.14.0
 
 ```text
@@ -7223,7 +7220,6 @@ limitations under the License.
 
 Used by:
 - aes-kw 0.3.1
-- hkdf 0.12.4
 - hkdf 0.13.0
 
 ```text
@@ -7433,80 +7429,57 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- aes-gcm 0.10.3
 - aes-gcm 0.11.1
-- aes 0.8.4
 - aes 0.9.4
 - argon2 0.6.0
-- base16ct 0.2.0
 - base16ct 1.0.0
 - base64ct 1.8.3
 - blake2 0.11.0
 - block-buffer 0.10.4
-- block-buffer 0.12.1
+- block-buffer 0.12.2
 - block-padding 0.4.2
 - cbc 0.2.1
 - chacha20 0.10.2
-- cipher 0.4.4
 - cipher 0.5.2
 - const-oid 0.10.3
-- const-oid 0.9.6
 - cpubits 0.1.1
 - cpufeatures 0.2.17
 - cpufeatures 0.3.1
-- crypto-bigint 0.5.5
-- crypto-bigint 0.7.11
+- crypto-bigint 0.7.12
 - crypto-common 0.1.7
 - crypto-common 0.2.2
 - ctr 0.10.1
-- ctr 0.9.2
 - cts 0.7.0
-- der 0.7.10
 - der 0.8.3
 - der_derive 0.8.0
 - digest 0.10.7
 - digest 0.11.3
-- elliptic-curve 0.13.8
 - elliptic-curve 0.14.3
-- ghash 0.5.1
 - ghash 0.6.0
-- hmac 0.12.1
 - hmac 0.13.0
 - hybrid-array 0.4.15
-- inout 0.1.4
 - inout 0.2.6
-- opaque-debug 0.3.1
-- p256 0.13.2
 - p256 0.14.0
 - p384 0.14.0
 - p521 0.14.0
 - password-hash 0.6.1
 - pbkdf2 0.13.0
-- pem-rfc7468 0.7.0
 - pem-rfc7468 1.0.0
 - phc 0.6.1
 - pkcs1 0.8.0
 - pkcs5 0.8.1
-- pkcs8 0.10.2
 - pkcs8 0.11.0
-- polyval 0.6.2
 - polyval 0.7.3
 - primefield 0.14.0
-- primeorder 0.13.6
 - primeorder 0.14.0
 - salsa20 0.11.0
 - scrypt 0.12.0
-- sec1 0.7.3
 - sec1 0.8.1
 - sha1 0.10.7
 - sha1 0.11.0
-- sha2 0.10.9
 - sha2 0.11.3
-- signature 2.2.0
 - signature 3.0.0
-- spki 0.7.3
 - spki 0.8.1
-- universal-hash 0.5.1
 - universal-hash 0.6.1
 - wnaf 0.14.1
 - x509-cert 0.3.1
@@ -7719,7 +7692,6 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- aead 0.5.2
 - aead 0.6.1
 
 ```text
@@ -7932,7 +7904,6 @@ limitations under the License.
 
 Used by:
 - rand_core 0.10.1
-- rand_core 0.6.4
 - rand_core 0.9.5
 
 ```text
@@ -8131,7 +8102,7 @@ APPENDIX: How to apply the Apache License to your work.
 Used by:
 - getrandom 0.2.17
 - getrandom 0.3.4
-- getrandom 0.4.3
+- getrandom 0.4.4
 
 ```text
                               Apache License
@@ -10201,7 +10172,7 @@ Used by:
 - ab_glyph 0.2.32
 - ab_glyph_rasterizer 0.1.10
 - accesskit 0.25.2
-- accesskit_consumer 0.39.2
+- accesskit_consumer 0.39.3
 - allocator-api2 0.2.22
 - anyhow 1.0.105
 - arboard 3.7.0
@@ -10211,7 +10182,7 @@ Used by:
 - constant_time_eq 0.6.2
 - dispatch2 0.3.1
 - document-features 0.2.12
-- ece-native 0.5.0
+- ece-native 0.6.0
 - fdeflate 0.3.7
 - half 2.7.1
 - ident_case 1.0.1
@@ -10253,21 +10224,21 @@ Used by:
 - rand_chacha 0.9.0
 - range-alloc 0.1.5
 - raw-window-handle 0.6.2
-- resvg 0.45.1
-- rustc-hash 2.1.3
+- resvg 0.50.0
+- rustc-hash 2.1.4
 - ryu 1.0.23
 - semver 1.0.28
 - serde 1.0.229
 - serde_core 1.0.229
 - serde_derive 1.0.229
-- serde_json 1.0.154
+- serde_json 1.0.157
 - serde_path_to_error 0.1.20
 - serde_repr 0.1.21
 - serde_urlencoded 0.7.1
 - spirv 0.4.0+sdk-1.4.341.0
 - syn 2.0.119
 - syn 3.0.10
-- sync_wrapper 1.0.2
+- sync_wrapper 1.0.3
 - thiserror-impl 1.0.69
 - thiserror-impl 2.0.21
 - thiserror 1.0.69
@@ -10276,9 +10247,9 @@ Used by:
 - time-macros 0.2.32
 - time 0.3.55
 - unicode-ident 1.0.27
-- usvg 0.45.1
+- usvg 0.50.0
 - utf8parse 0.2.2
-- web-push-native 0.5.0
+- web-push-native 0.6.0
 - wgpu-core-deps-apple 30.0.2
 - wgpu-core-deps-windows-linux-android 30.0.2
 - wgpu-core 30.0.2
@@ -10690,7 +10661,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Used by:
 - rune-tiny-skia-path 0.11.4
 - tiny-skia-path 0.11.4
+- tiny-skia-path 0.12.0
 - tiny-skia 0.11.4
+- tiny-skia 0.12.0
 
 ```text
 Copyright (c) 2011 Google Inc. All rights reserved.
@@ -10800,7 +10773,7 @@ DEALINGS IN THE SOFTWARE.
 ## Boost Software License 1.0
 
 Used by:
-- clipboard-win 5.4.3
+- clipboard-win 5.5.0
 
 ```text
 Boost Software License - Version 1.0 - August 17th, 2003
@@ -11947,7 +11920,7 @@ THE SOFTWARE.
 ## MIT License
 
 Used by:
-- hyper 1.13.0
+- hyper 1.13.1
 
 ```text
 Copyright (c) 2014-2026 Sean McArthur
@@ -12108,40 +12081,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-```
-
-## MIT License
-
-Used by:
-- xkbcommon 0.9.0
-
-```text
-Copyright (c) 2016 Remi Thebault <remi.thebault@gmail.com>
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -12932,6 +12871,36 @@ SOFTWARE.
 ## MIT License
 
 Used by:
+- imagesize 0.15.0
+
+```text
+MIT License
+
+Copyright (c) 2017 Maiddog
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
 - darling 0.24.1
 - darling_core 0.24.1
 - darling_macro 0.24.1
@@ -13215,6 +13184,7 @@ Used by:
 - rune-core 0.0.1
 - rune-edit 0.0.1
 - rune-gpu 0.0.1
+- rune-headless 0.0.1
 - rune-highlights 0.0.1
 - rune-image 0.0.1
 - rune-kit 0.0.1
@@ -13299,36 +13269,6 @@ Used by:
 MIT License
 
 Copyright (c) [2021] [Marvin Countryman]
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-## MIT License
-
-Used by:
-- imagesize 0.13.0
-
-```text
-MIT License
-
-Copyright (c) 2017 Maiddog
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -13539,7 +13479,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by:
 - byteorder-lite 0.1.0
-- memchr 2.8.3
+- memchr 2.8.4
 - walkdir 2.5.1
 
 ```text
@@ -13720,36 +13660,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-```
-
-## MIT License
-
-Used by:
-- xmlwriter 0.1.0
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2019 Reizner Evgeniy
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ```
 

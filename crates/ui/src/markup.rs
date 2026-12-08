@@ -112,64 +112,6 @@ pub fn analyze(text: &str) -> Markup {
     markup
 }
 
-pub fn skill_links(text: &str) -> Option<String> {
-    let edits = skill_link_edits(text);
-    if edits.is_empty() {
-        return None;
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (range, with) in edits {
-        out.push_str(&text[at..range.start]);
-        out.push_str(&with);
-        at = range.end;
-    }
-    out.push_str(&text[at..]);
-    Some(out)
-}
-
-pub(crate) fn skill_link_edits(text: &str) -> Vec<(Range<usize>, String)> {
-    if !piron_prompt::has_skill_word(text) {
-        return Vec::new();
-    }
-    let mut edits = Vec::new();
-    let mut protected = 0usize;
-    let mut events = parse(text).peekable();
-    while let Some((event, mut range)) = events.next() {
-        match event {
-            Event::Start(Tag::Link { .. } | Tag::Image { .. } | Tag::CodeBlock(_)) => {
-                protected += 1;
-            }
-            Event::End(TagEnd::Link | TagEnd::Image | TagEnd::CodeBlock) => {
-                protected = protected.saturating_sub(1);
-            }
-            Event::Text(_) if protected == 0 => {
-                while let Some((Event::Text(_), next)) = events.peek() {
-                    if next.start != range.end {
-                        break;
-                    }
-                    range.end = next.end;
-                    events.next();
-                }
-                let slice = &text[range.clone()];
-                if !piron_prompt::has_skill_word(slice) {
-                    continue;
-                }
-                let mut at = range.start;
-                for (piece, skill) in piron_prompt::skill_words(slice) {
-                    let end = at + piece.len();
-                    if skill {
-                        edits.push((at..end, link(piece, &format!("skill:{}", &piece[1..]))));
-                    }
-                    at = end;
-                }
-            }
-            _ => {}
-        }
-    }
-    edits
-}
-
 pub fn is_web_url(text: &str) -> bool {
     text.split_once("://").is_some_and(|(scheme, _)| {
         scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")

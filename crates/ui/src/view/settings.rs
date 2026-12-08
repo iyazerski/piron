@@ -1133,6 +1133,7 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
         .rows(14)
         .max_height(480.0)
         .scroll_bar(true)
+        .return_inserts_newline(true)
         .on_edit(|s: &mut State| {
             &mut s
                 .settings_page_mut()
@@ -1140,6 +1141,7 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
                 .instructions
                 .text
         })
+        .on_submit(|s: &mut State, _| s.save_instructions())
         .on_key(|s: &mut State, key, _| {
             let save = key.is_command('s');
             if save {
@@ -1340,6 +1342,7 @@ fn mcp_add_rows(form: &AddMcpForm, saving: bool, busy_all: bool, k: &Kit) -> Vec
             .placeholder(placeholder)
             .width(Some(CONTROL))
             .auto_grow(2, 5)
+            .return_inserts_newline(true)
             .disabled(saving)
             .on_edit(edit)
             .on_change(|s: &mut State, _| s.clear_add_mcp_error())

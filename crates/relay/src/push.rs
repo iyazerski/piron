@@ -84,6 +84,10 @@ impl Push {
         let store = dir.join("subscriptions.json");
         let subscriptions = json_file::load(&store)?.unwrap_or_default();
         // The scratch image has no system roots; reqwest also leaves provider selection to us.
+        #[expect(
+            deprecated,
+            reason = "relay builds statically for musl with ring to avoid aws-lc-sys"
+        )]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
             .iter()
@@ -233,11 +237,11 @@ fn decode_keys(keys: &SubscriptionKeys) -> Result<(PublicKey, Auth)> {
     let decode = |s: &str| B64.decode(s.trim_end_matches('='));
     let public = PublicKey::from_sec1_bytes(&decode(&keys.p256dh).context("bad p256dh key")?)
         .context("bad p256dh key")?;
-    let auth = decode(&keys.auth).context("bad auth secret")?;
-    if auth.len() != AUTH_SECRET_LEN {
-        bail!("the auth secret isn't {AUTH_SECRET_LEN} bytes");
-    }
-    Ok((public, Auth::clone_from_slice(&auth)))
+    let auth: Auth = decode(&keys.auth)
+        .context("bad auth secret")?
+        .try_into()
+        .map_err(|_| anyhow!("the auth secret isn't {AUTH_SECRET_LEN} bytes"))?;
+    Ok((public, auth))
 }
 
 /// The push service's host, for log lines (the full endpoint is a secret).

@@ -1,7 +1,6 @@
-//! Display-only Markdown transforms (user-message list exits, skill links)
-//! and source-preserving selection copy so synthetic display syntax never leaks to the clipboard.
+//! Display-only user-message list exits and source-preserving selection copy so synthetic blank
+//! lines never leak to the clipboard.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
@@ -9,33 +8,18 @@ use rune::{SelectedText, TextSelection};
 
 use super::code::MARKDOWN;
 
-pub fn prepare(src: &str, hard_breaks: bool) -> Cow<'_, str> {
-    let mut out = if hard_breaks {
-        match list_exits(src) {
-            Some(s) => Cow::Owned(s),
-            None => Cow::Borrowed(src),
-        }
-    } else {
-        Cow::Borrowed(src)
-    };
-    if let Some(s) = crate::markup::skill_links(&out) {
-        out = Cow::Owned(s);
-    }
-    out
-}
-
 pub fn list_exits(src: &str) -> Option<String> {
     apply_edits_only(src, &list_exit_edits(src))
 }
 
-pub fn copy_selection(original: &str, hard_breaks: bool, sel: &TextSelection) -> Option<String> {
+pub fn copy_selection(original: &str, sel: &TextSelection) -> Option<String> {
     if !sel.texts().iter().any(SelectedText::is_selected) {
         return None;
     }
     if sel.texts().iter().all(|t| t.is_whole() || t.is_empty()) {
         return Some(original.to_owned());
     }
-    let (shown, map) = prepare_mapped(original, hard_breaks);
+    let (shown, map) = apply_edits_mapped(original, &list_exit_edits(original))?;
     let nodes = parse_nodes(&shown)?;
     let parsed: Vec<ParsedText<'_>> = sel
         .texts()
@@ -261,21 +245,9 @@ impl EditStage {
         }
         (pos as isize - delta) as usize
     }
-}
 
-struct EditMap {
-    stages: Vec<EditStage>,
-}
-
-impl EditMap {
     fn map_range(&self, range: Range<usize>) -> Range<usize> {
-        let mut start = range.start;
-        let mut end = range.end;
-        for stage in self.stages.iter().rev() {
-            start = stage.map_pos(start, false);
-            end = stage.map_pos(end, true);
-        }
-        start..end
+        self.map_pos(range.start, false)..self.map_pos(range.end, true)
     }
 }
 
@@ -311,26 +283,6 @@ fn apply_edits_mapped(src: &str, edits: &[(Range<usize>, String)]) -> Option<(St
     }
     out.push_str(&src[at..]);
     Some((out, EditStage { spans }))
-}
-
-fn prepare_mapped(src: &str, hard_breaks: bool) -> (Cow<'_, str>, EditMap) {
-    let mut stages = Vec::new();
-    let mut out = if hard_breaks {
-        match apply_edits_mapped(src, &list_exit_edits(src)) {
-            Some((s, stage)) => {
-                stages.push(stage);
-                Cow::Owned(s)
-            }
-            None => Cow::Borrowed(src),
-        }
-    } else {
-        Cow::Borrowed(src)
-    };
-    if let Some((s, stage)) = apply_edits_mapped(&out, &crate::markup::skill_link_edits(&out)) {
-        stages.push(stage);
-        out = Cow::Owned(s);
-    }
-    (out, EditMap { stages })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -616,11 +568,13 @@ fn node_edge(node: &Node, texts: &[&ParsedText<'_>], depth: usize, is_end: bool)
     } else {
         in_node.iter().find(|t| !t.text.is_empty())?
     };
-    let at_edge = if is_end {
-        edge_text.text.is_selected() && edge_text.text.range().end == edge_text.text.len()
-    } else {
-        edge_text.text.is_selected() && edge_text.text.range().start == 0
-    };
+    let at_edge = edge_text.text.is_whole()
+        || (edge_text.text.is_selected()
+            && if is_end {
+                edge_text.text.range().end == edge_text.text.len()
+            } else {
+                edge_text.text.range().start == 0
+            });
     if at_edge {
         return Some(if is_end {
             node.range.end

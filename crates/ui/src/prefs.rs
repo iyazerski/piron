@@ -236,12 +236,12 @@ impl Prefs {
         let Some(at) = chat.last_message_at else {
             return false;
         };
-        if self.seen.insert(chat.id.clone(), Some(at)) != Some(Some(at)) {
-            self.seen_rev = self.seen_rev.wrapping_add(1);
-            true
-        } else {
-            false
+        if self.seen.get(&chat.id) == Some(&Some(at)) {
+            return false;
         }
+        self.seen.insert(chat.id.clone(), Some(at));
+        self.seen_rev = self.seen_rev.wrapping_add(1);
+        true
     }
 
     pub fn unseen(&self, chat: &Chat) -> bool {

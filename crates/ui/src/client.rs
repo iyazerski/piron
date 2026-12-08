@@ -355,7 +355,9 @@ async fn run(
                     }
                     Some(Request::Unsubscribe(id)) => drop(followed.remove(&id)),
                     Some(Request::Kickstart) => {
-                        if let Some(engine) = &start_engine {
+                        if start_rx.is_none()
+                            && let Some(engine) = &start_engine
+                        {
                             start_rx = Some(spawn_start(&engine.run));
                             starting_until = Some(Instant::now() + START_GRACE);
                             state.send_replace(EngineState::Starting);
@@ -464,8 +466,8 @@ fn receive(
         }
         return;
     }
-    let id = record["id"].as_str().unwrap_or_default().to_owned();
-    if let Some(reply) = calls.remove(&id) {
+    let reply = record["id"].as_str().and_then(|id| calls.remove(id));
+    if let Some(reply) = reply {
         let answer = match record.get_mut("error") {
             Some(error) => Err(error.as_str().unwrap_or("the engine failed").to_owned()),
             None => Ok(record["ok"].take()),

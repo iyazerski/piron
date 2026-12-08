@@ -7,7 +7,7 @@ pub use nested::NestedCall;
 pub(crate) use nested::{merge as merge_calls, progress as call_progress};
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -178,7 +178,7 @@ impl Transcripts {
 
     pub fn details(&mut self, path: &Path) -> Result<Details> {
         let scan = self.scan(path)?;
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         let pull_requests = scan
             .branch
             .chain
@@ -275,22 +275,26 @@ impl Transcripts {
     }
 
     fn scan(&mut self, path: &Path) -> Result<&mut Scan> {
-        let cached = self.files.iter().position(|(p, _)| p == path);
-        let scan = match cached {
-            Some(at) => {
-                let (_, mut scan) = self.files.remove(at);
-                if !scan.update(path)? {
-                    scan = Scan::read(path)?;
-                }
-                scan
+        if let Some(at) = self.files.iter().position(|(p, _)| p == path) {
+            let last = self.files.len() - 1;
+            if at != last {
+                self.files[at..].rotate_left(1);
             }
-            None => {
-                if self.files.len() == MAX_FILES {
-                    self.files.remove(0);
-                }
-                Scan::read(path)?
+            let result = match self.files[last].1.update(path) {
+                Ok(true) => Ok(()),
+                Ok(false) => Scan::read(path).map(|scan| self.files[last].1 = scan),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = result {
+                self.files.pop();
+                return Err(e);
             }
-        };
+            return Ok(&mut self.files[last].1);
+        }
+        if self.files.len() == MAX_FILES {
+            self.files.remove(0);
+        }
+        let scan = Scan::read(path)?;
         self.files.push((path.to_owned(), scan));
         Ok(&mut self.files.last_mut().expect("just pushed").1)
     }
@@ -661,65 +665,42 @@ impl Scan {
         let mut reader = None;
         let mut buf = Vec::new();
         let mut messages = Vec::with_capacity(total - skip);
-        for index in skip..prefix_len {
-            let span = &self.branch.groups[index];
+        for span in &self.branch.groups[skip.min(prefix_len)..prefix_len] {
             let whole = span.first().copied().zip(span.last().copied());
-            let message = if let Some(key) = whole
-                && let Some(entry) = self.rendered.get_mut(&key)
+            if let Some(message) =
+                render_cached(&mut self.rendered, &mut self.clock, whole, || {
+                    let mut pieces = Vec::with_capacity(span.len());
+                    for &i in span {
+                        pieces.extend(read_piece(&self.entries, &mut reader, &mut buf, path, i)?);
+                    }
+                    Ok(pieces)
+                })?
             {
-                self.clock += 1;
-                entry.0 = self.clock;
-                Arc::clone(&entry.1)
-            } else {
-                let mut pieces = Vec::with_capacity(span.len());
-                for &i in span {
-                    pieces.extend(self.piece(&mut reader, &mut buf, path, i)?);
-                }
-                let Some(message) = render(pieces) else {
-                    continue;
-                };
-                let message = Arc::new(message);
-                if let Some(key) = whole {
-                    self.clock += 1;
-                    self.rendered
-                        .insert(key, (self.clock, Arc::clone(&message)));
-                }
-                message
-            };
-            messages.push(message);
+                messages.push(message);
+            }
         }
         for span in &tail_groups[skip.saturating_sub(prefix_len)..] {
             let whole = match (span.first(), span.last()) {
                 (Some(Item::File(first)), Some(Item::File(last))) => Some((*first, *last)),
                 _ => None,
             };
-            let message = if let Some(key) = whole
-                && let Some(entry) = self.rendered.get_mut(&key)
+            if let Some(message) =
+                render_cached(&mut self.rendered, &mut self.clock, whole, || {
+                    let mut pieces = Vec::with_capacity(span.len());
+                    for item in span {
+                        let piece = match *item {
+                            Item::File(i) => {
+                                read_piece(&self.entries, &mut reader, &mut buf, path, i)?
+                            }
+                            Item::Live(i) => Piece::live(i, live[i], streaming == Some(i)),
+                        };
+                        pieces.extend(piece);
+                    }
+                    Ok(pieces)
+                })?
             {
-                self.clock += 1;
-                entry.0 = self.clock;
-                Arc::clone(&entry.1)
-            } else {
-                let mut pieces = Vec::with_capacity(span.len());
-                for item in span {
-                    let piece = match *item {
-                        Item::File(i) => self.piece(&mut reader, &mut buf, path, i)?,
-                        Item::Live(i) => Piece::live(i, live[i], streaming == Some(i)),
-                    };
-                    pieces.extend(piece);
-                }
-                let Some(message) = render(pieces) else {
-                    continue;
-                };
-                let message = Arc::new(message);
-                if let Some(key) = whole {
-                    self.clock += 1;
-                    self.rendered
-                        .insert(key, (self.clock, Arc::clone(&message)));
-                }
-                message
-            };
-            messages.push(message);
+                messages.push(message);
+            }
         }
         if self.rendered.len() > RENDERED_PRUNE {
             let mut ticks: Vec<u64> = self.rendered.values().map(|(tick, _)| *tick).collect();
@@ -756,46 +737,70 @@ impl Scan {
             leaf: self.entries.last().map(|e| e.id.clone()),
         })
     }
+}
 
-    fn piece(
-        &self,
-        reader: &mut Option<BufReader<File>>,
-        buf: &mut Vec<u8>,
-        path: &Path,
-        i: usize,
-    ) -> Result<Option<Piece>> {
-        let meta = &self.entries[i];
-        let stamp = meta.stamp.as_ref();
-        if stamp.is_some_and(|s| s.role() == "toolResult") {
-            let message = MessageView {
-                role: "toolResult".to_owned(),
-                tool_call_id: stamp.and_then(Stamp::call).map(Into::into),
-                is_error: meta.failed,
-                calls: meta.calls.clone(),
-                ..MessageView::default()
-            };
-            return Ok(Some(Piece::file(&meta.id, EntryView::message(message))));
-        }
-        let reader = match reader {
-            Some(reader) => reader,
-            None => reader.insert(BufReader::with_capacity(
-                64 << 10,
-                File::open(path).with_context(|| format!("opening {}", path.display()))?,
-            )),
-        };
-        read_entry_bytes(reader, path, meta, buf)?;
-        let parsed = match serde_json::from_slice::<EntryView>(buf) {
-            Ok(entry) => Ok(Some(Piece::file(&meta.id, entry))),
-            Err(e) => {
-                eprintln!("{}: skipping entry {}: {e}", path.display(), meta.id);
-                Ok(None)
-            }
-        };
-        if buf.capacity() > 64 << 10 {
-            *buf = Vec::new();
-        }
-        parsed
+fn render_cached(
+    rendered: &mut FxHashMap<(usize, usize), (u64, Arc<Message>)>,
+    clock: &mut u64,
+    whole: Option<(usize, usize)>,
+    build: impl FnOnce() -> Result<Vec<Piece>>,
+) -> Result<Option<Arc<Message>>> {
+    if let Some(key) = whole
+        && let Some(entry) = rendered.get_mut(&key)
+    {
+        *clock += 1;
+        entry.0 = *clock;
+        return Ok(Some(Arc::clone(&entry.1)));
     }
+    let Some(message) = render(build()?) else {
+        return Ok(None);
+    };
+    let message = Arc::new(message);
+    if let Some(key) = whole {
+        *clock += 1;
+        rendered.insert(key, (*clock, Arc::clone(&message)));
+    }
+    Ok(Some(message))
+}
+
+fn read_piece(
+    entries: &[Meta],
+    reader: &mut Option<BufReader<File>>,
+    buf: &mut Vec<u8>,
+    path: &Path,
+    i: usize,
+) -> Result<Option<Piece>> {
+    let meta = &entries[i];
+    let stamp = meta.stamp.as_ref();
+    if stamp.is_some_and(|s| s.role() == "toolResult") {
+        let message = MessageView {
+            role: "toolResult".to_owned(),
+            tool_call_id: stamp.and_then(Stamp::call).map(Into::into),
+            is_error: meta.failed,
+            calls: meta.calls.clone(),
+            ..MessageView::default()
+        };
+        return Ok(Some(Piece::file(&meta.id, EntryView::message(message))));
+    }
+    let reader = match reader {
+        Some(reader) => reader,
+        None => reader.insert(BufReader::with_capacity(
+            64 << 10,
+            File::open(path).with_context(|| format!("opening {}", path.display()))?,
+        )),
+    };
+    read_entry_bytes(reader, path, meta, buf)?;
+    let parsed = match serde_json::from_slice::<EntryView>(buf) {
+        Ok(entry) => Ok(Some(Piece::file(&meta.id, entry))),
+        Err(e) => {
+            eprintln!("{}: skipping entry {}: {e}", path.display(), meta.id);
+            Ok(None)
+        }
+    };
+    if buf.capacity() > 64 << 10 {
+        *buf = Vec::new();
+    }
+    parsed
 }
 
 fn read_entry_bytes(
@@ -1206,7 +1211,7 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
 
 fn render_turn(pieces: Vec<Piece>, message: &mut Message) {
     // Tool results come after their calls, so states are settled at the end.
-    let mut results: HashMap<String, (bool, Vec<NestedCall>)> = HashMap::new();
+    let mut results: FxHashMap<String, (bool, Vec<NestedCall>)> = FxHashMap::default();
     let mut calls: Vec<(usize, bool)> = Vec::new();
     let mut parts = Vec::new();
     for piece in pieces {

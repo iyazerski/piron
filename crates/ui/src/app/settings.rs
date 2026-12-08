@@ -1559,8 +1559,11 @@ impl State {
                 match done {
                     Ok(()) => tx.quit(),
                     Err(e) => {
+                        let message = format!("{e:#}");
                         if let Some(page) = s.settings_page_mut() {
-                            page.update = Update::failed(format!("Couldn't update: {e:#}"));
+                            page.update = Update::failed(format!("Couldn't update: {message}"));
+                        } else {
+                            s.fail("Couldn't update", message);
                         }
                     }
                 }
@@ -1709,6 +1712,9 @@ impl State {
         let Some(page) = self.settings_state_mut() else {
             return;
         };
+        if page.tools.running.is_some() {
+            return;
+        }
         page.tools.confirm = None;
         page.tools.running = Some(AgentTool::Web);
         self.api.call(
@@ -1743,6 +1749,9 @@ impl State {
         let Some(page) = self.settings_state_mut() else {
             return;
         };
+        if page.tools.running.is_some() {
+            return;
+        }
         page.tools.confirm = None;
         page.tools.running = Some(tool);
         self.api.call(

@@ -896,8 +896,7 @@ fn active_index(
     choices.first().copied()
 }
 
-fn score(query: &str, value: &str) -> Option<i32> {
-    let needle: Vec<_> = query.chars().collect();
+fn score(needle: &[char], value: &str) -> Option<i32> {
     let mut n = 0;
     let mut score = 0;
     let mut previous = false;
@@ -921,13 +920,14 @@ fn filtered(options: &[ModelOption], query: &str) -> Vec<usize> {
     if query.is_empty() {
         return (0..options.len()).collect();
     }
+    let needle: Vec<char> = query.chars().collect();
     let mut matches: Vec<_> = options
         .iter()
         .enumerate()
         .filter_map(|(i, o)| {
-            score(&query, &o.label)
+            score(&needle, &o.label)
                 .into_iter()
-                .chain(score(&query, &o.detail))
+                .chain(score(&needle, &o.detail))
                 .max()
                 .map(|s| (i, s))
         })

@@ -247,7 +247,6 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
         out = out.child(section(
             k,
             "Connected providers",
-            None,
             add,
             divided_rows(k, rows),
         ));
@@ -279,7 +278,7 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
                 .child(divided_rows(k, rows))
                 .children(more.map(|picker| row().child(picker)));
             if has_connected {
-                out = out.child(section(k, "Add a provider", None, None, body));
+                out = out.child(section(k, "Add a provider", None, body));
             } else {
                 out = out.child(body);
             }
@@ -964,7 +963,7 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                 .build(k)
                 .key(format!("add-{kind_id}"))
         });
-        out = out.child(section(k, label, None, add, blocks));
+        out = out.child(section(k, label, add, blocks));
     }
     out
 }
@@ -1112,9 +1111,8 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
                 ),
             )
             .child(divided_rows(k, rows));
-        out = out.child(
-            section(k, "Found from other agents", None, None, body).key("instructions-others"),
-        );
+        out =
+            out.child(section(k, "Found from other agents", None, body).key("instructions-others"));
     }
 
     let path = match &saved.target {
@@ -1189,7 +1187,7 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
             status,
             row().center_y().gap(12.0).children(discard).child(save),
         ));
-    out.child(section(k, "Global instructions", None, None, body))
+    out.child(section(k, "Global instructions", None, body))
 }
 
 fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
@@ -1288,7 +1286,7 @@ fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
             .key("add-mcp-server")
     });
 
-    let body = out.child(section(k, "Configured servers", None, add, body).key("mcp-servers"));
+    let body = out.child(section(k, "Configured servers", add, body).key("mcp-servers"));
     (body, Some(refresh))
 }
 
@@ -1694,7 +1692,6 @@ fn appearance(s: &State, k: &Kit) -> El {
         k,
         "Theme",
         None,
-        None,
         col()
             .w_full()
             .pt(4.0)
@@ -1841,13 +1838,11 @@ fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>)
             k,
             "Window",
             None,
-            None,
             col().w_full().pt(4.0).child(shortcut).children(login),
         ))
         .child(section(
             k,
             "Chat",
-            None,
             None,
             col()
                 .w_full()
@@ -2188,7 +2183,6 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         k,
         "Workflow",
         None,
-        None,
         col().w_full().pt(4.0).child(routing).child(background_jobs),
     ));
     if let Some((s, layer)) = &mut pickers {
@@ -2221,14 +2215,14 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         if second_opinion {
             review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
         }
-        out = out.child(section(k, "Second opinion", None, None, review_body));
+        out = out.child(section(k, "Second opinion", None, review_body));
     }
 
     let web_body = col()
         .w_full()
         .pt(4.0)
         .children(agent_tool(page, k, AgentTool::Web));
-    out = out.child(section(k, "Web", None, None, web_body));
+    out = out.child(section(k, "Web", None, web_body));
 
     let mut gui_body = col()
         .w_full()
@@ -2252,7 +2246,7 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         "Browser"
     };
 
-    out.child(section(k, gui_heading, None, None, gui_body))
+    out.child(section(k, gui_heading, None, gui_body))
 }
 
 fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
@@ -2439,7 +2433,6 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
             out = out.child(section(
                 k,
                 "Relay",
-                None,
                 relay_badge,
                 col()
                     .w_full()
@@ -2481,13 +2474,12 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
             if let Some(pairing) = pairing {
                 phones_body = phones_body.child(pairing_block(page, pairing, k));
             }
-            out = out.child(section(k, "Linked phones", None, add_phone, phones_body));
+            out = out.child(section(k, "Linked phones", add_phone, phones_body));
         }
     }
     out.child(section(
         k,
         "Notifications",
-        None,
         None,
         col().w_full().pt(4.0).child(notify),
     ))
@@ -3118,7 +3110,7 @@ fn hairline(k: &Kit) -> El {
     el().w_full().h(1.0).fill(k.c.border_muted)
 }
 
-fn section(k: &Kit, title: &str, meta: Option<String>, trailing: Option<El>, body: El) -> El {
+fn section(k: &Kit, title: &str, trailing: Option<El>, body: El) -> El {
     col()
         .w_full()
         .child(
@@ -3133,7 +3125,6 @@ fn section(k: &Kit, title: &str, meta: Option<String>, trailing: Option<El>, bod
                         .color(k.c.text_base)
                         .grow(1.0),
                 )
-                .children(meta.map(|m| text(m).font(k.ty.text_xsmall).color(k.c.text_faint)))
                 .children(trailing),
         )
         .child(hairline(k))

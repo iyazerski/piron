@@ -1,16 +1,12 @@
 #!/usr/bin/env bun
-import { editHints } from "../lib/tool-hints.ts";
 import { recordedCalls, sessionFiles } from "../lib/session-calls.ts";
 
 export async function toolStats(files: string[]) {
 	const tools: Record<string, number> = {};
-	const violations: Record<string, number> = {};
 	const hints: Record<string, number> = {};
-	const driftAfterHint: Record<string, number> = {};
 	let direct = 0, nested = 0, failures = 0, failedEdits = 0, recoveredEdits = 0, recoveryTurns = 0;
 	let incompleteNested = 0, missingArguments = 0, truncations = 0, longBash = 0;
 	for (const file of files) {
-		const hintedAt = new Map<string, number>();
 		const failedPaths = new Map<string, number>();
 		for await (const call of recordedCalls(file)) {
 			tools[call.name] = (tools[call.name] ?? 0) + 1;
@@ -20,11 +16,6 @@ export async function toolStats(files: string[]) {
 			if (call.argumentsMissing) missingArguments++;
 			if (/^Warning: truncated output \(original token count:|\[Showing (?:lines|last) [^\]]*Full output: [^\]]+\]$/m.test(call.output ?? "")) truncations++;
 			if (call.name === "bash" && (call.durationMs ?? 0) > 60_000) longBash++;
-			const kinds = call.name === "edit" ? editHints(call.arguments) : [];
-			for (const kind of kinds) {
-				violations[kind] = (violations[kind] ?? 0) + 1;
-				if (call.message > (hintedAt.get(kind) ?? Infinity)) driftAfterHint[kind] = (driftAfterHint[kind] ?? 0) + 1;
-			}
 			if (call.name === "edit") {
 				const path = call.arguments.path;
 				if (call.failed) {
@@ -42,12 +33,11 @@ export async function toolStats(files: string[]) {
 			for (const hint of (call.output ?? "").matchAll(/^Hint(?: \[([\w]+)\])?: (.+)$/gm)) {
 				const key = hint[1] ?? hint[2];
 				hints[key] = (hints[key] ?? 0) + 1;
-				if (hint[1] && !hintedAt.has(hint[1])) hintedAt.set(hint[1], call.message);
 			}
 		}
 	}
 	return {
-		sessions: files.length, direct, nested, tools, violations, hints, drift_after_hint: driftAfterHint,
+		sessions: files.length, direct, nested, tools, hints,
 		failures, failed_edits: failedEdits, recovered_edits: recoveredEdits, recovery_turns: recoveryTurns,
 		truncations, foreground_bash_over_minute: longBash,
 		incomplete_nested_records: incompleteNested, nested_arguments_missing: missingArguments,

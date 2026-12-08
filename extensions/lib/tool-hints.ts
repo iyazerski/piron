@@ -8,12 +8,10 @@ import { hasCommand } from "./tool-routing.ts";
  * since the script, not the model, receives the nested result.
  */
 
-export type HintKind = "unchanged" | "batch" | "parallel" | "recovery" | "output" | "truncated";
+export type HintKind = "parallel" | "recovery" | "output" | "truncated";
 
 const HINTS: Record<HintKind, string> = {
-	unchanged: "This edit repeated unchanged lines in `oldText` and `newText`. Use one small `edits[]` entry per changed spot, with just enough context to be unique.",
 	parallel: "Calls in one message run in parallel. Chain dependent steps in one codemode script.",
-	batch: "Batch the next independent lookups in one codemode script.",
 	recovery: "Reread the failed region. Retry `edit` with exact, unique, non-overlapping `oldText`; don't rewrite the whole file.",
 	output: "Bound output in the command or script (filters, `head`, `rg -m`, or `read` `offset`/`limit`) before returning it.",
 	truncated: "The middle of this output was cut. Read what you need from the full output file, not by rerunning. Project or filter fields in JS and return fewer whole files or raw payloads per script.",
@@ -25,8 +23,6 @@ const CI_WATCH_IN_BACKGROUND = "Watch CI or workflow runs with `background_job` 
 const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[\t ]*\3[\t ]*(?=\n|$)/g;
 const REMOTE = /\b(ssh|docker\s+(exec|run)|kubectl\s+exec|adb\s+shell)\b/;
 const CI_WATCH = /(?:^|[;&|\n(])\s*(?:(?:\w+=\S*\s+)*)(?:timeout\s+(?:-[a-zA-Z]\s+\S+\s+|-\S+\s+)*\S+\s+)?gh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--watch)\b(?![^;&|\n]*(?:\s-h\b|--help\b))/;
-const BATCH_AFTER_TURNS = 2;
-const MAX_UNCHANGED_LINES = 12;
 const HINT_COOLDOWN = 10;
 
 function localPart(command: string): string {
@@ -43,32 +39,6 @@ export function watchesCi(command: string): boolean {
 	return CI_WATCH.test(localPart(command));
 }
 
-export function editHints(args: Record<string, unknown>): HintKind[] {
-	const edits = Array.isArray(args.edits) ? args.edits as { oldText?: unknown; newText?: unknown }[] : [];
-	return edits.some(({ oldText, newText }) => {
-		if (typeof oldText !== "string" || typeof newText !== "string") return false;
-		const added = new Map<string, number>();
-		let newNonEmpty = 0;
-		for (const line of newText.split("\n")) {
-			if (!line.trim()) continue;
-			newNonEmpty++;
-			added.set(line, (added.get(line) ?? 0) + 1);
-		}
-		let oldNonEmpty = 0;
-		let unchanged = 0;
-		for (const line of oldText.split("\n")) {
-			if (!line.trim()) continue;
-			oldNonEmpty++;
-			const count = added.get(line) ?? 0;
-			if (count === 0) continue;
-			added.set(line, count - 1);
-			unchanged++;
-		}
-		const changed = (oldNonEmpty - unchanged) + (newNonEmpty - unchanged);
-		return unchanged >= MAX_UNCHANGED_LINES && unchanged >= changed;
-	}) ? ["unchanged"] : [];
-}
-
 function renderHint(kind: HintKind, hasCodemode: boolean, hasRg: boolean): string {
 	if (kind === "parallel" && !hasCodemode) return PARALLEL_WITHOUT_CODEMODE;
 	if (kind === "output" && !hasRg) return OUTPUT_WITHOUT_RG;
@@ -81,8 +51,6 @@ function hintText(hints: Iterable<HintKind>, hasCodemode: boolean, hasRg: boolea
 
 export default function (pi: ExtensionAPI) {
 	const nested = new Map<string, Set<HintKind>>();
-	let readTurns = 0;
-	let turn: "none" | "read" | "other" = "none";
 	const turnCalls = new Map<string, string>();
 	let results = 0;
 	const shown = new Map<HintKind, { result: number; count: number }>();
@@ -90,10 +58,8 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_start", () => {
 		nested.clear();
-		readTurns = 0;
 	});
 	pi.on("turn_start", () => {
-		turn = "none";
 		turnCalls.clear();
 	});
 	pi.on("tool_call", (event, ctx) => {
@@ -114,17 +80,9 @@ export default function (pi: ExtensionAPI) {
 		);
 		if (producer) return { block: true, reason: renderHint("parallel", pi.getActiveTools().includes("codemode"), true) };
 	});
-	pi.on("turn_end", () => {
-		if (turn === "read") readTurns++;
-		else if (turn === "other") readTurns = 0;
-	});
-
 	pi.on("tool_result", (event) => {
 		const hints = new Set<HintKind>();
-		if (event.toolName === "edit") {
-			if (event.isError) hints.add("recovery");
-			for (const kind of editHints(event.input)) hints.add(kind);
-		}
+		if (event.toolName === "edit" && event.isError) hints.add("recovery");
 		const output = event.content.map((part) => part.type === "text" ? part.text : "").join("\n");
 		if (isBashToolResult(event) && event.details?.truncation) hints.add("output");
 		if (event.toolName === "codemode" && (Boolean((event.details as { fullOutputPath?: string } | undefined)?.fullOutputPath)
@@ -148,16 +106,6 @@ export default function (pi: ExtensionAPI) {
 		nested.delete(event.toolCallId);
 		if (hints.has("truncated")) hints.delete("output");
 		results++;
-
-		const singleRead = turnCalls.size <= 1 && event.toolName === "read";
-		if (!singleRead) turn = "other";
-		else if (turn === "none") {
-			turn = "read";
-			if (readTurns >= BATCH_AFTER_TURNS && pi.getActiveTools().includes("codemode")) {
-				hints.add("batch");
-				readTurns = 0;
-			}
-		}
 
 		for (const kind of hints) {
 			const last = shown.get(kind);

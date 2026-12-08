@@ -4,19 +4,19 @@ import { createConnection } from "node:net";
 import { Type } from "typebox";
 
 const RESULT_COMMAND = "piron-job-result";
-const actions = Type.Object({
-	command: Type.Optional(Type.String({ description: "Bash hook in the same project. It shares the job timeout. Check assumptions before changing files or branches." })),
-	notify_user: Type.Optional(Type.Boolean({ description: "Send a Piron desktop and linked-phone notification." })),
-	resume_chat: Type.Optional(Type.String({ description: "What the agent should do with the result. Omit unless a new turn is needed." })),
-});
+const actionProperties = {
+	command: Type.Optional(Type.String({ description: "Bash hook in the project (shares job timeout)." })),
+	notify_user: Type.Optional(Type.Boolean({ description: "Notify desktop and linked phone." })),
+	resume_chat: Type.Optional(Type.String({ description: "Prompt to resume the chat with the result." })),
+};
 const parameters = Type.Object({
 	action: StringEnum(["start", "list", "status", "cancel"] as const),
-	id: Type.Optional(Type.String({ description: "Job ID, required for status and cancel." })),
-	title: Type.Optional(Type.String({ description: "Required for start. Short, user-facing title. Do not include secrets." })),
-	command: Type.Optional(Type.String({ description: "Required for start. Bash command in the chat's project. Do not detach it." })),
-	timeout_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 86400, description: "Required for start. Time limit for the command and its hook together." })),
-	on_success: Type.Optional({ ...actions, description: "Run this hook after a successful command. Notify or resume only if both succeed." }),
-	on_failure: Type.Optional({ ...actions, description: "Run this hook only if the main command exits unsuccessfully before the timeout. Notify or resume for any failure or timeout, including a failed success hook." }),
+	id: Type.Optional(Type.String({ description: "Job ID (status, cancel)." })),
+	title: Type.Optional(Type.String({ description: "Short title, no secrets (start)." })),
+	command: Type.Optional(Type.String({ description: "Foreground Bash command; do not detach (start)." })),
+	timeout_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 86400, description: "Timeout for command and hook together (start)." })),
+	on_success: Type.Optional(Type.Object(actionProperties, { description: "Run after exit 0; notify/resume only if the hook also succeeds." })),
+	on_failure: Type.Optional(Type.Object(actionProperties, { description: "Run on non-zero exit before timeout; notify/resume on any failure or timeout." })),
 });
 
 function call(path: string, chat: string, request: unknown): Promise<unknown> {
@@ -51,12 +51,8 @@ export default function (pi: ExtensionAPI) {
 		pi.registerTool({
 			name: "background_job",
 			label: "Background job",
-			description: "Start, list, inspect, or cancel engine-owned Bash jobs in this chat. Starting returns a job ID immediately. Use notify_user or resume_chat in on_success or on_failure for outcome-specific follow-ups. Cancelled jobs run no further actions.",
-			promptSnippet: "Run long work without blocking this turn, with optional user notices and chat continuation.",
-			promptGuidelines: [
-				"Use the same approval rules as for Bash, including for hooks and continuations.",
-				"When asked to clean up a branch after a PR merges, use on_success.command. Before switching to the default branch and deleting the local branch, verify the PR merged at the expected head and the worktree is clean and still on that branch at that head. Stop if a check fails.",
-			],
+			description: "Start, list, inspect, or cancel engine-owned Bash jobs. Start returns a job ID immediately; use on_success/on_failure for hooks, notices, or chat continuation. Follow the same approval rules as Bash.",
+			promptSnippet: "Run long Bash work without blocking this turn.",
 			parameters,
 			async execute(_id, request, _signal, _update, ctx) {
 				const result = await call(socket, ctx.sessionManager.getSessionId(), request);

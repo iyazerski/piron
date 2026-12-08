@@ -25,13 +25,13 @@ async function installStubs(dir: string, names: string[]): Promise<void> {
 	}
 }
 
-test("adapts CLI routing advice to installed tools on PATH and in pi's bin dir", async () => {
+test("adapts bash snippet to installed tools and replaces verbose docs with a pointer", async () => {
 	const prevPath = process.env.PATH;
 	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
 	try {
 		await withTestSession([stubCodemode, routing], async (session, root) => {
 			const bin = join(root, "path-bin");
-			await installStubs(bin, ["git", "node", "python3"]);
+			await installStubs(bin, ["git"]);
 			process.env.PATH = bin;
 			process.env.PI_CODING_AGENT_DIR = root;
 
@@ -46,24 +46,18 @@ test("adapts CLI routing advice to installed tools on PATH and in pi's bin dir",
 			expect(result.systemPromptOptions.toolSnippets.bash).toBe(
 				"Execute bash commands in the cwd, fresh each call (grep, find, git, etc.)",
 			);
+			expect(result.systemPromptOptions.sections.docs).toMatch(/^Pi harness docs: .+ \(read only when asked about pi itself\)\.$/);
 			const text = result.systemPromptOptions.sections.tool_routing ?? "";
-			expect(text).toContain("Search: `grep` for content, `find` for filenames.");
-			expect(text).toContain("JSON: `JSON.parse` in codemode for files and tool results.");
-			expect(text).toContain("`node` for JS, `python3` for Python libs/imports");
-			expect(text).toContain("`/tmp/*.{js,py}`");
-			expect(text).not.toContain("`rg`");
-			expect(text).not.toContain("`fd`");
-			expect(text).not.toContain("`jq`");
-			expect(text).not.toContain("`bun`");
-			expect(text).not.toContain("`uv run`");
-			expect(text).not.toContain("lspyx");
-			expect(text).not.toContain("gopls");
+			expect(text).toContain("Minimize tool turns and returned output.");
+			expect(text).toContain("`codemode`");
+			expect(text).not.toContain("not grep or find");
+			expect(text).not.toContain("not cat, head, tail");
 		});
 
 		await withTestSession([stubCodemode, routing], async (session, root) => {
 			const pathBin = join(root, "path-bin");
 			const agentBin = join(root, "bin");
-			await installStubs(pathBin, ["jq", "git", "bun", "uv"]);
+			await installStubs(pathBin, ["jq", "git"]);
 			await installStubs(agentBin, ["rg", "fd"]);
 			process.env.PATH = pathBin;
 			process.env.PI_CODING_AGENT_DIR = root;
@@ -79,11 +73,6 @@ test("adapts CLI routing advice to installed tools on PATH and in pi's bin dir",
 			expect(result.systemPromptOptions.toolSnippets.bash).toBe(
 				"Execute bash commands in the cwd, fresh each call (rg, fd, jq, git, etc.)",
 			);
-			const text = result.systemPromptOptions.sections.tool_routing ?? "";
-			expect(text).toContain("Search: `rg` for content, `fd` for filenames, not grep or find.");
-			expect(text).toContain("JSON: `jq` for files and command output, `JSON.parse` for tool results.");
-			expect(text).toContain("`bun` by default, `uv run` Python");
-			expect(text).toContain("`/tmp/*.{ts,py}`");
 		});
 	} finally {
 		if (prevPath === undefined) delete process.env.PATH;

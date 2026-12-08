@@ -29,7 +29,6 @@ const ICONS = {
   "pr-closed": ["0 0 16 16", "", "<path fill=\"currentColor\" d=\"M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 5.5a.75.75 0 0 1 .75.75v3.378a2.251 2.251 0 1 1-1.5 0V7.25a.75.75 0 0 1 .75-.75Zm-2.03-5.273a.75.75 0 0 1 1.06 0l.97.97.97-.97a.748.748 0 0 1 1.265.332.75.75 0 0 1-.205.729l-.97.97.97.97a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-.97-.97-.97.97a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734l.97-.97-.97-.97a.75.75 0 0 1 0-1.06ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z\"/>"],
   "todo": ["0 0 24 24", "", "<g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"1.5\"><path stroke-linejoin=\"round\" d=\"M2 5.5L3.214 7L7.5 3M2 12.5L3.214 14L7.5 10M2 19.5L3.214 21L7.5 17\"/><path d=\"M22 19H12m10-7H12m10-7H12\"/></g>"],
   "tool": ["0 0 24 24", "", "<path fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" d=\"M2.5 6.5c0-1.886 0-2.828.586-3.414S4.614 2.5 6.5 2.5s2.828 0 3.414.586s.586 1.528.586 3.414s0 2.828-.586 3.414s-1.528.586-3.414.586s-2.828 0-3.414-.586S2.5 8.386 2.5 6.5Zm11 11c0-1.886 0-2.828.586-3.414s1.528-.586 3.414-.586s2.828 0 3.414.586s.586 1.528.586 3.414s0 2.828-.586 3.414s-1.528.586-3.414.586s-2.828 0-3.414-.586s-.586-1.528-.586-3.414Zm-11 0c0-1.886 0-2.828.586-3.414S4.614 13.5 6.5 13.5s2.828 0 3.414.586s.586 1.528.586 3.414s0 2.828-.586 3.414s-1.528.586-3.414.586s-2.828 0-3.414-.586S2.5 19.386 2.5 17.5Zm11-11c0-1.886 0-2.828.586-3.414S15.614 2.5 17.5 2.5s2.828 0 3.414.586s.586 1.528.586 3.414s0 2.828-.586 3.414s-1.528.586-3.414.586s-2.828 0-3.414-.586S13.5 8.386 13.5 6.5Z\"/>"],
-  "trash": ["0 0 24 24", "", "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"><path d=\"M20.5 6h-17M18.833 8.5l-.46 6.9c-.177 2.654-.265 3.981-1.13 4.79s-2.196.81-4.856.81h-.774c-2.66 0-3.991 0-4.856-.81s-.953-2.136-1.13-4.79l-.46-6.9M9.5 11l.5 5M14.5 11l-.5 5\"/><path d=\"M6.5 6h.11a2 2 0 0 0 1.83-1.32l.034-.103l.097-.291c.083-.249.125-.373.18-.479a1.5 1.5 0 0 1 1.094-.788C9.962 3 10.093 3 10.355 3h3.29c.262 0 .393 0 .51.019a1.5 1.5 0 0 1 1.094.788c.055.106.097.23.18.479l.097.291A2 2 0 0 0 17.5 6\"/></g>"],
   "laptop": ["0 0 24 24", "", "<g fill=\"none\"><path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"1.5\" d=\"M19.647 15.536H4.353m15.294 0V8c0-1.886 0-2.828-.586-3.414C18.476 4 17.533 4 15.647 4H8.353c-1.886 0-2.828 0-3.414.586S4.353 6.114 4.353 8v7.536m15.294 0l1.744 1.8l.088.092a2 2 0 0 1 .52 1.284l.001.127c0 .15 0 .224-.004.287a2 2 0 0 1-1.87 1.87a5 5 0 0 1-.287.004H4.161c-.15 0-.224 0-.287-.004a2 2 0 0 1-1.87-1.87C2 19.063 2 18.988 2 18.84l.001-.127a2 2 0 0 1 .52-1.284l.088-.092l1.744-1.8M9.5 18.5h5\"/><path fill=\"currentColor\" d=\"M12.75 6.75a.75.75 0 1 1-1.5 0a.75.75 0 0 1 1.5 0\"/></g>"],
   "logout": ["0 0 24 24", "", "<g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"1.5\"><path d=\"M9.002 7c.012-2.175.109-3.353.877-4.121C10.758 2 12.172 2 15 2h1c2.829 0 4.243 0 5.122.879C22 3.757 22 5.172 22 8v8c0 2.828 0 4.243-.878 5.121C20.242 22 18.829 22 16 22h-1c-2.828 0-4.242 0-5.121-.879c-.768-.768-.865-1.946-.877-4.121\"/><path stroke-linejoin=\"round\" d=\"M15 12H2m0 0l3.5-3M2 12l3.5 3\"/></g>"],
   "trash": ["0 0 24 24", "", "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"1.5\" d=\"M9.17 4a3.001 3.001 0 0 1 5.66 0m5.67 2h-17m15.333 2.5l-.46 6.9c-.177 2.654-.265 3.981-1.13 4.79s-2.196.81-4.856.81h-.774c-2.66 0-3.991 0-4.856-.81c-.865-.809-.954-2.136-1.13-4.79l-.46-6.9M9.5 11l.5 5m4.5-5l-.5 5\"/>"],
@@ -767,9 +766,11 @@ function itemRow({ iconName, lead, label, sub, value, onclick, cls = "", extra }
 
 let current = null;
 
+const safeDecode = s => { try { return decodeURIComponent(s); } catch { return s; } };
+
 function route() {
   const hash = location.hash || "#/";
-  const parts = hash.split("/").map(decodeURIComponent);
+  const parts = hash.split("/").map(safeDecode);
   const previous = current;
   let view;
   const fromList = previous?.kind === "list" || (previous?.kind === "new" && previous.fromList);
@@ -1420,11 +1421,13 @@ function chatView(machine, id, fromList) {
   const rendered = new Map();
   const openGroups = new Map();
   let expandTools = false;
-  call(machine, "get_settings").then(s => {
-    if (!!s.expandTools === expandTools) return;
-    expandTools = !!s.expandTools;
-    if (read) drawMessages();
-  }, () => {});
+  if (machine) {
+    call(machine, "get_settings").then(s => {
+      if (gone || !!s.expandTools === expandTools) return;
+      expandTools = !!s.expandTools;
+      if (read) drawMessages();
+    }, () => {});
+  }
   let questionId = null;
   const api = (tool, args = {}) => call(machine, tool, { chat: id, ...args });
   const draftKey = id || "new";
@@ -1602,12 +1605,18 @@ function chatView(machine, id, fromList) {
     micBtn.disabled = true;
     showRecorder("polishing");
     let text = heard;
+    let timer;
     try {
-      const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("The Mac didn't answer in time.")), POLISH_TIMEOUT));
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("The Mac didn't answer in time.")), POLISH_TIMEOUT);
+      });
       ({ text } = await Promise.race([call(machine, "polish_dictation", { text: heard }), timeout]));
     } catch (e) {
-      toast({ title: "Couldn't clean up dictation", body: `${e.message} The words are as heard.`, kind: "error" });
+      if (!gone) toast({ title: "Couldn't clean up dictation", body: `${e.message} The words are as heard.`, kind: "error" });
+    } finally {
+      clearTimeout(timer);
     }
+    if (gone) return;
     polishing = false;
     micBtn.disabled = false;
     textarea.value = before + text;
@@ -2483,7 +2492,7 @@ function chatView(machine, id, fromList) {
       updateComposer();
       if (isDraft && machine) textarea.focus();
     },
-    destroy() { gone = true; feed?.stop(); offline.stop(); dockSize.disconnect(); clearInterval(clock); stopDictation(); },
+    destroy() { gone = true; feed?.stop(); offline.stop(); dockSize.disconnect(); clearInterval(clock); stopDictation(); attached.forEach(image => URL.revokeObjectURL(image.url)); },
   };
 }
 
@@ -2712,8 +2721,8 @@ async function enablePush() {
   const key = b64.decode(publicKey);
   let sub = await reg.pushManager.getSubscription();
   // A subscription made with another key (a reset relay) can't be reused.
-  if (sub && sub.options.applicationServerKey &&
-      !new Uint8Array(sub.options.applicationServerKey).every((b, i) => b === key[i])) {
+  const subKey = sub?.options.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+  if (subKey && (subKey.length !== key.length || !subKey.every((b, i) => b === key[i]))) {
     await sub.unsubscribe();
     sub = null;
   }

@@ -51,7 +51,9 @@ async function noticeOf(payload) {
 
 self.addEventListener("push", event => {
   event.waitUntil((async () => {
-    const notice = await noticeOf(event.data?.json());
+    let payload = null;
+    try { payload = event.data?.json(); } catch {}
+    const notice = await noticeOf(payload);
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     // Hidden windows get it too, so their chat list is current when they come back.
     const shown = notice.kind === "test" || !windows.some(w => w.visibilityState === "visible");
@@ -91,7 +93,9 @@ self.addEventListener("pushsubscriptionchange", event => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const { publicKey } = await (await post("/push/key", {})).json();
+    const res = await post("/push/key", {});
+    if (!res.ok) return;
+    const { publicKey } = await res.json();
     const key = Seal.b64.decode(publicKey);
     const sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     const phones = (await Seal.links()).map(l => l.phone);

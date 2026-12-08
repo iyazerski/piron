@@ -74,7 +74,7 @@ const Seal = (() => {
       const req = indexedDB.open("piron", 1);
       req.onupgradeneeded = () => req.result.createObjectStore("links", { keyPath: "machine" });
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onerror = () => { db = null; reject(req.error); };
     });
     return db.then(d => d.transaction("links", mode).objectStore("links"));
   }

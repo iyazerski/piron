@@ -469,7 +469,7 @@ impl AgentTool {
         Ok(Setup::Done(status))
     }
 
-    pub async fn installed_version(self, ctx: &ToolContext) -> Option<String> {
+    async fn installed_version(self, ctx: &ToolContext) -> Option<String> {
         match self {
             Self::Web => find_web_package(&ctx.agent_dir)?.version(&ctx.agent_dir),
             Self::Browser => cli_version("browse").await,
@@ -754,10 +754,10 @@ fn parse_web_access_source(source: &str) -> Option<WebPackageKind> {
     let without_user = without_ref
         .split_once('@')
         .map_or(without_ref, |(_, rest)| rest);
-    let normalized = without_user
-        .trim_end_matches('/')
+    let trimmed = without_user.trim_end_matches('/');
+    let normalized = trimmed
         .strip_suffix(".git")
-        .unwrap_or(without_user.trim_end_matches('/'))
+        .unwrap_or(trimmed)
         .replacen(':', "/", 1);
     let last = normalized.rsplit('/').next()?;
     (last == WEB_ACCESS_PACKAGE).then(|| WebPackageKind::Git {

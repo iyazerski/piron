@@ -1427,7 +1427,8 @@ impl Engine {
     }
 
     pub async fn mcp_sign_out(&self, server: &str) -> Result<mcp::McpList> {
-        mcp::sign_out(&self.0.config.pi, server).await?;
+        let config = &self.0.config;
+        mcp::sign_out(&config.pi, &config.agent_dir(), server).await?;
         self.mcp_servers().await
     }
 

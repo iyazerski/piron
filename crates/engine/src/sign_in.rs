@@ -177,24 +177,25 @@ impl SignIn {
         target: &str,
         request: serde_json::Value,
     ) -> Result<State> {
-        let mut inner = self.lock();
-        inner.running.take();
         let (pi, events) = pi_setup::start(program, extensions)?;
         let pi = Arc::new(pi);
-        let attempt = inner.state.attempt + 1;
-        let (stop, stopped) = oneshot::channel();
-        inner.state = State {
-            attempt,
-            provider: Some(target.to_owned()),
-            ..State::default()
+        let (attempt, rev, state, stopped) = {
+            let mut inner = self.lock();
+            inner.running.take();
+            let attempt = inner.state.attempt + 1;
+            let (stop, stopped) = oneshot::channel();
+            inner.state = State {
+                attempt,
+                provider: Some(target.to_owned()),
+                ..State::default()
+            };
+            inner.running = Some(Running {
+                pi: Arc::clone(&pi),
+                _stop: stop,
+            });
+            let rev = inner.advance();
+            (attempt, rev, inner.state.clone(), stopped)
         };
-        inner.running = Some(Running {
-            pi: Arc::clone(&pi),
-            _stop: stop,
-        });
-        let rev = inner.advance();
-        let state = inner.state.clone();
-        drop(inner);
         self.revision.send_replace(rev);
         let relay = Relay {
             inner: Arc::clone(&self.inner),

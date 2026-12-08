@@ -817,28 +817,49 @@ async fn repo(cwd: &Path) -> Option<Repo> {
     })
 }
 
+/// Paths to stage into a snapshot index, plus whether the repo's index matches `HEAD`.
+struct Dirty {
+    paths: Vec<String>,
+    index_matches_head: bool,
+}
+
+const PATHSPEC_CHUNK: usize = 256;
+
 /// The repo's index with every changed path added, as a tree.
 ///
 /// Only the paths `git status` names are hashed, so a large repository costs about one status.
 async fn tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
     let write = async {
-        // A fresh copy each time, so the after tree has what a run committed.
-        let index = scratch.0.join("index");
-        match std::fs::copy(&repo.index, &index) {
-            Ok(_) => {}
-            // A repo with no commits yet has no index.
-            Err(e) if e.kind() == ErrorKind::NotFound => match std::fs::remove_file(&index) {
-                Err(e) if e.kind() != ErrorKind::NotFound => {
-                    return Err(e).context("removing the snapshot's index");
-                }
-                _ => {}
-            },
-            Err(e) => return Err(e).context("copying the repo's index"),
+        let dirty = dirty(&repo.top).await?;
+        if dirty.paths.is_empty()
+            && dirty.index_matches_head
+            && let Some(head) = head_tree(&repo.top).await
+        {
+            return Ok(head);
         }
+        // A fresh copy each time, so the after tree has what a run committed.
+        let src = repo.index.clone();
+        let index = scratch.0.join("index");
+        let dst = index.clone();
+        tokio::task::spawn_blocking(move || match std::fs::copy(&src, &dst) {
+            Ok(_) => Ok(()),
+            // A repo with no commits yet has no index.
+            Err(e) if e.kind() == ErrorKind::NotFound => match std::fs::remove_file(&dst) {
+                Err(e) if e.kind() != ErrorKind::NotFound => {
+                    Err(e).context("removing the snapshot's index")
+                }
+                _ => Ok(()),
+            },
+            Err(e) => Err(e).context("copying the repo's index"),
+        })
+        .await??;
         let alternates = alternate_dirs(&[&repo.objects]);
-        let paths = dirty(&repo.top).await?;
-        if !paths.is_empty() {
-            let list: Vec<u8> = paths.iter().flat_map(|p| p.bytes().chain([0])).collect();
+        if !dirty.paths.is_empty() {
+            let list: Vec<u8> = dirty
+                .paths
+                .iter()
+                .flat_map(|p| p.bytes().chain([0]))
+                .collect();
             let mut add = git_in(
                 repo,
                 scratch,
@@ -862,6 +883,33 @@ async fn tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
         .with_context(|| format!("the snapshot took over {}s", SNAPSHOT_TIMEOUT.as_secs()))?
 }
 
+async fn head_tree(top: &Path) -> Option<String> {
+    let out = Command::new("git")
+        .args([
+            "--no-optional-locks",
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "HEAD^{tree}",
+        ])
+        .current_dir(top)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let tree = String::from_utf8(out.stdout).ok()?;
+    let tree = tree.trim();
+    (!tree.is_empty()).then(|| tree.to_owned())
+}
+
 /// Retry once when an untracked temp file vanishes between `git status` and `git add`.
 async fn live_tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
     match tree(repo, scratch).await {
@@ -873,8 +921,9 @@ async fn live_tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
 }
 
 /// Paths that differ from `HEAD` or the index, and untracked ones `.gitignore` allows.
-async fn dirty(top: &Path) -> Result<Vec<String>> {
-    // The repo's own index, so its fsmonitor and untracked cache help; no locks, so it's not written.
+async fn dirty(top: &Path) -> Result<Dirty> {
+    // `--untracked-files=normal` lets fsmonitor/untracked-cache skip clean directories;
+    // any untracked folders it reports are expanded below with `git ls-files`.
     let mut status = Command::new("git");
     status
         .args([
@@ -883,19 +932,32 @@ async fn dirty(top: &Path) -> Result<Vec<String>> {
             "core.quotePath=false",
             "status",
         ])
-        .args(["--porcelain", "-z", "--no-renames", "--untracked-files=all"])
+        .args([
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=normal",
+        ])
         .current_dir(top)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE");
     let out = run(status, &[], None).await?;
     let mut paths = Vec::new();
+    let mut untracked_dirs = Vec::new();
+    let mut index_matches_head = true;
     for record in out.split('\0').filter(|r| !r.is_empty()) {
         let (Some(code), Some(path)) = (record.get(..2), record.get(3..)) else {
             bail!("git status printed {record:?}");
         };
-        // A nested repository shows as its folder.
+        if code != "??" {
+            index_matches_head = false;
+        }
         if path.ends_with('/') {
+            // Skip nested git repositories; expand plain untracked directories below.
+            if code == "??" && std::fs::symlink_metadata(top.join(path).join(".git")).is_err() {
+                untracked_dirs.push(path.to_owned());
+            }
             continue;
         }
         let meta = std::fs::symlink_metadata(top.join(path));
@@ -910,9 +972,45 @@ async fn dirty(top: &Path) -> Result<Vec<String>> {
         }
         paths.push(path.to_owned());
     }
+    for chunk in untracked_dirs.chunks(PATHSPEC_CHUNK) {
+        let mut ls = Command::new("git");
+        ls.args([
+            "--no-optional-locks",
+            "-c",
+            "core.quotePath=false",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+        ])
+        .args(chunk)
+        .current_dir(top)
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE");
+        let expanded = run(ls, &[], None).await?;
+        for path in expanded.split('\0').filter(|p| !p.is_empty()) {
+            // A nested repository inside an untracked directory still ends with `/`.
+            if path.ends_with('/') {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(top.join(path)) else {
+                continue;
+            };
+            if meta.len() > FILE_LIMIT {
+                bail!("{path} is over {} MB", FILE_LIMIT / 1024 / 1024);
+            }
+            paths.push(path.to_owned());
+        }
+    }
     paths.sort_unstable();
     paths.dedup();
-    Ok(paths)
+    Ok(Dirty {
+        paths,
+        index_matches_head,
+    })
 }
 
 async fn run(mut command: Command, args: &[&str], input: Option<Vec<u8>>) -> Result<String> {
@@ -996,5 +1094,74 @@ mod tests {
         assert!(turns.chat_counts("s1", None).await.is_err());
         assert!(turns.load("s1", 1).await.unwrap().is_some());
         assert!(turns.load("s1", 2).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn snapshot_expands_untracked_dirs_while_respecting_ignores_and_nested_repos() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git_cmd(&repo, &["init", "-q"]);
+        std::fs::write(repo.join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(repo.join("tracked.txt"), "base\n").unwrap();
+        git_cmd(&repo, &["add", "-A"]);
+        git_cmd(&repo, &["commit", "-qm", "init"]);
+
+        let turns = Turns::new(dir.path().join("turns")).unwrap();
+        // Clean before snapshot uses HEAD^{tree} directly.
+        let before = turns.before(&repo).await.unwrap().unwrap();
+        assert!(!before.0.store.0.join("index").exists());
+
+        std::fs::create_dir_all(repo.join("newdir/sub")).unwrap();
+        std::fs::write(repo.join("newdir/keep.txt"), "keep\n").unwrap();
+        std::fs::write(repo.join("newdir/sub/deep.txt"), "deep\n").unwrap();
+        std::fs::write(repo.join("newdir/skip.log"), "ignored\n").unwrap();
+        std::fs::create_dir_all(repo.join("newdir/nested")).unwrap();
+        git_cmd(&repo.join("newdir/nested"), &["init", "-q"]);
+        std::fs::write(repo.join("newdir/nested/inner.txt"), "nested\n").unwrap();
+        std::fs::create_dir_all(repo.join("weird[1]")).unwrap();
+        std::fs::write(repo.join("weird[1]/glob.txt"), "glob\n").unwrap();
+        std::fs::remove_file(repo.join("tracked.txt")).unwrap();
+        std::fs::create_dir(repo.join("tracked.txt")).unwrap();
+        std::fs::write(repo.join("tracked.txt/child.txt"), "child\n").unwrap();
+
+        let run = turns.after("s1", &before).await.unwrap();
+        let mut paths: Vec<_> = run.changes.keys().cloned().collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                "newdir/keep.txt",
+                "newdir/sub/deep.txt",
+                "tracked.txt",
+                "tracked.txt/child.txt",
+                "weird[1]/glob.txt",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn snapshot_preserves_staged_deletion_and_unborn_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git_cmd(&repo, &["init", "-q"]);
+
+        let turns = Turns::new(dir.path().join("turns")).unwrap();
+        // Unborn repo (no commits yet) falls back cleanly.
+        let before_unborn = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("a.txt"), "hello\n").unwrap();
+        let run_unborn = turns.after("s1", &before_unborn).await.unwrap();
+        assert_eq!(run_unborn.changes.keys().collect::<Vec<_>>(), vec!["a.txt"]);
+
+        git_cmd(&repo, &["add", "-A"]);
+        git_cmd(&repo, &["commit", "-qm", "init"]);
+
+        // Staged-only deletion must not be mistaken for a clean HEAD^{tree}.
+        git_cmd(&repo, &["rm", "-q", "a.txt"]);
+        let before_staged = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("b.txt"), "new\n").unwrap();
+        let run_staged = turns.after("s1", &before_staged).await.unwrap();
+        assert_eq!(run_staged.changes.keys().collect::<Vec<_>>(), vec!["b.txt"]);
     }
 }

@@ -169,7 +169,9 @@ impl State {
             return;
         };
         draft.creating = true;
-        let mut args = json!({ "prompt": text });
+        // Create the chat first so the UI switches to the chat view as soon as the session
+        // exists instead of staying frozen on the draft while sending snapshots the repo.
+        let mut args = json!({});
         for (key, value) in [
             ("project", &draft.project),
             ("model", &draft.model),
@@ -178,9 +180,6 @@ impl State {
             if let Some(value) = value {
                 args[key] = json!(value);
             }
-        }
-        if let Some(images) = images {
-            args["images"] = images;
         }
         let pick = NewChat {
             project: ProjectPick::from(draft.project.clone()),
@@ -192,23 +191,31 @@ impl State {
             "create_chat",
             args,
             move |s, result: Result<Created, String>, _| {
-                let Some(page) = s.page_at(nav) else { return };
                 let made = match result {
                     Ok(made) => made,
                     Err(e) => {
-                        if let Some(draft) = page.draft_mut() {
+                        if let Some(draft) = s.page_at(nav).and_then(|p| p.draft_mut()) {
                             draft.creating = false;
                         }
                         s.fail("Couldn't start the chat", e);
                         return;
                     }
                 };
+                s.prefs.borrow_mut().new_chat = pick;
+                s.save_prefs();
+                let Some(page) = s.page_at(nav) else {
+                    if let Some(why) = made.send_error {
+                        s.fail("Chat started, but the message wasn't sent", why);
+                        return;
+                    }
+                    s.drafts.remove("new");
+                    s.send_to_chat(made.chat_id, None, text, images, Vec::new(), at);
+                    return;
+                };
                 let left = std::mem::take(&mut page.composer.text);
                 // Also resets the caret, history, and marks.
                 page.composer.clear();
                 let attached = std::mem::take(&mut page.attached);
-                s.prefs.borrow_mut().new_chat = pick;
-                s.save_prefs();
                 if let Some(why) = made.send_error {
                     s.drafts.insert(
                         made.chat_id.clone(),
@@ -221,15 +228,20 @@ impl State {
                     s.fail("Chat started, but the message wasn't sent", why);
                     return;
                 }
+                let chat_id = made.chat_id.clone();
                 s.open_chat(made.chat_id);
+                let chat_nav = s.chat().map(|p| p.nav);
                 if let Some(chat) = s.chat_mut().and_then(|p| p.existing_mut()) {
+                    chat.page = Some(Vec::new());
                     chat.top = Some(Top::new(at));
                     chat.pending.push(Pending {
-                        text: made.text,
+                        text: text.clone(),
                         images: thumbs,
                         at,
                     });
                 }
+                s.sync_tick();
+                s.send_to_chat(chat_id, chat_nav, text, images, attached, at);
             },
         );
     }

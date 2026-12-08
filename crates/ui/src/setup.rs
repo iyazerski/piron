@@ -340,7 +340,8 @@ async fn login_path() -> Option<String> {
     .ok()?
     .ok()?;
     let out = String::from_utf8_lossy(&output.stdout);
-    let block = out.split(MARK).nth(1)?;
+    let (_, rest) = out.split_once(MARK)?;
+    let (block, _) = rest.split_once(MARK)?;
     block
         .split('\0')
         .filter_map(|var| var.split_once('='))

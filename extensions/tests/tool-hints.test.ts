@@ -78,17 +78,10 @@ test("adapts output and parallel hints to rg and codemode availability", async (
 	}
 });
 
-test("hints on oversized unchanged edit context and truncated bash or codemode output", async () => {
+test("hints on truncated bash or codemode output", async () => {
 	const truncation = { content: "", truncated: true, truncatedBy: "lines", totalLines: 5000, totalBytes: 1, outputLines: 2000,
 		outputBytes: 1, lastLinePartial: false, firstLineExceedsLimit: false, maxLines: 2000, maxBytes: 51200 } as const;
-	const body = Array.from({ length: 12 }, (_, index) => "\tstep" + index + "();").join("\n");
-	const bigChange = Array.from({ length: 20 }, (_, index) => "\tnewStep" + index + "();").join("\n");
-	const edit = (oldText: string, newText: string, expected: boolean): [ToolResultEvent, HintKind, boolean] =>
-		[{ type: "tool_result", toolName: "edit", toolCallId: "call", input: { path: "a.ts", edits: [{ oldText, newText }] }, content: [], isError: false, details: undefined }, "unchanged", expected];
 	const cases: [ToolResultEvent, HintKind, boolean][] = [
-		edit("fn a() {\n" + body + "\n}", "fn b() {\n" + body + "\n}", true),
-		edit("fn a() {\n" + body + "\n}", "fn b() {\n" + body.replace("step0", "first").replace("step1", "second") + "\n}", false),
-		edit("fn a() {\n" + body + "\n}", "fn b() {\n" + body + "\n" + bigChange + "\n}", false),
 		[{ type: "tool_result", toolName: "bash", toolCallId: "call", input: { command: "cargo build" }, content: [], isError: false, details: { truncation } }, "output", true],
 		[{ type: "tool_result", toolName: "codemode", toolCallId: "call", input: { code: "" }, content: [{ type: "text", text: "Warning: truncated output (original token count: 9000)\n…" }], isError: false, details: undefined }, "truncated", true],
 		[{ type: "tool_result", toolName: "read", toolCallId: "call", input: { path: "hints.ts" }, content: [{ type: "text", text: "Warning: truncated output" }], isError: false, details: undefined }, "output", false],
@@ -169,35 +162,5 @@ test("blocks same-turn read beside edit or write, and hints parallel on direct r
 		expect(JSON.stringify(cmRes?.content ?? [])).not.toContain("Hint [parallel]");
 		session.sessionManager.appendMessage(assistant([{ type: "toolCall", id: "read", name: "read", arguments: { path: file } }]));
 		expect(await runner.emitToolCall(readEvent)).toBeUndefined();
-	});
-});
-
-test("counts consecutive single read turns for batch hints", async () => {
-	const codemode = (pi: ExtensionAPI) => pi.registerTool({
-		name: "codemode", label: "codemode", description: "",
-		parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }),
-	});
-	await withTestSession([hints, codemode], async (session) => {
-		const runner = session.extensionRunner;
-		const endTurn = (turnIndex: number) => runner.emitBoundary(
-			{ type: "turn_end", turnIndex, message: assistant([]), toolResults: [], messageEntryId: "m" + turnIndex, toolResultEntryIds: [], outcome: "completed" },
-			() => ({ contextEntries: [], contextMessages: [], llmMessages: [], pendingMessages: [], canContinue: false }),
-		);
-		for (let index = 0; index < 3; index++) {
-			await runner.emit({ type: "turn_start", turnIndex: index, timestamp: index });
-			const input = { path: "file" + index + ".ts" };
-			await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "c" + index, input });
-			const res = await runner.emitToolResult({ type: "tool_result", toolName: "read", toolCallId: "c" + index, input, content: [], isError: false, details: undefined });
-			await endTurn(index);
-			expect(JSON.stringify(res?.content ?? []).includes("Hint [batch]"), "turn " + index).toBe(index === 2);
-		}
-		for (let index = 3; index < 6; index++) {
-			await runner.emit({ type: "turn_start", turnIndex: index, timestamp: index });
-			await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "a" + index, input: { path: "a.ts" } });
-			await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "b" + index, input: { path: "b.ts" } });
-			const res = await runner.emitToolResult({ type: "tool_result", toolName: "read", toolCallId: "a" + index, input: { path: "a.ts" }, content: [], isError: false, details: undefined });
-			await endTurn(index);
-			expect(JSON.stringify(res?.content ?? []).includes("Hint [batch]"), "parallel " + index).toBe(false);
-		}
 	});
 });

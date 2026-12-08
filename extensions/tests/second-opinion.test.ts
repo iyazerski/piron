@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import secondOpinion from "../second-opinion.ts";
 import { withTestSession, type ProviderInput } from "./helpers.ts";
 
@@ -8,16 +10,27 @@ const model = (id: string) => ({ id, name: id, input: ["text" as const], reasoni
 const provider: ProviderInput = { api: "openai-completions", baseUrl: "http://127.0.0.1:1", apiKey: "test",
 	models: ["gui", "claude-review", "claude-other", "gpt-review", "us.anthropic.claude-review"].map(model) };
 
-test("registers as codemode-only and picks configured or overridden reviewers", async () => {
+test("registers as deferred, advertises in tool_routing when codemode is active, and picks reviewers", async () => {
+	const stubCodemode = (pi: ExtensionAPI) => {
+		pi.registerTool({
+			name: "codemode", label: "codemode", description: "",
+			parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }),
+		});
+	};
 	const previous = process.env.PIRON_REVIEWERS;
 	try {
-		await withTestSession([secondOpinion], async (session) => {
+		await withTestSession([stubCodemode, secondOpinion], async (session) => {
 			const runner = session.extensionRunner;
 			const review = runner.getToolDefinition("second_opinion");
 			const ctx = runner.createToolContext("call", undefined);
 			if (!review || !ctx.model) throw new Error("Second opinion or chat model not available");
-			expect(review.exposure).toBe("codemode");
+			expect(review.exposure).toBe("deferred");
 			expect(session.getActiveToolNames()).not.toContain("second_opinion");
+			const prompt = await runner.emitBeforeAgentStart(
+				{ messageType: "user", prompt: "hi" },
+				{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
+			);
+			expect(prompt.systemPromptOptions.sections.tool_routing).toContain("tools.second_opinion");
 
 			const claude = { ...ctx, model: { ...ctx.model, id: "claude-review" } };
 			// Stopped before it starts: the reviewer it names is the choice under test.

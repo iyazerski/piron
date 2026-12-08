@@ -53,7 +53,7 @@ test("rejects unavailable GUI models", async () => {
 	});
 });
 
-test("exposes computer_use via codemode and merges GUI and web routing into tool_routing", async () => {
+test("exposes GUI subagents as deferred tools and merges GUI and web routing into tool_routing", async () => {
 	const stubTools = (pi: ExtensionAPI) => {
 		pi.registerTool({ name: "codemode", label: "codemode", description: "", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "deferred", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
@@ -61,9 +61,10 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 	for (const order of [[stubTools, routing, gui], [stubTools, gui, routing]]) {
 		await withTestSession(order, async (session) => {
 			const runner = session.extensionRunner;
-			expect(runner.getToolDefinition("computer_use")?.exposure).toBe("codemode");
+			expect(runner.getToolDefinition("computer_use")?.exposure).toBe("deferred");
+			expect(runner.getToolDefinition("browser_use")?.exposure).toBe("deferred");
 			expect(session.getActiveToolNames()).not.toContain("computer_use");
-			expect(session.getActiveToolNames()).toContain("browser_use");
+			expect(session.getActiveToolNames()).not.toContain("browser_use");
 
 			const result = await runner.emitBeforeAgentStart(
 				{ messageType: "user", prompt: "hi" },
@@ -72,7 +73,7 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 					selectedTools: session.getActiveToolNames(),
 					toolGuidelines: {
 						read: ["Use read to examine files instead of cat or sed."],
-						edit: ["Use edit for targeted changes. Batch changes to one file in a single call.", "Keep oldText exact."],
+						edit: ["Use edit for targeted changes. Batch changes to one file in a single call.", "Each edits[].oldText must match uniquely.", "Keep oldText exact."],
 						write: ["Use write only for new files or complete rewrites."],
 						codemode: ["Use codemode to batch independent tool calls."],
 					},
@@ -83,9 +84,10 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 			expect(sections.gui_subagents).toBeUndefined();
 			expect(sections.tool_routing).toMatch(/^Minimize tool turns and returned output\./);
 			expect(sections.tool_routing).toContain("`tools.web_search()`");
-			expect(sections.tool_routing).toContain("`tools.computer_use` in `codemode`");
-			expect(sections.tool_routing).toContain("Prefer `browser_use` over `computer_use`");
-			expect(sections.tool_routing).toContain("prefer web tools over `browser_use`");
+			expect(sections.tool_routing).toContain("`tools.computer_use`");
+			expect(sections.tool_routing).toContain("`tools.browser_use`");
+			expect(sections.tool_routing).toContain("Prefer `tools.browser_use` over `tools.computer_use`");
+			expect(sections.tool_routing).toContain("Prefer web tools over `tools.browser_use`");
 			expect(result.systemPromptOptions.toolGuidelines.read).toEqual([]);
 			expect(result.systemPromptOptions.toolGuidelines.edit).toEqual(["Keep oldText exact."]);
 			expect(result.systemPromptOptions.toolGuidelines.write).toEqual([]);
@@ -102,7 +104,7 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 			{ messageType: "user", prompt: "hi" },
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
-		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("Web tools (deferred, codemode only)");
+		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("Web tools (deferred, codemode)");
 	});
 
 	await withTestSession([gui], async (session) => {
@@ -110,6 +112,6 @@ test("exposes computer_use via codemode and merges GUI and web routing into tool
 			{ messageType: "user", prompt: "hi" },
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
-		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("prefer web tools over `browser_use`");
+		expect(result.systemPromptOptions.sections.tool_routing).toBeUndefined();
 	});
 });

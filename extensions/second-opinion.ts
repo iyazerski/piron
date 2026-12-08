@@ -84,7 +84,7 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "second_opinion",
 		label: "Second Opinion",
-		exposure: "codemode",
+		exposure: "deferred",
 		description: [
 			"Get a read-only review of a diff, plan, or design from a model of another family.",
 			"Returns the reviewer's findings with evidence and severity. Check each point against the code before acting on it.",
@@ -124,5 +124,13 @@ export default function (pi: ExtensionAPI) {
 				isError: result.failed,
 			};
 		},
+	});
+
+	pi.on("before_agent_start", (event) => {
+		if (!pi.getActiveTools().includes("codemode")) return;
+		const line =
+			"- Review (deferred, codemode): `tools.second_opinion` for a read-only cross-model review of a diff, plan, or design.";
+		const existing = event.systemPromptOptions.sections.tool_routing;
+		event.systemPromptOptions.sections.tool_routing = existing ? `${existing}\n${line}` : line;
 	});
 }

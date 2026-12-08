@@ -35,9 +35,6 @@ interface Role {
 	serverConfig: { command: string; args: string[] };
 	description: string;
 	prompt: string;
-	// `codemode` keeps `computer_use` off the top-level tool list while letting pi render its schema
-	// inside codemode, avoiding manual duplication in the system prompt.
-	exposure: "direct" | "codemode";
 	mainRule?: string;
 	serverExposure: "codemode" | "direct";
 }
@@ -52,11 +49,10 @@ const ROLES: Record<string, Role> = {
 			"Delegate macOS app, window, menu, and dialog tasks to a cua-driver subagent on the user's desktop.",
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
 		].join(" "),
-		exposure: "codemode",
 		serverExposure: "codemode",
 		// Main agents fell back to osascript, which hung on a macOS automation permission prompt.
 		mainRule:
-			"For macOS UI inspection and control, prefer CLI/API/file access when possible; otherwise use `tools.computer_use` in `codemode`, not osascript, AppleScript, JXA, or other UI scripting (permission prompts can block until the user responds).",
+			"For macOS UI, prefer CLI/API/files; otherwise use `tools.computer_use`, not osascript/AppleScript/JXA (permission prompts can block).",
 		prompt: `Use cua-driver on the user's macOS desktop: query windows narrowly, act by element token with run_steps, and verify at checkpoints. Call get_guide when unsure. Don't quit apps or close windows you didn't open.
 
 ${SAFETY}
@@ -73,7 +69,6 @@ ${REPORT_FORMAT}`,
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
 			"Request screenshots for visual proof.",
 		].join(" "),
-		exposure: "direct",
 		serverExposure: "direct",
 		prompt: `Use browse in the user's running Chrome:
 - Work only in tabs you open, and pass the tab id from each execute result to the next call. Close your tabs when done unless asked to keep them.
@@ -139,7 +134,7 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 			label: role.label,
 			description: role.description,
 			parameters: params,
-			exposure: role.exposure,
+			exposure: "deferred",
 			// Calls of one tool share a child session, so they can't run in parallel.
 			executionMode: "sequential",
 
@@ -212,26 +207,21 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 
 	pi.on("before_agent_start", (event) => {
 		const active = pi.getActiveTools();
-		const reachable = (role: Role): boolean =>
-			active.includes(role.exposure === "codemode" ? "codemode" : role.tool);
-		const tools = Object.values(roles).filter(reachable);
+		if (!active.includes("codemode")) return;
+		const tools = Object.values(roles);
 		if (tools.length === 0) return;
-		const name = (role: Role): string =>
-			role.exposure === "codemode" ? `\`tools.${role.tool}\` in \`codemode\` (${role.server})` : `\`${role.tool}\` (${role.server})`;
 		const hasBrowser = tools.some((role) => role.tool === "browser_use");
 		const preferBrowser = hasBrowser && tools.some((role) => role.tool === "computer_use");
 		const hasWebTools = pi.getAllTools().some((tool) =>
 			(tool.name === "web_search" || tool.name === "fetch_content")
-			&& (tool.exposure === "deferred" || tool.exposure === "codemode"
-				? active.includes("codemode")
-				: active.includes(tool.name)),
+			&& (tool.exposure === "deferred" || tool.exposure === "codemode" || active.includes(tool.name)),
 		);
 		// Instructions shared across harnesses may name these MCP servers: route them to the subagents.
 		const lines = [
-			`GUI automation: ${tools.map(name).join(", ")}. Use these subagents even when instructions name their MCP servers; those servers aren't connected here.`,
-			...(preferBrowser ? ["Prefer `browser_use` over `computer_use` for web apps open in Chrome (Slack, Jira, dashboards), even when a desktop app exists."] : []),
+			`GUI automation (deferred, codemode): ${tools.map((role) => `\`tools.${role.tool}\` (${role.server})`).join(", ")}. Use these instead of their MCP servers.`,
+			...(preferBrowser ? ["Prefer `tools.browser_use` over `tools.computer_use` for Chrome web apps."] : []),
 			...tools.flatMap((role) => (role.mainRule ? [role.mainRule] : [])),
-			...(hasBrowser && hasWebTools ? ["For page content without interaction or login, prefer web tools over `browser_use`."] : []),
+			...(hasBrowser && hasWebTools ? ["Prefer web tools over `tools.browser_use` for pages that don't need interaction or login."] : []),
 		].map((line) => `- ${line}`);
 		const existing = event.systemPromptOptions.sections.tool_routing;
 		event.systemPromptOptions.sections.tool_routing = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");

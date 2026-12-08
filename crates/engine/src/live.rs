@@ -12,11 +12,9 @@ use crate::pi::Event;
 use crate::skills;
 use crate::transcript::{self, NestedCall, ToolState};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Default)]
 pub struct Live {
-    revision: u64,
     working: bool,
-    #[serde(skip)]
     settled: u64,
     messages: Vec<Arc<Value>>,
     streaming: Option<Arc<Value>>,
@@ -53,22 +51,11 @@ impl Live {
     }
 
     pub fn apply(&mut self, event: Event) -> bool {
-        let changed = self.fold(event);
-        if changed {
-            self.revision += 1;
-        }
-        changed
+        self.fold(event)
     }
 
     pub fn clear_messages(&mut self) {
-        if !self.messages.is_empty() {
-            self.messages.clear();
-            self.revision += 1;
-        }
-    }
-
-    pub fn revision(&self) -> u64 {
-        self.revision
+        self.messages.clear();
     }
 
     /// Compaction can begin before prompt acceptance or `agent_start`.
@@ -91,7 +78,6 @@ impl Live {
         }
         self.working = true;
         self.failure = None;
-        self.revision += 1;
         true
     }
 

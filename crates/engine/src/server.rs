@@ -243,7 +243,7 @@ fn subscription(
                 changes,
                 feed,
                 FRAME,
-                move |result| {
+                async move |result: Result<feed::Frame, String>| {
                     let bytes = match result {
                         Ok(mut frame) => {
                             frame.event = Some("chat");
@@ -258,8 +258,7 @@ fn subscription(
                             "error": error,
                         })),
                     };
-                    let out = out.clone();
-                    async move { out.send(bytes).await.is_ok() }
+                    out.send(bytes).await.is_ok()
                 },
             )))
         }
@@ -267,10 +266,9 @@ fn subscription(
     }
 }
 
-async fn push(mut changes: watch::Receiver<u64>, event: Value, out: mpsc::Sender<Vec<u8>>) {
+async fn push(mut changes: watch::Receiver<u64>, mut notice: Value, out: mpsc::Sender<Vec<u8>>) {
     changes.mark_unchanged();
     while changes.changed().await.is_ok() {
-        let mut notice = event.clone();
         notice["revision"] = json!(*changes.borrow_and_update());
         if out.send(encode_line(&notice)).await.is_err() {
             break;

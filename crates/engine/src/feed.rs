@@ -35,11 +35,11 @@ pub struct Frame {
     pub messages: Vec<Arc<Message>>,
 }
 
-pub async fn follow<F: Future<Output = bool>>(
+pub async fn follow(
     mut changes: watch::Receiver<u64>,
     mut feed: Feed,
     every: Duration,
-    mut send: impl FnMut(Result<Frame, String>) -> F,
+    mut send: impl AsyncFnMut(Result<Frame, String>) -> bool,
 ) {
     loop {
         changes.mark_unchanged();

@@ -9,8 +9,8 @@ use tokio::sync::watch;
 
 use crate::engine::{Engine, Queued, Status};
 use crate::live::Run;
-use crate::tools::{pending_input, summary, turn_changes_of};
-use crate::transcript::{LATEST, Message, Part, Window};
+use crate::tools::{pending_input, strip_thinking, summary, turn_changes_of};
+use crate::transcript::{LATEST, Message, Window};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,11 +35,11 @@ pub struct Frame {
     pub messages: Vec<Arc<Message>>,
 }
 
-pub async fn follow<F: Future<Output = bool>>(
+pub async fn follow(
     mut changes: watch::Receiver<u64>,
     mut feed: Feed,
     every: Duration,
-    mut send: impl FnMut(Result<Frame, String>) -> F,
+    mut send: impl AsyncFnMut(Result<Frame, String>) -> bool,
 ) {
     loop {
         changes.mark_unchanged();
@@ -105,17 +105,7 @@ impl Feed {
         let total = view.page.total;
         let mut messages = std::mem::take(&mut view.page.messages);
         if !self.thinking {
-            for message in &mut messages {
-                if message
-                    .parts
-                    .iter()
-                    .any(|part| matches!(part, Part::Thinking { .. }))
-                {
-                    Arc::make_mut(message)
-                        .parts
-                        .retain(|part| !matches!(part, Part::Thinking { .. }));
-                }
-            }
+            strip_thinking(&mut messages);
         }
         self.anchor = messages
             .first()

@@ -107,20 +107,27 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 				}
 			}
 		};
+		const processLine = (raw: string): void => {
+			const line = raw.replace(/\r$/, "");
+			if (!line.trim()) return;
+			try {
+				handle(JSON.parse(line));
+			} catch (cause) {
+				parseError = new Error(`${name} got invalid output from pi: ${String(cause)}`);
+				stop();
+			}
+		};
 		// JSONL records end with LF only; Unicode line separators may appear inside strings.
 		child.stdout.setEncoding("utf8");
 		child.stdout.on("data", (chunk: string) => {
 			const lines = (buffer + chunk).split("\n");
 			buffer = lines.pop() ?? "";
-			for (const raw of lines) {
-				const line = raw.replace(/\r$/, "");
-				if (!line.trim()) continue;
-				try {
-					handle(JSON.parse(line));
-				} catch (cause) {
-					parseError = new Error(`${name} got invalid output from pi: ${String(cause)}`);
-					stop();
-				}
+			for (const raw of lines) processLine(raw);
+		});
+		child.stdout.on("end", () => {
+			if (!stopping && buffer) {
+				processLine(buffer);
+				buffer = "";
 			}
 		});
 		child.stderr.setEncoding("utf8");

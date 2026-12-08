@@ -79,6 +79,11 @@ impl State {
             "chat_details",
             json!({"chat": id}),
             move |s, result: Result<ChatDetails, String>, _| {
+                if s.existing_at(nav)
+                    .is_none_or(|chat| chat.details_req != req)
+                {
+                    return;
+                }
                 let next_reset = result.as_ref().ok().and_then(|details| {
                     let now = chrono::Utc::now().timestamp_millis();
                     details
@@ -98,9 +103,6 @@ impl State {
                     })
                 });
                 let reload = if let Some(chat) = s.existing_at(nav) {
-                    if chat.details_req != req {
-                        return;
-                    }
                     chat.details_loading = false;
                     chat.details = Some(result);
                     chat.details_reset = timer;

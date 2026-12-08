@@ -42,8 +42,12 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         let path = config.state_dir.join("engine.lock");
         let lock =
             std::fs::File::create(&path).with_context(|| format!("opening {}", path.display()))?;
-        if lock.try_lock().is_err() {
-            bail!("an engine is already running");
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => bail!("an engine is already running"),
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(e).with_context(|| format!("locking {}", path.display()));
+            }
         }
         lock
     };

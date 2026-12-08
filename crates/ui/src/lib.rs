@@ -110,8 +110,12 @@ pub fn run(opts: Opts) -> Result<()> {
     let lock = {
         let path = opts.state_dir.join("app.lock");
         let lock = File::create(&path).with_context(|| format!("opening {}", path.display()))?;
-        if lock.try_lock().is_err() {
-            bail!("Piron is already running");
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => bail!("Piron is already running"),
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(e).with_context(|| format!("locking {}", path.display()));
+            }
         }
         lock
     };

@@ -200,7 +200,13 @@ impl Phones {
                 Ok((phone.keys.phone.clone(), Arc::new(phone)))
             })
             .collect::<Result<_>>()?;
-        *self.lock() = phones;
+        let mut linked = self.lock();
+        let old = std::mem::replace(&mut *linked, phones);
+        for (id, phone) in old {
+            if !linked.contains_key(&id) {
+                phone.revoked.send_replace(true);
+            }
+        }
         Ok(())
     }
 
@@ -645,11 +651,11 @@ async fn serve(
                     send_up(&mut sink, &Up::Power { battery }, deadline).await?;
                 }
             }
-            Some(Ok(up)) = calls.join_next() => {
-                if let Some(up) = up {
-                    send_up(&mut sink, &up, deadline).await?;
-                }
-            }
+            Some(joined) = calls.join_next() => match joined {
+                Ok(Some(up)) => send_up(&mut sink, &up, deadline).await?,
+                Ok(None) => {}
+                Err(e) => eprintln!("relay: call task failed: {e}"),
+            },
             Some(frame) = frames.recv() => send_up(&mut sink, &frame, deadline).await?,
             _ = ping.tick() => send_frame(&mut sink, Message::Ping(Bytes::new()), deadline).await?,
         }

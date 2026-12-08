@@ -135,19 +135,7 @@ impl Engine {
         let result = self
             .send_locked(id, Prompt::User(&draft.text, draft.images), stops)
             .await;
-        let mut state = self.state();
-        if let Some(chat) = state.chats.get_mut(id) {
-            if result.is_ok() {
-                chat.waiting.retain(|waiting| waiting.id != message);
-            } else if let Some(waiting) = chat
-                .waiting
-                .iter_mut()
-                .find(|waiting| waiting.id == message)
-            {
-                waiting.error = result.as_ref().err().map(|error| format!("{error:#}"));
-            }
-            chat.changed();
-        }
+        self.finish_queued(id, message, &result);
         result.map(|_| ())
     }
 
@@ -197,23 +185,30 @@ impl Engine {
             let result = self
                 .send_locked(id, Prompt::User(&draft.text, draft.images), stops)
                 .await;
-            let mut state = self.state();
-            if let Some(chat) = state.chats.get_mut(id) {
-                if result.is_ok() {
-                    chat.waiting.retain(|waiting| waiting.id != draft.id);
-                } else if let Some(waiting) = chat
-                    .waiting
-                    .front_mut()
-                    .filter(|waiting| waiting.id == draft.id)
-                {
-                    waiting.error = result.as_ref().err().map(|error| format!("{error:#}"));
-                }
-                chat.changed();
-            }
+            self.finish_queued(id, &draft.id, &result);
             let delivery = result?;
             if delivery != super::Delivery::Handled {
                 return Ok(());
             }
+        }
+    }
+
+    fn finish_queued(&self, id: &str, message: &str, result: &Result<super::Delivery>) {
+        let mut state = self.state();
+        if let Some(chat) = state.chats.get_mut(id) {
+            match result {
+                Ok(_) => chat.waiting.retain(|waiting| waiting.id != message),
+                Err(error) => {
+                    if let Some(waiting) = chat
+                        .waiting
+                        .iter_mut()
+                        .find(|waiting| waiting.id == message)
+                    {
+                        waiting.error = Some(format!("{error:#}"));
+                    }
+                }
+            }
+            chat.changed();
         }
     }
 

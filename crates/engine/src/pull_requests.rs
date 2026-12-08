@@ -47,7 +47,8 @@ impl States {
     pub async fn fill(&self, prs: &mut [PullRequest]) {
         let due: Vec<String> = {
             let known = self.known.lock().expect("lock poisoned");
-            prs.iter()
+            let due: Vec<String> = prs
+                .iter()
                 .filter(|pr| on_github(&pr.url))
                 .filter(|pr| match known.get(&pr.url) {
                     Some((Some(PrState::Merged), _)) => false,
@@ -56,7 +57,14 @@ impl States {
                     None => true,
                 })
                 .map(|pr| pr.url.clone())
-                .collect()
+                .collect();
+            if due.is_empty() {
+                for pr in prs {
+                    pr.state = known.get(&pr.url).and_then(|(state, _)| *state);
+                }
+                return;
+            }
+            due
         };
         let fetched: Vec<_> = stream::iter(due)
             .map(|url| async move {

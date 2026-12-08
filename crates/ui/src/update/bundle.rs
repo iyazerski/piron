@@ -19,6 +19,10 @@ const SIGNER: &str = concat!(
 );
 
 pub fn install(version: &str) -> Result<PathBuf> {
+    ensure!(
+        super::newer(version, crate::VERSION)?,
+        "the requested update isn't newer than this app"
+    );
     let app = running_app()?;
     let parent = app.parent().context("the app has no folder")?;
     // Beside the app, so the swap is a rename on one volume.
@@ -55,8 +59,8 @@ fn running_app() -> Result<PathBuf> {
 
 fn unpack_and_swap(app: &Path, work: &Path, version: &str) -> Result<()> {
     let url = format!("https://github.com/{REPO}/releases/download/v{version}/{ASSET}");
-    let zip = curl(&[&url])?;
-    let sum = curl(&[&format!("{url}.sha256")])?;
+    let zip = curl(&["--max-filesize", "268435456", &url])?;
+    let sum = curl(&["--max-filesize", "4096", &format!("{url}.sha256")])?;
     let expected = String::from_utf8_lossy(&sum);
     let expected = expected.split_whitespace().next().unwrap_or_default();
     let actual: String = ring::digest::digest(&ring::digest::SHA256, &zip)
@@ -65,7 +69,7 @@ fn unpack_and_swap(app: &Path, work: &Path, version: &str) -> Result<()> {
         .map(|b| format!("{b:02x}"))
         .collect();
     ensure!(
-        actual == expected,
+        actual.eq_ignore_ascii_case(expected),
         "the download is damaged: its checksum doesn't match"
     );
     let archive = work.join(ASSET);

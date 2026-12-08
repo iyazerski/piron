@@ -667,18 +667,37 @@ impl Engine {
             chat.ops.clone()
         };
         let _ops = ops.lock().await;
-        let pi = self.process(&id)?;
-        let session = pi.call(json!({"type": "get_state"})).await?;
-        let path = session["sessionFile"]
-            .as_str()
-            .context("pi didn't name the new chat's session file")?;
+        let pi = match self.process(&id) {
+            Ok(pi) => pi,
+            Err(e) => {
+                self.state().chats.remove(&id);
+                return Err(e);
+            }
+        };
+        let path = async {
+            let session = pi.call(json!({"type": "get_state"})).await?;
+            session["sessionFile"]
+                .as_str()
+                .map(PathBuf::from)
+                .context("pi didn't name the new chat's session file")
+        }
+        .await;
+        let path = match path {
+            Ok(path) => path,
+            Err(e) => {
+                drop(pi.stop(self.0.config.grace).await);
+                drop(self.detach(&id, &pi));
+                self.state().chats.remove(&id);
+                return Err(e);
+            }
+        };
         let mut state = self.state();
         if let Some(draft) = state
             .chats
             .get_mut(&id)
             .and_then(|chat| chat.draft.as_mut())
         {
-            draft.path = Some(PathBuf::from(path));
+            draft.path = Some(path);
         }
         drop(state);
         self.changed();
@@ -800,10 +819,7 @@ impl Engine {
         };
         // pi ignores `steer` when no run is going, so the answer says which
         // happened, even if a run started or ended meanwhile.
-        let expanded = if piron_prompt::skill_words(text)
-            .iter()
-            .any(|(_, skill)| *skill)
-        {
+        let expanded = if piron_prompt::has_skill_word(text) {
             let commands = pi.call(json!({"type": "get_commands"})).await?;
             let skills = skills::from_commands(&commands);
             let text = text.to_owned();
@@ -891,22 +907,15 @@ impl Engine {
         let (path, spent, quota) = {
             let state = self.state();
             known(&state, id)?;
-            let summary = state.index.find(id);
-            let info = match summary {
-                Some((_, summary)) => Some(info(&state, summary)),
-                None => state
-                    .chats
-                    .get(id)
-                    .and_then(|chat| draft_info(&state, id, chat)),
-            };
+            let summary = state.index.find(id).map(|(_, summary)| summary);
             (
                 file_of(
                     &state.index,
                     id,
                     state.chats.get(id).and_then(|chat| chat.draft.as_ref()),
                 ),
-                summary.map_or_else(Spent::default, |(_, summary)| summary.spent),
-                info.map_or_else(Vec::new, |info| quota_of(&state, &info)),
+                summary.map_or_else(Spent::default, |summary| summary.spent),
+                quota_of(&state, summary),
             )
         };
         let transcripts = self.0.transcripts.clone();
@@ -1418,7 +1427,8 @@ impl Engine {
     }
 
     pub async fn mcp_sign_out(&self, server: &str) -> Result<mcp::McpList> {
-        mcp::sign_out(&self.0.config.pi, server).await?;
+        let config = &self.0.config;
+        mcp::sign_out(&config.pi, &config.agent_dir(), server).await?;
         self.mcp_servers().await
     }
 
@@ -1439,13 +1449,13 @@ impl Engine {
             }
         }
         let config = &self.0.config;
-        login::apply(&config.home, config.app.as_deref(), settings.open_at_login)?;
         let mut saved = self
             .0
             .settings
             .lock()
             .expect("the settings lock isn't poisoned");
-        settings.save(&self.0.config.state_dir)?;
+        login::apply(&config.home, config.app.as_deref(), settings.open_at_login)?;
+        settings.save(&config.state_dir)?;
         let picked = saved.chat_models != settings.chat_models;
         *saved = settings.clone();
         drop(saved);
@@ -1482,7 +1492,14 @@ impl Engine {
             (None, relay) => relay.unwrap_or(DEFAULT_RELAY).to_owned(),
         };
         relay::socket_url(&relay, "")?;
-        self.stop_pairing();
+        let mut pairing = self
+            .0
+            .pairing_task
+            .lock()
+            .expect("the pairing lock isn't poisoned");
+        if let Some(task) = pairing.take() {
+            task.abort();
+        }
         self.0.pairing.send_replace(Some(Pairing::Starting));
         let engine = self.clone();
         let task = tokio::spawn(async move {
@@ -1498,11 +1515,7 @@ impl Engine {
             };
             engine.0.pairing.send_replace(Some(state));
         });
-        *self
-            .0
-            .pairing_task
-            .lock()
-            .expect("the pairing lock isn't poisoned") = Some(task.abort_handle());
+        *pairing = Some(task.abort_handle());
         Ok(())
     }
 
@@ -1603,7 +1616,14 @@ impl Engine {
         let (dir, store) = (self.0.config.state_dir.clone(), self.0.config.secrets);
         let loaded = tokio::task::spawn_blocking(move || Link::load(&dir, store)).await;
         let connected = match loaded {
-            Ok(Ok(Some(link))) => self.connect(link),
+            Ok(Ok(Some(link))) => {
+                let _links = self
+                    .0
+                    .phone_links
+                    .lock()
+                    .expect("the phone links lock isn't poisoned");
+                self.connect(link)
+            }
             Ok(Ok(None)) => Ok(()),
             Ok(Err(e)) => Err(e),
             Err(e) => Err(e.into()),
@@ -1614,7 +1634,14 @@ impl Engine {
     }
 
     fn connect(&self, link: Link) -> Result<()> {
-        self.disconnect();
+        let mut relay = self.0.relay.lock().expect("the relay lock isn't poisoned");
+        if let Some(task) = relay.take() {
+            task.abort();
+        }
+        self.0.phone.send_replace(None);
+        if self.state().stopping {
+            return Ok(());
+        }
         self.0.phones.set(&link.phones)?;
         self.0.phone.send_replace(Some(Phone {
             relay: link.relay.clone(),
@@ -1628,7 +1655,7 @@ impl Engine {
             self.0.phone.clone(),
         );
         let task = tokio::spawn(run);
-        *self.0.relay.lock().expect("the relay lock isn't poisoned") = Some(task.abort_handle());
+        *relay = Some(task.abort_handle());
         Ok(())
     }
 
@@ -2488,10 +2515,8 @@ async fn live_composer(pi: &Pi) -> Result<Composer> {
     })
 }
 
-fn quota_of(state: &State, chat: &ChatInfo) -> Vec<quota::Window> {
-    let provider = chat
-        .summary
-        .as_ref()
+fn quota_of(state: &State, summary: Option<&Summary>) -> Vec<quota::Window> {
+    let provider = summary
         .and_then(|summary| summary.model.as_deref())
         .and_then(|model| model.split_once('/'))
         .map(|(provider, _)| provider);

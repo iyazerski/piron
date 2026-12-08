@@ -48,7 +48,8 @@ function matchesCwd(cwd: string, prefixes: string[]): boolean {
 	const resolvedCwd = resolve(cwd);
 	return prefixes.some((prefix) => {
 		const resolvedPrefix = resolve(expandHome(prefix));
-		return resolvedCwd === resolvedPrefix || resolvedCwd.startsWith(resolvedPrefix + sep);
+		const prefixWithSep = resolvedPrefix.endsWith(sep) ? resolvedPrefix : resolvedPrefix + sep;
+		return resolvedCwd === resolvedPrefix || resolvedCwd.startsWith(prefixWithSep);
 	});
 }
 

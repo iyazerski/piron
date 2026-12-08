@@ -1,8 +1,9 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::time::Instant;
 
 use rune::{TextEdit, Tx};
 use rune_kit::diff::{self, DiffState};
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -90,8 +91,8 @@ impl State {
         }
         let old_page = chat.page.take().unwrap_or_default();
         let has_message_updates = !frame.messages.is_empty();
-        let old_mutating: rustc_hash::FxHashMap<&str, usize> = if frame.messages.is_empty() {
-            rustc_hash::FxHashMap::default()
+        let old_mutating: FxHashMap<&str, usize> = if frame.messages.is_empty() {
+            FxHashMap::default()
         } else {
             old_page
                 .iter()
@@ -103,7 +104,7 @@ impl State {
             let old_done = old_mutating.get(message.id.as_str()).copied().unwrap_or(0);
             new_done > old_done
         });
-        let mut kept: HashMap<String, Message> = if frame.reset {
+        let mut kept: FxHashMap<String, Message> = if frame.reset {
             // Re-subscribing after a window hide/uncover sends `reset: true`; keep earlier loaded
             // pages when the new page still connects to the old one.
             if !chat.before.is_empty() {
@@ -127,11 +128,11 @@ impl State {
                     chat.before_changes.clear();
                 }
             }
-            HashMap::new()
+            FxHashMap::default()
         } else {
             old_page.into_iter().map(|m| (m.id.clone(), m)).collect()
         };
-        let mut fresh: HashMap<String, Message> = frame
+        let mut fresh: FxHashMap<String, Message> = frame
             .messages
             .into_iter()
             .map(|m| (m.id.clone(), m))
@@ -147,7 +148,7 @@ impl State {
             .values()
             .any(|output| matches!(output, Some(Ok(output)) if output.running));
         let partials: Vec<_> = if has_running_partials {
-            let done_calls: rustc_hash::FxHashSet<&str> = page
+            let done_calls: FxHashSet<&str> = page
                 .iter()
                 .flat_map(|m| &m.parts)
                 .filter_map(|part| match part {
@@ -173,7 +174,7 @@ impl State {
         };
         chat.page = Some(page);
         if chat.thumbs.len() > 64 {
-            let visible: rustc_hash::FxHashSet<&str> = chat
+            let visible: FxHashSet<&str> = chat
                 .before
                 .iter()
                 .chain(chat.page.iter().flatten())
@@ -183,7 +184,7 @@ impl State {
                 .retain(|(id, _), _| visible.contains(id.as_str()));
         }
         if chat.tool_outputs.len() > 64 {
-            let visible: rustc_hash::FxHashSet<&str> = chat
+            let visible: FxHashSet<&str> = chat
                 .before
                 .iter()
                 .chain(chat.page.iter().flatten())
@@ -382,7 +383,11 @@ impl State {
                 earlier.append(&mut chat.before);
                 chat.before = earlier;
                 chat.older_remaining = read.older_remaining;
-                chat.before_changes = read.turn_changes;
+                let mut earlier_changes = read.turn_changes;
+                chat.before_changes
+                    .retain(|old| !earlier_changes.iter().any(|new| new.turn == old.turn));
+                earlier_changes.append(&mut chat.before_changes);
+                chat.before_changes = earlier_changes;
                 // Scroll anchoring lets content added at the very top show, and the
                 // reader was at the top to press the button: keep their place instead.
                 tx.keep_on_screen(format!("m-{first}"));

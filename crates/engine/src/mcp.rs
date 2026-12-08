@@ -78,7 +78,7 @@ pub enum McpState {
 }
 
 pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
-    let output = run(program, &["mcp", "list", "--json"], LIST_TIMEOUT).await?;
+    let output = run(program, agent_dir, &["mcp", "list", "--json"], LIST_TIMEOUT).await?;
     // `pi mcp list --json` exits 1 whenever an enabled server isn't connected or a config entry is
     // invalid, while still printing the JSON report to stdout.
     let mut list: McpList = match serde_json::from_slice(&output.stdout) {
@@ -253,8 +253,14 @@ fn detect_indent(text: &str) -> Option<&str> {
     None
 }
 
-pub async fn sign_out(program: &Path, server: &str) -> Result<()> {
-    let output = run(program, &["mcp", "logout", "--", server], LOGOUT_TIMEOUT).await?;
+pub async fn sign_out(program: &Path, agent_dir: &Path, server: &str) -> Result<()> {
+    let output = run(
+        program,
+        agent_dir,
+        &["mcp", "logout", "--", server],
+        LOGOUT_TIMEOUT,
+    )
+    .await?;
     if !output.status.success() {
         bail!(
             "{}",
@@ -264,9 +270,15 @@ pub async fn sign_out(program: &Path, server: &str) -> Result<()> {
     Ok(())
 }
 
-async fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<std::process::Output> {
+async fn run(
+    program: &Path,
+    agent_dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<std::process::Output> {
     let child = Command::new(program)
         .args(args)
+        .env("PI_CODING_AGENT_DIR", agent_dir)
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

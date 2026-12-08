@@ -179,8 +179,9 @@ impl Jobs {
         };
         let excess = (job.output.len() + bytes.len()).saturating_sub(MAX_LOG_BYTES);
         job.truncated |= excess != 0;
-        job.output.drain(..excess);
-        job.output.extend(bytes);
+        let drop_old = excess.min(job.output.len());
+        job.output.drain(..drop_old);
+        job.output.extend(&bytes[excess - drop_old..]);
     }
 
     fn finish(&self, id: &str, pid: u32, outcome: Outcome, hook: Option<Outcome>) -> bool {

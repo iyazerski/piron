@@ -502,9 +502,17 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
     let last = shown.last().map(|m| m.id.as_str());
     let mut started = None;
     let mut top = None;
-    let cwd = page.chat.as_ref().map(|c| c.cwd.as_str());
-    let copied = page.copied_key();
-    let text_size = k.ty.ui.size.to_bits();
+    let memo_ctx = MemoCtx {
+        cwd: page.chat.as_ref().map(|c| c.cwd.as_str()),
+        copied: page.copied_key(),
+        text_size: k.ty.ui.size.to_bits(),
+        accent: [
+            k.c.text_accent.r.to_bits(),
+            k.c.text_accent.g.to_bits(),
+            k.c.text_accent.b.to_bits(),
+            k.c.text_accent.a.to_bits(),
+        ],
+    };
     for m in page.messages() {
         let key = format!("m-{}", m.id);
         match m.role {
@@ -530,7 +538,7 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
                 out.push(match held {
                     Some(held) => rise_held(build(), held),
                     None => {
-                        let ver = message_memo_version(page, m, 0, false, cwd, copied, text_size);
+                        let ver = message_memo_version(page, m, 0, false, memo_ctx);
                         memo(key.clone(), ver, || build().key(key))
                     }
                 });
@@ -542,15 +550,14 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
                 if streaming {
                     out.push(assistant(page, k, &style, m, started, true, expanded).key(key));
                 } else {
-                    let ver =
-                        message_memo_version(page, m, started, is_last, cwd, copied, text_size);
+                    let ver = message_memo_version(page, m, started, is_last, memo_ctx);
                     out.push(memo(key.clone(), ver, || {
                         assistant(page, k, &style, m, started, false, expanded).key(key)
                     }));
                 }
             }
             Role::System => {
-                let ver = message_memo_version(page, m, 0, false, cwd, copied, text_size);
+                let ver = message_memo_version(page, m, 0, false, memo_ctx);
                 out.push(memo(key.clone(), ver, || system_note(k, m).key(key)));
             }
         }
@@ -627,23 +634,32 @@ fn belongs_to_message(key: &str, id: &str) -> bool {
     key == id || (key.len() > id.len() && key.starts_with(id) && key.as_bytes()[id.len()] == b'#')
 }
 
+#[derive(Clone, Copy)]
+struct MemoCtx<'a> {
+    cwd: Option<&'a str>,
+    copied: Option<&'a str>,
+    text_size: u32,
+    accent: [u32; 4],
+}
+
 fn message_memo_version(
     page: &Existing,
     m: &Message,
     started: i64,
     is_last: bool,
-    cwd: Option<&str>,
-    copied: Option<&str>,
-    text_size: u32,
+    ctx: MemoCtx<'_>,
 ) -> u64 {
     let mut h = FxHasher::default();
-    text_size.hash(&mut h);
-    cwd.hash(&mut h);
+    ctx.text_size.hash(&mut h);
+    ctx.accent.hash(&mut h);
+    ctx.cwd.hash(&mut h);
     page.file_links_gen.hash(&mut h);
     started.hash(&mut h);
     is_last.hash(&mut h);
     m.hash(&mut h);
-    copied.filter(|c| belongs_to_message(c, &m.id)).hash(&mut h);
+    ctx.copied
+        .filter(|c| belongs_to_message(c, &m.id))
+        .hash(&mut h);
     if !page.wrapped_code.is_empty() {
         let mut keys: Vec<&str> = page
             .wrapped_code
@@ -1291,7 +1307,7 @@ fn tool_group(
     if open {
         let last = steps.len().saturating_sub(1);
         let rail = steps.iter().enumerate().map(|(n, step)| match step {
-            Step::Tool(tool) => tool_step(page, k, tool, n == last),
+            Step::Tool(tool) => tool_step(page, k, key, tool, n == last),
             Step::Thought(i, text) => {
                 let key = format!("{key}:{i}");
                 let open = is_open(page, &key, false);
@@ -1303,11 +1319,11 @@ fn tool_group(
     group
 }
 
-fn tool_step(page: &Existing, k: &Kit, tool: &ToolCall, last: bool) -> El {
+fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bool) -> El {
     if tool.calls.is_empty() && tool.name != "codemode" {
         return tool_row(k, tool, last);
     }
-    let key = format!("{}#calls", tool.id);
+    let key = format!("{group_key}#calls#{}", tool.id);
     let open = is_open(page, &key, true);
     let tint = if tool.state == ToolState::Failed {
         tones(k).failed

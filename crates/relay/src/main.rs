@@ -37,6 +37,8 @@ use store::{Machine, Store};
 
 /// Allow photos plus base64 and sealing overhead; the engine accepts 24 MiB frames.
 const MAX_CALL: usize = 20 << 20;
+const MAX_WS_MESSAGE: usize = 24 << 20;
+const MAX_PAIR_MESSAGE: usize = 64 << 10;
 
 const ASSETS: &[(&str, &str, &[u8])] = &[
     (
@@ -331,9 +333,11 @@ async fn claim_pairing(
         },
     };
     let new = token.is_some();
-    if !claim.finish(token) && new {
-        // The computer left before it got its token, so nothing can use the record.
-        drop(app.store.remove_machine(&machine.id));
+    if !claim.finish(token) {
+        if new {
+            // The computer left before it got its token, so nothing can use the record.
+            drop(app.store.remove_machine(&machine.id));
+        }
         return failure(StatusCode::GONE, "the Mac stopped waiting");
     }
     Json(json!({ "machine": machine })).into_response()
@@ -483,30 +487,32 @@ async fn connect(
         return failure(StatusCode::UNAUTHORIZED, "unknown Mac token");
     };
     let (hub, push, store) = (app.hub.clone(), app.push.clone(), app.store.clone());
-    ws.on_upgrade(move |socket| {
-        let known = {
-            let store = store.clone();
-            move |id: &str| store.has_machine(id)
-        };
-        let forget = {
-            let store = store.clone();
-            move |machine: &Machine| {
-                if let Err(e) = store.remove_machine(&machine.id) {
-                    eprintln!("{}: forgetting it: {e:#}", machine.name);
+    ws.max_frame_size(MAX_WS_MESSAGE)
+        .max_message_size(MAX_WS_MESSAGE)
+        .on_upgrade(move |socket| {
+            let known = {
+                let store = store.clone();
+                move |id: &str| store.has_machine(id)
+            };
+            let forget = {
+                let store = store.clone();
+                move |machine: &Machine| {
+                    if let Err(e) = store.remove_machine(&machine.id) {
+                        eprintln!("{}: forgetting it: {e:#}", machine.name);
+                    }
                 }
-            }
-        };
-        let notify = move |machine: &Machine, notices: Vec<Sealed>| {
-            let several = store.machine_count_for(machine.user) > 1;
-            let machine = machine.clone();
-            let push = push.clone();
-            tokio::spawn(async move {
-                push.broadcast(|sub| payload(&machine, &notices, several, sub))
-                    .await
-            });
-        };
-        hub.serve(machine, socket, known, notify, forget)
-    })
+            };
+            let notify = move |machine: &Machine, notices: Vec<Sealed>| {
+                let several = store.machine_count_for(machine.user) > 1;
+                let machine = machine.clone();
+                let push = push.clone();
+                tokio::spawn(async move {
+                    push.broadcast(|sub| payload(&machine, &notices, several, sub))
+                        .await
+                });
+            };
+            hub.serve(machine, socket, known, notify, forget)
+        })
 }
 
 async fn pair(
@@ -521,7 +527,9 @@ async fn pair(
         },
         None => None,
     };
-    ws.on_upgrade(move |socket| async move { app.pairings.serve(socket, machine).await })
+    ws.max_frame_size(MAX_PAIR_MESSAGE)
+        .max_message_size(MAX_PAIR_MESSAGE)
+        .on_upgrade(move |socket| async move { app.pairings.serve(socket, machine).await })
 }
 
 fn payload(

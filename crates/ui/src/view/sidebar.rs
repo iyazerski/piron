@@ -48,6 +48,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         }
         s.list.chats.hash(&mut h);
         let prefs = s.prefs.borrow();
+        (prefs.accent as u8).hash(&mut h);
         prefs.collapsed.hash(&mut h);
         prefs.seen_rev().hash(&mut h);
         time_bucket.hash(&mut h);

@@ -364,11 +364,15 @@ fn pick_skill(s: &mut State, name: &str) {
     let edit = &mut page.composer;
     let end = edit.focus;
     let after = &edit.text[end..];
-    let spaced = after.starts_with(char::is_whitespace);
-    let insert = format!("${name}{}", if spaced { "" } else { " " });
+    let space_len = after
+        .chars()
+        .next()
+        .filter(|c| c.is_whitespace())
+        .map_or(0, char::len_utf8);
+    let insert = format!("${name}{}", if space_len > 0 { "" } else { " " });
     let text = format!("{}{insert}{after}", &edit.text[..start]);
     edit.replace_text(text);
-    edit.set_caret(start + insert.len() + usize::from(spaced));
+    edit.set_caret(start + insert.len() + space_len);
     page.skills.active = 0;
 }
 

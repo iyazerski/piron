@@ -19,6 +19,7 @@ use crate::store::Machine;
 pub const CODE_TTL: Duration = Duration::from_secs(600);
 const MAX_CODES: usize = 32;
 const START_TIMEOUT: Duration = Duration::from_secs(10);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(25);
 const MAX_NAME: usize = 60;
 
@@ -127,28 +128,31 @@ impl Pairings {
             code: code.clone(),
             expires_in: CODE_TTL.as_secs(),
         };
-        socket.send(text(&sent)?).await?;
-        let deadline = Instant::now() + CODE_TTL;
-        let mut ping = tokio::time::interval(PING_EVERY);
-        let mut linked = std::pin::pin!(linked);
-        let result = loop {
-            tokio::select! {
-                token = &mut linked => match token {
-                    Ok(token) => {
-                        socket.send(text(&Paired::Linked { token })?).await?;
-                        let _ = socket.send(Message::Close(None)).await;
-                        break Ok(());
-                    }
-                    Err(_) => break Err(anyhow!("the link didn't finish; try again")),
-                },
-                () = tokio::time::sleep_until(deadline) => break Err(anyhow!("the code expired")),
-                _ = ping.tick() => socket.send(Message::Ping(Default::default())).await?,
-                frame = socket.next() => match frame {
-                    Some(Ok(Message::Close(_)) | Err(_)) | None => break Ok(()),
-                    Some(Ok(_)) => {}
-                },
+        let result = async {
+            send_frame(socket, text(&sent)?).await?;
+            let deadline = Instant::now() + CODE_TTL;
+            let mut ping = tokio::time::interval(PING_EVERY);
+            let mut linked = std::pin::pin!(linked);
+            loop {
+                tokio::select! {
+                    token = &mut linked => match token {
+                        Ok(token) => {
+                            send_frame(socket, text(&Paired::Linked { token })?).await?;
+                            let _ = send_frame(socket, Message::Close(None)).await;
+                            return Ok(());
+                        }
+                        Err(_) => return Err(anyhow!("the link didn't finish; try again")),
+                    },
+                    () = tokio::time::sleep_until(deadline) => return Err(anyhow!("the code expired")),
+                    _ = ping.tick() => send_frame(socket, Message::Ping(Default::default())).await?,
+                    frame = socket.next() => match frame {
+                        Some(Ok(Message::Close(_)) | Err(_)) | None => return Ok(()),
+                        Some(Ok(_)) => {}
+                    },
+                }
             }
-        };
+        }
+        .await;
         self.lock().remove(&code);
         result
     }
@@ -195,6 +199,13 @@ impl Pairings {
 
 fn live(waiting: &Waiting) -> bool {
     waiting.at.elapsed() < CODE_TTL && !waiting.linked.is_closed()
+}
+
+async fn send_frame(socket: &mut WebSocket, message: Message) -> Result<()> {
+    tokio::time::timeout(WRITE_TIMEOUT, socket.send(message))
+        .await
+        .map_err(|_| anyhow!("writing to the Mac timed out"))??;
+    Ok(())
 }
 
 fn text(paired: &Paired) -> Result<Message> {

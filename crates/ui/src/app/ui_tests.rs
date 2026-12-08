@@ -2476,9 +2476,22 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
         Some("First line\nSecond line")
     );
 
-    for source in [
-        "1. First\n2. Second\nAfter list",
-        "1. First\n2. Second\n  After list",
+    for (source, after_text, expected) in [
+        (
+            "1. First\n2. Second\nAfter list",
+            "After list",
+            "2. Second\nAfter list",
+        ),
+        (
+            "1. First\n2. Second\n  After list",
+            "After list",
+            "2. Second\n  After list",
+        ),
+        (
+            "1. First\n2. Second\nUse $review",
+            "Use $review",
+            "2. Second\nUse $review",
+        ),
     ] {
         let (_rt2, mut ui) = single_message_ui(Role::User, source);
         let elements = ui.elements();
@@ -2492,9 +2505,20 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
             .expect("second list item does not absorb trailing line");
         let after = elements
             .iter()
-            .find(|e| e.path.starts_with(&message.path) && e.text.as_deref() == Some("After list"))
+            .find(|e| {
+                e.path.starts_with(&message.path)
+                    && e.text.as_deref().is_some_and(|t| {
+                        t == after_text || t.replace(['\u{2066}', '\u{2069}'], "") == after_text
+                    })
+            })
             .expect("trailing line renders as its own paragraph");
         assert!(after.rect[1] > second.rect[1]);
+        if source.contains("$review") {
+            assert!(
+                ui.find("skill:review").is_some(),
+                "skill mention stays linked after a list exit"
+            );
+        }
 
         let clipboard = rune::clipboard::memory();
         ui.use_clipboard(&clipboard);
@@ -2505,16 +2529,17 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
             (r1[0] + 1.0, r1[1] + r1[3] / 2.0),
             (ra[0] + ra[2] - 1.0, ra[1] + ra[3] / 2.0),
         );
-        let expected = if source.contains("  After") {
-            "2. Second\n  After list"
-        } else {
-            "2. Second\nAfter list"
-        };
         assert_eq!(
             clipboard.text().as_deref().map(String::as_str),
             Some(expected)
         );
     }
+
+    let (_rt_bold, bold_ui) = single_message_ui(Role::Assistant, "**$bold_skill**");
+    assert!(
+        bold_ui.find("skill:bold_skill").is_some(),
+        "sole emphasized skill mention is linked via Markdown::text_links"
+    );
 
     let (_rt3, ui) = single_message_ui(Role::Assistant, "1. Long item\nwrapped line");
     let elements = ui.elements();

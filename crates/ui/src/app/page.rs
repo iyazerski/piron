@@ -122,13 +122,12 @@ pub struct Existing {
 pub type FileLinks = Rc<RefCell<FxHashMap<String, Option<String>>>>;
 
 pub struct PreparedText {
-    pub hard_breaks: bool,
     pub source: Rc<str>,
     pub shown: Rc<str>,
     pub modified: bool,
 }
 
-/// Cache display-prepared message text across frames to skip per-frame Markdown/skill parsing.
+/// Cache user-message list-exit transforms across frames to skip per-frame Markdown parsing.
 pub type PreparedCache = Rc<RefCell<FxHashMap<String, PreparedText>>>;
 
 #[derive(Clone, PartialEq, Eq)]

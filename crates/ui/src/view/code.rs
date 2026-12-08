@@ -144,7 +144,8 @@ fn card(k: &Kit, key: &str, language: Option<&str>, source: &str, wrap: bool, co
             ..k.ty.mono
         })
         .color(k.c.text_base)
-        .selectable(true);
+        .selectable(true)
+        .trailing_space_on_double_click(false);
     let content = if wrap {
         col()
             .key("scroll")

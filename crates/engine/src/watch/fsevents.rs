@@ -164,8 +164,11 @@ unsafe extern "C-unwind" fn callback(
             pending.paths.insert(shared.given.join(rest));
         }
     }
+    let wake = pending.rescan || !pending.paths.is_empty();
     drop(pending);
-    shared.notify.notify_one();
+    if wake {
+        shared.notify.notify_one();
+    }
 }
 
 unsafe extern "C-unwind" fn retain(info: *const c_void) -> *const c_void {

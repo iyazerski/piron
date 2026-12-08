@@ -107,9 +107,16 @@ impl Titler {
             .spawn()
             .with_context(|| format!("running {}", self.program.display()))?;
         let mut stdin = child.stdin.take().context("pi has no stdin")?;
-        stdin.write_all(input.as_bytes()).await?;
-        drop(stdin);
-        let run = child.wait_with_output().await?;
+        let write = async {
+            let res = stdin.write_all(input.as_bytes()).await;
+            drop(stdin);
+            res
+        };
+        let (written, run) = tokio::join!(write, child.wait_with_output());
+        let run = run?;
+        if run.status.success() {
+            written?;
+        }
         if !run.status.success() {
             let stderr = String::from_utf8_lossy(&run.stderr);
             let lines: Vec<&str> = stderr.lines().collect();

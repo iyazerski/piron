@@ -13,6 +13,7 @@ use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor
 use uuid::Uuid;
 
 use crate::index;
+use crate::jsonl::fix_surrogates;
 use crate::transcript::Image;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -165,23 +166,39 @@ pub(crate) fn cleanup(
         return Ok(());
     }
     let prefix = format!("{}/", root.display());
-    let mut line = String::new();
+    let mut buf = Vec::new();
     for path in index::session_files(sessions)? {
-        let mut reader = BufReader::new(
+        if candidates.iter().all(|(id, _)| protected.contains(id)) {
+            break;
+        }
+        let mut reader = BufReader::with_capacity(
+            64 << 10,
             File::open(&path).with_context(|| format!("reading {}", path.display()))?,
         );
         loop {
-            line.clear();
-            if reader.read_line(&mut line)? == 0 {
+            if buf.capacity() > 64 << 10 {
+                buf = Vec::new();
+            } else {
+                buf.clear();
+            }
+            if reader.read_until(b'\n', &mut buf)? == 0 {
                 break;
             }
             let mut references = References {
                 prefix: &prefix,
                 protected: &mut protected,
             };
-            (&mut references)
-                .deserialize(&mut serde_json::Deserializer::from_str(&line))
-                .with_context(|| format!("checking attachment references in {}", path.display()))?;
+            if (&mut references)
+                .deserialize(&mut serde_json::Deserializer::from_slice(&buf))
+                .is_err()
+            {
+                fix_surrogates(&mut buf);
+                (&mut references)
+                    .deserialize(&mut serde_json::Deserializer::from_slice(&buf))
+                    .with_context(|| {
+                        format!("checking attachment references in {}", path.display())
+                    })?;
+            }
         }
     }
     for (id, path) in candidates {

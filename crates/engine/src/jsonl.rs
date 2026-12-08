@@ -93,7 +93,9 @@ pub(crate) fn fix_surrogates(buf: &mut [u8]) {
         (buf.get(at..at + 2)? == b"\\u").then(|| hex(buf, at + 2))?
     };
     let mut i = 0;
-    while let Some(offset) = memchr::memchr(b'\\', &buf[i..]) {
+    while i < buf.len()
+        && let Some(offset) = memchr::memchr(b'\\', &buf[i..])
+    {
         i += offset;
         let Some(unit) = escape(buf, i) else {
             // Another escape, like `\\`, whose second byte mustn't start one.
@@ -153,4 +155,19 @@ pub(crate) fn read_header(
             version: line.version,
             len,
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fix_surrogates;
+
+    #[test]
+    fn fix_surrogates_replaces_lone_surrogates_and_handles_trailing_backslash() {
+        let mut buf = br#"{"a":"\\ud83d","b":"\ud83d\ude00","c":"\ud83d","d":"\"#.to_vec();
+        fix_surrogates(&mut buf);
+        assert_eq!(
+            std::str::from_utf8(&buf).unwrap(),
+            r#"{"a":"\\ud83d","b":"\ud83d\ude00","c":"\ufffd","d":"\"#
+        );
+    }
 }

@@ -226,7 +226,11 @@ fn pr_state(state: PrState) -> El {
 pub(super) fn limit(window: &QuotaWindow, now: chrono::DateTime<chrono::Utc>, k: &Kit) -> El {
     let used = quota_used(window);
     let reset = quota_reset(window, now);
-    let fraction = window.used.clamp(0.0, 1.0);
+    let fraction = if window.used.is_finite() {
+        window.used.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let fill = if fraction >= 0.9 {
         k.c.danger.fg
     } else if fraction >= 0.75 {

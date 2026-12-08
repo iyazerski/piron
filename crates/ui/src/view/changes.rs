@@ -55,11 +55,15 @@ pub fn button(k: &Kit, counts: &TurnChanges) -> El {
 }
 
 pub fn page(s: &State, chat: &Existing, changes: &Changes, k: &Kit) -> El {
-    let prompt = chat
-        .messages()
-        .find(|m| matches!(&chat.changes_of, ChangeTarget::Turn(turn) if m.created_at.to_string() == *turn))
-        .map(|m| m.text().split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|t| !t.is_empty());
+    let prompt = match &chat.changes_of {
+        ChangeTarget::Turn(turn) => turn.parse::<i64>().ok().and_then(|at| {
+            chat.messages()
+                .find(|m| m.created_at == at)
+                .map(|m| m.text().split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|t| !t.is_empty())
+        }),
+        ChangeTarget::Chat => None,
+    };
     let title = prompt.unwrap_or_else(|| {
         let title = chat.chat.as_ref().map(|c| c.title()).unwrap_or_default();
         title.to_owned()

@@ -222,7 +222,12 @@ impl State {
                 let image: ChatImage = serde_json::from_value(answer)
                     .map_err(|e| format!("unexpected chat_image answer: {e}"))?;
                 let bytes = BASE64.decode(&image.data).map_err(|e| e.to_string())?;
-                let ext = image.mime_type.rsplit('/').next().unwrap_or("png");
+                let ext = match image.mime_type.as_str() {
+                    "image/jpeg" => "jpg",
+                    "image/gif" => "gif",
+                    "image/webp" => "webp",
+                    _ => "png",
+                };
                 let path = std::env::temp_dir().join(format!("piron-{message}-{index}.{ext}"));
                 tokio::fs::write(&path, bytes)
                     .await

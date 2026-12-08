@@ -134,14 +134,17 @@ async function litellm(_pi: ExtensionAPI, registry: Registry, model: Model<Api>)
 		const user = await get<{ user_info: LiteLLMBudget }>(`/user/info?user_id=${encodeURIComponent(key.info.user_id)}`);
 		budgets.push(user.user_info);
 	}
-	return budgets.filter(budget => budget.max_budget).map(budget => ({
-		// LiteLLM snaps 30d to the 1st of the month, and 7d to Monday.
-		label: ({ "1d": "Day", "24h": "Day", "7d": "Week", "1w": "Week", "30d": "Month", "1mo": "Month" } as Record<string, string>)[budget.budget_duration ?? ""] ?? "Budget",
-		used: budget.spend / budget.max_budget!,
-		...(budget.budget_reset_at ? { resetsAt: Date.parse(budget.budget_reset_at) } : {}),
-		spent: budget.spend,
-		limit: budget.max_budget!,
-	}));
+	return budgets.filter((budget): budget is LiteLLMBudget & { max_budget: number } => (budget.max_budget ?? 0) > 0).map(budget => {
+		const resetsAt = parseTimestamp(budget.budget_reset_at);
+		return {
+			// LiteLLM snaps 30d to the 1st of the month, and 7d to Monday.
+			label: ({ "1d": "Day", "24h": "Day", "7d": "Week", "1w": "Week", "30d": "Month", "1mo": "Month" } as Record<string, string>)[budget.budget_duration ?? ""] ?? "Budget",
+			used: budget.spend / budget.max_budget,
+			...(resetsAt !== undefined ? { resetsAt } : {}),
+			spent: budget.spend,
+			limit: budget.max_budget,
+		};
+	});
 }
 
 /** Bifrost durations: Go's plus d, w, M (calendar month), Q and Y. */
@@ -166,8 +169,15 @@ interface AntigravityQuota {
 
 const BUCKETS = [["5h", "5h"], ["weekly", "Week"]] as const;
 
+function parseTimestamp(value: string | null | undefined): number | undefined {
+	if (!value) return undefined;
+	const ms = Date.parse(value);
+	return Number.isFinite(ms) ? ms : undefined;
+}
+
 function bucketWindow(bucket: Bucket, label: string): QuotaWindow {
-	return { label, used: 1 - bucket.remainingFraction, ...(bucket.resetTime ? { resetsAt: Date.parse(bucket.resetTime) } : {}) };
+	const resetsAt = parseTimestamp(bucket.resetTime);
+	return { label, used: 1 - bucket.remainingFraction, ...(resetsAt !== undefined ? { resetsAt } : {}) };
 }
 
 /** Gemini models share "Gemini Models"; some also have a group of their own, like "Gemini 4 Argon". */

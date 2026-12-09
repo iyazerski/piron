@@ -2337,6 +2337,42 @@ fn message_ui(role: Role, part: Part) -> (tokio::runtime::Runtime, rune::Runtime
 }
 
 #[test]
+fn clicking_a_tool_call_shows_the_whole_command() {
+    let command = "cd /repo && \\\n  cargo test --workspace --all-features -- --nocapture";
+    let (_rt, mut ui) = message_ui(
+        Role::Assistant,
+        Part::Tool {
+            id: "t1".into(),
+            name: "bash".into(),
+            subject: Some(command.into()),
+            state: ToolState::Done,
+            calls: Vec::new(),
+        },
+    );
+    let group = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Ran 1 command"))
+        .unwrap();
+    click(&mut ui, &group);
+    assert!(!has_text(&ui.elements(), command));
+    let toggle = |ui: &mut Runtime<State>| {
+        let els = ui.elements();
+        let row = by_key(&els, "tool-message#0#tool#t1").unwrap();
+        let head = els
+            .iter()
+            .find(|e| e.path.starts_with(&row.path) && e.key.as_deref() == Some("head"))
+            .unwrap()
+            .clone();
+        click(ui, &head);
+    };
+    toggle(&mut ui);
+    assert!(has_text(&ui.elements(), command));
+    toggle(&mut ui);
+    assert!(!has_text(&ui.elements(), command));
+}
+
+#[test]
 fn failed_turns_point_bad_keys_to_model_providers() {
     let error = |error: &str| Part::Error {
         error: error.into(),

@@ -25,10 +25,11 @@ use serde_json::Value;
 
 use crate::jsonl::{self, Mark, Reopen, fix_surrogates, read_header, read_line};
 use crate::skills;
-use crate::text::one_line;
+use crate::text::clipped;
 
 const MAX_FILES: usize = 8;
-const TOOL_CHARS: usize = 160;
+/// Covers about 99% of real bash commands; longer ones are mostly heredocs writing files.
+const TOOL_CHARS: usize = 4000;
 
 const COMPACTED: &str = "Compacted the conversation.";
 
@@ -1174,7 +1175,7 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
             message.parts = vec![Part::Tool {
                 id: first.id,
                 name: "bash".to_owned(),
-                subject: one_line(m.command.as_deref().unwrap_or_default(), TOOL_CHARS),
+                subject: clipped(m.command.as_deref().unwrap_or_default(), TOOL_CHARS),
                 state: if failed {
                     ToolState::Failed
                 } else {
@@ -1346,5 +1347,5 @@ fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
         ("grep" | "find", _, Some(pattern)) => Some(Cow::Borrowed(pattern)),
         _ => None,
     };
-    subject.and_then(|s| one_line(&s, TOOL_CHARS))
+    subject.and_then(|s| clipped(&s, TOOL_CHARS))
 }

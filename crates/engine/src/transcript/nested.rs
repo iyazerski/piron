@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{Arguments, TOOL_CHARS, ToolState, tool_subject};
-use crate::text::one_line;
+use crate::text::{clipped, one_line};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,7 +149,7 @@ fn subject(name: &str, args: &Value) -> Option<String> {
     let parsed = Arguments::deserialize(args).ok();
     tool_subject(name, parsed.as_ref()).or_else(|| {
         (!is_file_tool(name))
-            .then(|| one_line(&args.to_string(), TOOL_CHARS))
+            .then(|| clipped(&args.to_string(), TOOL_CHARS))
             .flatten()
     })
 }
@@ -170,7 +170,7 @@ fn preview_subject(name: &str, raw: &str) -> Option<String> {
     if is_file_tool(name) {
         return None;
     }
-    one_line(raw, TOOL_CHARS)
+    clipped(raw, TOOL_CHARS)
 }
 
 fn partial_arguments(raw: &str) -> Option<Arguments> {

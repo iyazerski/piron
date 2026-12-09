@@ -211,6 +211,16 @@ pub static MIC: Icon = icon(
     24.0,
     r#"<rect x="8.75" y="2.75" width="6.5" height="11.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3.75" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>"#,
 );
+pub static CLOCK: Icon = icon(
+    "clock",
+    24.0,
+    r#"<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
+pub static IMAGE: Icon = icon(
+    "image",
+    24.0,
+    r#"<rect x="3" y="4" width="18" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.75"/><circle cx="9" cy="10" r="1.75" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="m20.5 16-4.5-4.5-9 8.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>"#,
+);
 pub static CLOSE: Icon = icon(
     "close",
     24.0,

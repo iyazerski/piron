@@ -2087,7 +2087,8 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
         ),
     };
     let tools = &page.tools;
-    let status = tools.status.and_then(|all| all.get(tool));
+    let status = tools.status.as_ref().and_then(|all| all.get(tool));
+    let check_error = tools.status.as_ref().and_then(|all| all.error(tool));
     let on = match tool {
         AgentTool::Web => status == Some(ToolStatus::Ready),
         AgentTool::Browser | AgentTool::Computer => {
@@ -2106,7 +2107,9 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
             .hide_label()
             .label(label)
             // Turning it on may install it, so wait until the status says whether it must.
-            .disabled(status.is_none() || tools.running.is_some() || tools.pairing.is_some())
+            .disabled(
+                (!on && status.is_none()) || tools.running.is_some() || tools.pairing.is_some(),
+            )
             .on_toggle(move |s: &mut State| s.toggle_agent_tool(tool))
             .build(k)
     };
@@ -2196,7 +2199,16 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
             let copy = copy_log_link(k, false, log);
             extra.push(inline_row(why, row().children(copy)));
         }
-        _ => {}
+        _ => {
+            if let Some(why) = check_error {
+                extra.push(
+                    text(format!("Couldn't check {}: {why}", label.to_lowercase()))
+                        .font(k.ty.text_small)
+                        .color(k.c.danger.fg)
+                        .wrap(),
+                );
+            }
+        }
     }
     if !extra.is_empty() {
         rows.push(inset(k, extra));
@@ -2478,7 +2490,8 @@ fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
     let web = page
         .tools
         .status
-        .is_some_and(|status| status.web == ToolStatus::Ready)
+        .as_ref()
+        .is_some_and(|status| status.web == Some(ToolStatus::Ready))
         .then(|| agent_tool_about(page, AgentTool::Web, k));
     let browser = page
         .settings

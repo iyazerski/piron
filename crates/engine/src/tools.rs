@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::agent_tools::AgentTool;
+use crate::agent_tools::{self, AgentTool};
 use crate::attachments::Attachment;
 use crate::engine::{
     ChatInfo, Composer, Config, Delivery, Dialog, Engine, JobRequest, Question, Reply, Status,
@@ -258,25 +258,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         }
         Tool::GetSettings => ok(engine.settings()),
         Tool::SetSettings => ok(engine.set_settings(parse(args)?).await?),
-        Tool::AgentToolStatus => {
-            let ctx = engine.agent_tool_context();
-            #[cfg(target_os = "macos")]
-            let out = {
-                let (web, browser, computer) = tokio::join!(
-                    AgentTool::Web.status(&ctx),
-                    AgentTool::Browser.status(&ctx),
-                    AgentTool::Computer.status(&ctx),
-                );
-                json!({"web": web?, "browser": browser?, "computer": computer?})
-            };
-            #[cfg(not(target_os = "macos"))]
-            let out = {
-                let (web, browser) =
-                    tokio::join!(AgentTool::Web.status(&ctx), AgentTool::Browser.status(&ctx));
-                json!({"web": web?, "browser": browser?})
-            };
-            Ok(out)
-        }
+        Tool::AgentToolStatus => ok(agent_tools::statuses(&engine.agent_tool_context()).await),
         Tool::SetUpAgentTool => {
             let args: AgentToolArgs = parse(args)?;
             ok(engine.set_up_agent_tool(args.tool).await)

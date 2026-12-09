@@ -251,6 +251,64 @@ pub enum Status {
     Ready,
 }
 
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolErrors {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
+}
+
+impl ToolErrors {
+    fn is_empty(&self) -> bool {
+        self.web.is_none() && self.browser.is_none() && self.computer.is_none()
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolStatuses {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<Status>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<Status>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<Status>,
+    #[serde(skip_serializing_if = "ToolErrors::is_empty")]
+    pub errors: ToolErrors,
+}
+
+/// Check every agent tool independently so one failing probe doesn't hide the others.
+pub async fn statuses(ctx: &ToolContext) -> ToolStatuses {
+    let mut out = ToolStatuses::default();
+    #[cfg(target_os = "macos")]
+    let (web, browser, computer) = tokio::join!(
+        AgentTool::Web.status(ctx),
+        AgentTool::Browser.status(ctx),
+        AgentTool::Computer.status(ctx),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (web, browser) = tokio::join!(AgentTool::Web.status(ctx), AgentTool::Browser.status(ctx));
+
+    match web {
+        Ok(status) => out.web = Some(status),
+        Err(e) => out.errors.web = Some(format!("{e:#}")),
+    }
+    match browser {
+        Ok(status) => out.browser = Some(status),
+        Err(e) => out.errors.browser = Some(format!("{e:#}")),
+    }
+    #[cfg(target_os = "macos")]
+    match computer {
+        Ok(status) => out.computer = Some(status),
+        Err(e) => out.errors.computer = Some(format!("{e:#}")),
+    }
+    out
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheck {
@@ -326,8 +384,46 @@ impl std::error::Error for CommandFailed {}
 
 #[derive(Deserialize)]
 struct Permissions {
-    accessibility: bool,
-    screen_recording: bool,
+    accessibility: Option<bool>,
+    screen_recording: Option<bool>,
+    status: Option<String>,
+    reason: Option<String>,
+    refusal: Option<PermissionsRefusal>,
+}
+
+#[derive(Deserialize)]
+struct PermissionsRefusal {
+    message: Option<String>,
+}
+
+fn parse_cua_permissions(output: &str) -> Result<Status> {
+    let granted: Permissions =
+        serde_json::from_str(output).context("reading cua-driver's permissions")?;
+    if let (Some(accessibility), Some(screen_recording)) =
+        (granted.accessibility, granted.screen_recording)
+    {
+        return Ok(if accessibility && screen_recording {
+            Status::Ready
+        } else {
+            Status::NeedsPermissions
+        });
+    }
+    if granted.status.as_deref() == Some("unknown") {
+        // When CuaDriver.app hasn't been granted permissions yet (or isn't answering its
+        // socket), `cua-driver permissions status --json` exits 0 with `status: "unknown"`
+        // and no boolean fields, and recommends `cua-driver permissions grant`.
+        return Ok(Status::NeedsPermissions);
+    }
+    if let Some(message) = granted
+        .refusal
+        .and_then(|refusal| refusal.message)
+        .or(granted.reason)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    {
+        bail!("{message}");
+    }
+    bail!("reading cua-driver's permissions: missing accessibility or screen_recording");
 }
 
 #[derive(Deserialize)]
@@ -362,13 +458,7 @@ impl AgentTool {
                 let output = run(Command::new(program).args(["permissions", "status", "--json"]))
                     .await
                     .context("cua-driver couldn't check its permissions")?;
-                let granted: Permissions =
-                    serde_json::from_str(&output).context("reading cua-driver's permissions")?;
-                Ok(if granted.accessibility && granted.screen_recording {
-                    Status::Ready
-                } else {
-                    Status::NeedsPermissions
-                })
+                parse_cua_permissions(&output)
             }
         }
     }
@@ -886,8 +976,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        Status, WebPackageKind, find_web_package, parse_browse_available, parse_github_release_tag,
-        parse_version, parse_web_access_source, web_status,
+        Status, ToolErrors, ToolStatuses, WebPackageKind, find_web_package, parse_browse_available,
+        parse_cua_permissions, parse_github_release_tag, parse_version, parse_web_access_source,
+        web_status,
     };
 
     #[test]
@@ -992,6 +1083,72 @@ mod tests {
         assert_eq!(
             parse_github_release_tag("https://github.com/sharkdp/fd/releases"),
             None
+        );
+    }
+
+    #[test]
+    fn parses_cua_permissions_json_variants() {
+        assert_eq!(
+            parse_cua_permissions(r#"{"accessibility":true,"screen_recording":true}"#).unwrap(),
+            Status::Ready
+        );
+        assert_eq!(
+            parse_cua_permissions(r#"{"accessibility":true,"screen_recording":false}"#).unwrap(),
+            Status::NeedsPermissions
+        );
+        // When the daemon is waiting at the permission gate or didn't answer, cua-driver
+        // emits `status: "unknown"` without `accessibility` / `screen_recording`.
+        assert_eq!(
+            parse_cua_permissions(
+                r#"{
+  "daemon_running": false,
+  "next_step": "run `cua-driver permissions grant`",
+  "reason": "Couldn't read Cua Driver's permissions: the app didn't answer.",
+  "status": "unknown"
+}"#
+            )
+            .unwrap(),
+            Status::NeedsPermissions
+        );
+        let refused = parse_cua_permissions(
+            r#"{"refusal":{"code":"invalid_arguments","message":"bad prompt arg"},"status":"refused"}"#,
+        )
+        .unwrap_err();
+        assert_eq!(refused.to_string(), "bad prompt arg");
+        assert!(parse_cua_permissions("{}").is_err());
+    }
+
+    #[test]
+    fn serializes_partial_tool_statuses_without_dropping_healthy_tools() {
+        let healthy = serde_json::to_value(ToolStatuses {
+            web: Some(Status::Ready),
+            browser: Some(Status::Ready),
+            computer: Some(Status::Ready),
+            errors: ToolErrors::default(),
+        })
+        .unwrap();
+        assert_eq!(
+            healthy,
+            serde_json::json!({"web": "ready", "browser": "ready", "computer": "ready"})
+        );
+
+        let partial = serde_json::to_value(ToolStatuses {
+            web: Some(Status::Ready),
+            browser: Some(Status::Ready),
+            computer: None,
+            errors: ToolErrors {
+                computer: Some("cua-driver crashed".to_owned()),
+                ..ToolErrors::default()
+            },
+        })
+        .unwrap();
+        assert_eq!(
+            partial,
+            serde_json::json!({
+                "web": "ready",
+                "browser": "ready",
+                "errors": {"computer": "cua-driver crashed"}
+            })
         );
     }
 }

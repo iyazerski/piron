@@ -271,12 +271,11 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
             .any(|e| e.path.starts_with(&page.path) && e.text.as_deref() == Some(text))
     };
     assert!(in_page("Piron is up to date"));
-    assert!(in_page("pi 1.7.0"));
-    assert!(in_page("Version 1.8.0 is available."));
+    assert!(in_page("pi") && in_page("1.7.0"));
+    assert!(has_label(&elements, "Version 1.8.0 is available"));
     assert!(!in_page("About"), "About omits the top section title");
     assert!(!in_page("Software update"));
     assert!(!in_page("A calm home for your coding agents."));
-    assert!(!in_page("pi"));
     assert!(!in_page("Help"));
     assert!(
         !elements.iter().any(|e| e.text.as_deref().is_some_and(|t| {
@@ -352,32 +351,13 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     });
     settle(&mut ui);
     let updated = ui.elements();
-    assert!(
-        updated
-            .iter()
-            .any(|e| e.text.as_deref() == Some("pi-web-access 0.48.0"))
-    );
-    assert!(
-        updated
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Version 0.49.0 is available."))
-    );
-    assert!(
-        updated
-            .iter()
-            .any(|e| e.text.as_deref() == Some("browse 0.3.0"))
-    );
-    assert!(
-        updated
-            .iter()
-            .any(|e| e.text.as_deref() == Some("Version 0.4.0 is available."))
-    );
+    let has = |text: &str| has_text(&updated, text);
+    assert!(has("pi-web-access") && has("0.48.0"));
+    assert!(has_label(&updated, "Version 0.49.0 is available"));
+    assert!(has("browse") && has("0.3.0"));
+    assert!(has_label(&updated, "Version 0.4.0 is available"));
     if cfg!(target_os = "macos") {
-        assert!(
-            updated
-                .iter()
-                .any(|e| e.text.as_deref() == Some("cua-driver 0.73.0"))
-        );
+        assert!(has("cua-driver") && has("0.73.0"));
     }
     let update_browse = updated
         .iter()

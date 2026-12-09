@@ -283,22 +283,16 @@ pub struct ToolStatuses {
 
 /// Check every agent tool independently so one failing probe doesn't hide the others.
 pub async fn statuses(ctx: &ToolContext) -> ToolStatuses {
-    #[cfg(target_os = "macos")]
-    let (web, browser, computer) = {
-        let (web, browser, computer) = tokio::join!(
-            AgentTool::Web.status(ctx),
-            AgentTool::Browser.status(ctx),
-            AgentTool::Computer.status(ctx),
-        );
-        (web, browser, Some(computer))
-    };
-    #[cfg(not(target_os = "macos"))]
-    let (web, browser, computer) = {
-        let (web, browser) =
-            tokio::join!(AgentTool::Web.status(ctx), AgentTool::Browser.status(ctx));
-        (web, browser, None)
-    };
     let mut out = ToolStatuses::default();
+    #[cfg(target_os = "macos")]
+    let (web, browser, computer) = tokio::join!(
+        AgentTool::Web.status(ctx),
+        AgentTool::Browser.status(ctx),
+        AgentTool::Computer.status(ctx),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (web, browser) = tokio::join!(AgentTool::Web.status(ctx), AgentTool::Browser.status(ctx));
+
     match web {
         Ok(status) => out.web = Some(status),
         Err(e) => out.errors.web = Some(format!("{e:#}")),
@@ -307,11 +301,10 @@ pub async fn statuses(ctx: &ToolContext) -> ToolStatuses {
         Ok(status) => out.browser = Some(status),
         Err(e) => out.errors.browser = Some(format!("{e:#}")),
     }
-    if let Some(computer) = computer {
-        match computer {
-            Ok(status) => out.computer = Some(status),
-            Err(e) => out.errors.computer = Some(format!("{e:#}")),
-        }
+    #[cfg(target_os = "macos")]
+    match computer {
+        Ok(status) => out.computer = Some(status),
+        Err(e) => out.errors.computer = Some(format!("{e:#}")),
     }
     out
 }

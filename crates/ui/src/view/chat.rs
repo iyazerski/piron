@@ -1321,7 +1321,7 @@ fn tool_group(
 
 fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bool) -> El {
     if tool.calls.is_empty() && tool.name != "codemode" {
-        return tool_row(k, tool, last);
+        return tool_row(page, k, group_key, tool, last);
     }
     let key = format!("{group_key}#calls#{}", tool.id);
     let open = is_open(page, &key, true);
@@ -1366,7 +1366,7 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
             k.c.border_muted,
         );
         for call in tool.calls {
-            children = children.child(tool_row(k, &ToolCall::from(call), false));
+            children = children.child(tool_row(page, k, group_key, &ToolCall::from(call), false));
             let detail = call.error.clone().or_else(|| {
                 (call.state == ToolState::Cancelled).then(|| "Cancelled or unfinished".to_owned())
             });
@@ -1460,7 +1460,7 @@ const TOOL_ROW_HEIGHT: f32 = 28.0;
 const TOOL_HEADER_HEIGHT: f32 = 24.0;
 const TOOL_TEXT: f32 = 12.0;
 
-fn tool_row(k: &Kit, tool: &ToolCall, last: bool) -> El {
+fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bool) -> El {
     let failed = tool.state == ToolState::Failed;
     let tint = if failed {
         tones(k).failed
@@ -1473,16 +1473,68 @@ fn tool_row(k: &Kit, tool: &ToolCall, last: bool) -> El {
         ToolState::Cancelled => icon(&icons::STOP, 14.0).color(k.c.text_faint),
         ToolState::Failed => icon(icons::tool(tool.name), 14.0).color(tint),
     };
-    let subject = if tool.on_file() {
-        file_badge(k, tool.subject, failed)
-    } else {
-        text(single_line(&tool.arg()))
-            .font(rail_text(k))
-            .color(tint)
-            .truncate()
-            .min_w(0.0)
-    };
-    rail_row(k, last, lead, tool.verb(), tint, None, subject)
+    if tool.on_file() {
+        let subject = file_badge(k, tool.subject, failed);
+        return rail_row(k, last, lead, tool.verb(), tint, None, subject);
+    }
+    // The row is cut to its width anyway, so don't shape the rest of a long command.
+    let line: String = single_line(&tool.arg()).chars().take(300).collect();
+    let subject = text(line)
+        .font(rail_text(k))
+        .color(tint)
+        .truncate()
+        .min_w(0.0);
+    if tool.subject.is_empty() {
+        return rail_row(k, last, lead, tool.verb(), tint, None, subject);
+    }
+    let hover = if failed { tint } else { k.c.text_base };
+    let key = format!("{group_key}#tool#{}", tool.id);
+    let open = is_open(page, &key, false);
+    let anchor = format!("tool-{key}");
+    let line = rail_row(
+        k,
+        last && !open,
+        lead,
+        tool.verb(),
+        tint,
+        Some(hover),
+        subject.group_color(hover),
+    )
+    .key("head")
+    .hover_group()
+    .on_press_tx({
+        let anchor = anchor.clone();
+        move |s: &mut State, tx: &mut Tx| {
+            tx.keep_on_screen(anchor.clone());
+            toggle_group(s, &key, open);
+        }
+    });
+    let mut out = col()
+        .key(anchor)
+        .w_full()
+        .clip_soft(0.0)
+        .motion(k.motion.disclosure)
+        .child(line);
+    if open {
+        let trunk = if last { 0.0 } else { 1.0 };
+        out = out.child(
+            col()
+                .key("body")
+                .w_full()
+                .pl(RAIL_TEXT_X)
+                .pb(6.0)
+                .border_sides([0.0, 0.0, 0.0, trunk], k.c.border_muted)
+                .transition(disclosure_fade(k))
+                .child(
+                    text(tool.subject.to_owned())
+                        .font(rail_text(k))
+                        .color(k.c.text_faint)
+                        .wrap_anywhere()
+                        .selectable(true),
+                ),
+        );
+    }
+    out
 }
 
 fn thought_row(k: &Kit, key: &str, text_in: &str, live: bool, open: bool, last: bool) -> El {

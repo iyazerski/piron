@@ -750,3 +750,40 @@ fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching
         ]
     );
 }
+
+#[test]
+fn tool_subjects_keep_whole_commands_with_line_breaks_up_to_a_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.jsonl");
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let long = format!("cd /repo && \\\n  {}", "cargo test --workspace ".repeat(10));
+    let huge = "x".repeat(5000);
+    append(
+        &path,
+        &[
+            message("u1", None, user("test", 1)),
+            message(
+                "a1",
+                Some("u1"),
+                json!({
+                    "role": "assistant", "stopReason": "toolUse", "timestamp": 2,
+                    "content": [bash("c1", &format!("  {long}\n")), bash("c2", &huge)],
+                }),
+            ),
+        ],
+    );
+    let page = Transcripts::default()
+        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .unwrap();
+    let subjects: Vec<&str> = page.messages[1]
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Tool { subject, .. } => subject.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(subjects[0], long.trim_end());
+    assert_eq!(subjects[1].chars().count(), 4001);
+    assert!(subjects[1].ends_with('…'));
+}

@@ -643,18 +643,11 @@ pub struct Settings {
     pub tool_routing: bool,
     pub background_jobs: bool,
     pub second_opinion: bool,
-    pub second_opinion_reviewers: Vec<ReviewModel>,
     pub browser_use: bool,
     pub computer_use: bool,
     pub gui_model: Option<String>,
     pub gui_thinking: Option<String>,
     pub chat_models: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReviewModel {
-    pub model: String,
-    pub thinking: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

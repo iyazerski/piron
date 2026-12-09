@@ -6,9 +6,9 @@ import { resolveModel, runPi, THINKING_LEVELS, type Thinking } from "./lib/child
 // Without extensions the child pi has no second_opinion tool, so reviews can't recurse.
 
 const TIMEOUT_MS = 20 * 60_000;
-const DEFAULT_THINKING: Thinking = "medium";
-
-const SETTINGS = "Piron Settings → Agent tools → Second opinion";
+const DEFAULT_THINKING: Thinking = "high";
+// Bounds the description for providers like OpenRouter that offer hundreds of models.
+const MAX_LISTED = 40;
 
 // Reviewers tend to rate every real edge case as must-fix, so severity is tied to how likely a
 // finding is and what it breaks.
@@ -31,99 +31,77 @@ const params = Type.Object({
 	request: Type.String({
 		description: "What's in scope and what to focus on, then the content: only the diff of the work in this conversation, or the plan or design.",
 	}),
-	model: Type.Optional(Type.String({ description: "Per-call provider/model override. No automatic fallback." })),
-	thinking: Type.Optional(StringEnum(THINKING_LEVELS, { description: "Per-call reasoning level." })),
+	model: Type.String({ description: "provider/model of the reviewer, from the list in this tool's description." }),
+	thinking: Type.Optional(StringEnum(THINKING_LEVELS, { description: `Reasoning level. Default ${DEFAULT_THINKING}.` })),
 });
 
-interface Reviewer {
-	model: string;
-	thinking: string;
+/** Reviewers think through the work, so only reasoning models, limited to the chat picker's models when the user chose some. */
+function reviewers(ctx: ExtensionContext): string[] {
+	const picked = process.env.PIRON_CHAT_MODELS?.split(",").filter(Boolean) ?? [];
+	return ctx.modelRegistry.getAvailable()
+		.filter((model) => model.reasoning)
+		.map((model) => `${model.provider}/${model.id}`)
+		.filter((id) => !picked.length || picked.includes(id));
 }
 
-/** The model without its provider or Bedrock's region and vendor, such as `claude-opus-4-5` for `us.anthropic.claude-opus-4-5`. */
-function modelName(id: string): string {
-	return (id.split("/").at(-1) ?? id).toLowerCase().replace(/^([a-z-]+\.)+/, "");
-}
-
-function family(id: string): string {
-	const name = modelName(id);
-	const word = name.match(/^[a-z]+/)?.[0] ?? name;
-	return word === "o" ? "gpt" : word;
-}
-
-function pickReviewer(
-	ctx: ExtensionContext,
-	requestedModel?: string,
-	requestedThinking?: unknown,
-): { model: string; thinking: string } {
-	const reviewers: Reviewer[] = JSON.parse(process.env.PIRON_REVIEWERS ?? "[]");
-	const thinkingOverride = THINKING_LEVELS.find((level) => level === requestedThinking);
-	if (requestedModel) {
-		const resolved = resolveModel(ctx, requestedModel);
-		if (!resolved) {
-			throw new Error(`Reviewer model ${requestedModel} is unavailable. Pick an available model in ${SETTINGS} or pass another model argument.`);
-		}
-		const configured = reviewers.find((r) => resolveModel(ctx, r.model)?.id === resolved.id);
-		return { model: resolved.id, thinking: thinkingOverride ?? configured?.thinking ?? DEFAULT_THINKING };
-	}
-	if (!reviewers.length) throw new Error(`Choose a reviewer in ${SETTINGS}.`);
-	const chat = ctx.model?.id ?? "";
-	const others = reviewers.filter((r) => family(r.model) !== family(chat));
-	const peers = reviewers.filter((r) => family(r.model) === family(chat) && modelName(r.model) !== modelName(chat));
-	const picked = [...others, ...peers]
-		.map((r) => ({ ...r, resolved: resolveModel(ctx, r.model) }))
-		.find((r) => r.resolved);
-	if (!picked?.resolved) {
-		const tried = reviewers.map((r) => r.model).join(", ");
-		throw new Error(`None of the reviewers (${tried}) is available and different from ${chat}. Choose another in ${SETTINGS}.`);
-	}
-	return { model: picked.resolved.id, thinking: thinkingOverride ?? picked.thinking };
+function listed(models: string[]): string {
+	if (!models.length) return "none";
+	const shown = models.slice(0, MAX_LISTED).join(", ");
+	return models.length > MAX_LISTED ? `${shown}, and ${models.length - MAX_LISTED} more` : shown;
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.registerTool({
-		name: "second_opinion",
-		label: "Second Opinion",
-		exposure: "deferred",
-		description: [
-			"Get a read-only review of a diff, plan, or design from a model of another family.",
-			"Returns the reviewer's findings with evidence and severity. Check each point against the code before acting on it.",
-			"Reviewers often overrate rare edge cases, so judge each point's likelihood and impact yourself.",
-			"Then report the main points, which ones you agree with and how severe they are, and what you recommend.",
-		].join(" "),
-		parameters: params,
+	// Registered once the session starts, since the description lists the models it can reach.
+	pi.on("session_start", (_event, ctx) => {
+		pi.registerTool({
+			name: "second_opinion",
+			label: "Second Opinion",
+			exposure: "deferred",
+			description: [
+				"Get a read-only review of a diff, plan, or design from another model.",
+				"Pass the model the user named, else the strongest one from a different family than yours, such as GPT for a Claude chat.",
+				`Use ${DEFAULT_THINKING} thinking unless the user asks for another level.`,
+				`Available models: ${listed(reviewers(ctx))}.`,
+				"Returns the reviewer's findings with evidence and severity. Check each point against the code before acting on it.",
+				"Reviewers often overrate rare edge cases, so judge each point's likelihood and impact yourself.",
+				"Then report the main points, which ones you agree with and how severe they are, and what you recommend.",
+			].join(" "),
+			parameters: params,
 
-		async execute(_toolCallId, { request, model: requestedModel, thinking: requestedThinking }, signal, onUpdate, ctx) {
-			const { model, thinking } = pickReviewer(ctx, requestedModel, requestedThinking);
-			onUpdate?.({ content: [{ type: "text", text: `asking ${model} (${thinking})…` }], details: undefined });
-			const result = await runPi({
-				name: "second_opinion",
-				args: [
-					"--model",
-					model,
-					"--thinking",
-					thinking,
-					"--no-session",
-					"--no-extensions",
-					"--no-skills",
-					"--no-prompt-templates",
-					"--exclude-tools",
-					"edit,write",
-					"--append-system-prompt",
-					REVIEW,
-				],
-				input: request,
-				cwd: ctx.cwd,
-				signal,
-				timeoutMs: TIMEOUT_MS,
-			});
-			return {
-				content: [{ type: "text", text: `Reviewer: ${model} (${thinking})\n\n${result.text}` }],
-				details: undefined,
-				usage: result.usage,
-				isError: result.failed,
-			};
-		},
+			async execute(_toolCallId, { request, model: requested, thinking: requestedThinking }, signal, onUpdate, ctx) {
+				const thinking = THINKING_LEVELS.find((level) => level === requestedThinking) ?? DEFAULT_THINKING;
+				const model = resolveModel(ctx, requested)?.id;
+				if (!model) throw new Error(`Model ${requested} is unavailable. Available models: ${listed(reviewers(ctx))}.`);
+				onUpdate?.({ content: [{ type: "text", text: `asking ${model} (${thinking})…` }], details: undefined });
+				const result = await runPi({
+					name: "second_opinion",
+					args: [
+						"--model",
+						model,
+						"--thinking",
+						thinking,
+						"--no-session",
+						"--no-extensions",
+						"--no-skills",
+						"--no-prompt-templates",
+						"--exclude-tools",
+						"edit,write",
+						"--append-system-prompt",
+						REVIEW,
+					],
+					input: request,
+					cwd: ctx.cwd,
+					signal,
+					timeoutMs: TIMEOUT_MS,
+				});
+				return {
+					content: [{ type: "text", text: `Reviewer: ${model} (${thinking})\n\n${result.text}` }],
+					details: undefined,
+					usage: result.usage,
+					isError: result.failed,
+				};
+			},
+		});
 	});
 
 	pi.on("before_agent_start", (event) => {

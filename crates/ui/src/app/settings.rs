@@ -60,8 +60,6 @@ pub struct SettingsPage {
     pub shortcut: ShortcutRecorderState,
     pub model: ModelSelectorState,
     pub gui_model: ModelSelectorState,
-    /// One per reviewer row, and one for the row that adds a reviewer; grows as rows open.
-    pub reviewers: Vec<ModelSelectorState>,
     pub tools: Tools,
     /// Listing them starts a pi, so they load when their section first shows.
     pub resources: Option<Result<Vec<Resource>, String>>,
@@ -351,7 +349,6 @@ impl SettingsPage {
             shortcut,
             model: ModelSelectorState::default(),
             gui_model: ModelSelectorState::default(),
-            reviewers: Vec::new(),
             tools: Tools::default(),
             resources: None,
             resource_saving: false,
@@ -376,10 +373,7 @@ impl SettingsPage {
     }
 
     pub fn close_open_picker(&mut self) -> bool {
-        for picker in [&mut self.model, &mut self.gui_model]
-            .into_iter()
-            .chain(&mut self.reviewers)
-        {
+        for picker in [&mut self.model, &mut self.gui_model] {
             if picker.is_open() {
                 picker.close();
                 return true;

@@ -377,10 +377,11 @@ async fn a_chat_runs_stops_when_idle_and_resumes() {
     assert_eq!(
         log[0],
         format!(
-            "start --mode rpc --session-id {id} --extension {} --extension {} --extension {}",
+            "start --mode rpc --session-id {id} --extension {} --extension {} --extension {} --extension {}",
             extensions.join("background-jobs.js").display(),
             extensions.join("quota.js").display(),
-            extensions.join("routing.js").display()
+            extensions.join("routing.js").display(),
+            extensions.join("second-opinion.js").display()
         )
     );
     assert_eq!(log[1], "exit");
@@ -1459,7 +1460,7 @@ async fn chats_are_titled_as_soon_as_they_start() {
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
     let picked = json!({"sidecarModel": "fake/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
         "toolRouting": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "fake/quick", "guiThinking": "low",
-        "secondOpinionReviewers": [{"model": "fake/gpt-reviewer", "thinking": "high"}], "chatModels": []});
+        "chatModels": ["fake/quick"]});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
     let polished = tool(&engine, "polish_dictation", heard).await.unwrap();
@@ -1508,6 +1509,17 @@ async fn chats_are_titled_as_soon_as_they_start() {
         env.iter()
             .any(|(k, v)| k == "PIRON_BACKGROUND_JOBS" && v == "0")
     );
+    assert!(
+        env.iter()
+            .any(|(k, v)| k == "PIRON_CHAT_MODELS" && v == "fake/quick")
+    );
+    let old = tempfile::tempdir().unwrap();
+    std::fs::write(
+        Settings::path(old.path()),
+        r#"{"secondOpinion": false, "secondOpinionReviewers": [{"model": "fake/quick", "thinking": "high"}]}"#,
+    )
+    .unwrap();
+    assert!(!Settings::load(old.path()).unwrap().second_opinion);
 
     let item = piron_engine::login::path(&engine.config().home);
     assert!(!item.exists());

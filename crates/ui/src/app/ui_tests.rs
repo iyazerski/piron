@@ -107,7 +107,6 @@ fn test_settings() -> crate::data::Settings {
         tool_routing: true,
         background_jobs: true,
         second_opinion: false,
-        second_opinion_reviewers: vec![],
         browser_use: false,
         computer_use: false,
         gui_model: None,
@@ -236,10 +235,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     assert!(has_text(&elements, "Enable agent tools"));
     assert!(has_text(&elements, "Tool routing"));
     assert!(has_text(&elements, "Background jobs"));
-    assert!(
-        !has_text(&elements, "Second opinion"),
-        "Second opinion stays hidden during onboarding"
-    );
+    assert!(has_text(&elements, "Second opinion"));
 
     click_label(&mut ui, "Start chatting");
     assert!(ui.state.setup.tour.is_none());
@@ -1696,15 +1692,11 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     assert!(
         ui.elements()
             .iter()
-            .all(|e| e.key.as_deref() != Some("review-0-trigger")
-                && e.key.as_deref() != Some("gui-model-trigger")),
+            .all(|e| e.key.as_deref() != Some("gui-model-trigger")),
         "tools that are off hide their model pickers"
     );
     ui.update(|s, _| {
-        s.change_settings(|v| {
-            v.second_opinion = true;
-            v.browser_use = true;
-        });
+        s.change_settings(|v| v.browser_use = true);
     });
     settle(&mut ui);
     let elements = ui.elements();
@@ -1712,52 +1704,6 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         elements
             .iter()
             .any(|e| e.key.as_deref() == Some("gui-model-trigger"))
-    );
-    let add_reviewer = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("review-0-trigger"))
-        .expect("a button adds a reviewer");
-    assert_eq!(add_reviewer.role, "button");
-    click(&mut ui, add_reviewer);
-    let claude_opt = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("review-0-option-anthropic/claude-1"))
-        .expect("adding a reviewer opens the searchable model list");
-    click(&mut ui, &claude_opt);
-    assert_eq!(
-        ui.elements()
-            .iter()
-            .find(|e| e.key.as_deref() == Some("review-0-reasoning"))
-            .expect("picking a reasoning reviewer opens the effort card with its pill slider")
-            .role,
-        "slider"
-    );
-    assert!(
-        ui.elements()
-            .iter()
-            .any(|e| e.key.as_deref() == Some("review-1-trigger")),
-        "a picked reviewer leaves a button for adding another"
-    );
-    ui.update(|s, _| {
-        s.settings_page_mut().unwrap().close_open_picker();
-    });
-    settle(&mut ui);
-    let remove = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.label.as_deref() == Some("Remove Claude 1"))
-        .expect("each reviewer has a remove button");
-    click(&mut ui, &remove);
-    assert!(
-        ui.state
-            .settings_page()
-            .unwrap()
-            .settings
-            .as_ref()
-            .unwrap()
-            .second_opinion_reviewers
-            .is_empty()
     );
 
     ui.update(|s, _| {

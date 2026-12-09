@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -15,8 +16,6 @@ pub struct Settings {
     pub tool_routing: bool,
     pub background_jobs: bool,
     pub second_opinion: bool,
-    /// In order of preference: a chat asks the first one from another model family.
-    pub second_opinion_reviewers: Vec<ReviewModel>,
     pub browser_use: bool,
     pub computer_use: bool,
     /// `provider/model` for browser and computer use; None uses pi's default.
@@ -37,7 +36,6 @@ impl Default for Settings {
             tool_routing: true,
             background_jobs: true,
             second_opinion: true,
-            second_opinion_reviewers: Vec::new(),
             // They install tools and ask for macOS permissions, so only on request.
             browser_use: false,
             computer_use: false,
@@ -46,13 +44,6 @@ impl Default for Settings {
             chat_models: Vec::new(),
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewModel {
-    pub model: String,
-    pub thinking: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +70,13 @@ impl Settings {
     }
 
     pub fn load(state_dir: &Path) -> Result<Self> {
-        Ok(piron_json_file::load(&Self::path(state_dir))?.unwrap_or_default())
+        let path = Self::path(state_dir);
+        let Some(mut stored) = piron_json_file::load::<Map<String, Value>>(&path)? else {
+            return Ok(Self::default());
+        };
+        // Piron 0.4.16 and earlier kept a reviewer list: the agent now picks the reviewer.
+        stored.remove("secondOpinionReviewers");
+        serde_json::from_value(stored.into()).with_context(|| format!("parsing {}", path.display()))
     }
 
     pub fn save(&self, state_dir: &Path) -> Result<()> {

@@ -196,11 +196,14 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
     if settings.tool_routing {
         extensions.push(dir.join("routing.js"));
     }
-    if settings.second_opinion && !settings.second_opinion_reviewers.is_empty() {
+    if settings.second_opinion {
         extensions.push(dir.join("second-opinion.js"));
-        let reviewers = serde_json::to_string(&settings.second_opinion_reviewers)
-            .expect("reviewers serialize to JSON");
-        env.push(("PIRON_REVIEWERS".to_owned(), reviewers));
+        if !settings.chat_models.is_empty() {
+            env.push((
+                "PIRON_CHAT_MODELS".to_owned(),
+                settings.chat_models.join(","),
+            ));
+        }
     }
     let gui: Vec<&str> = [
         (settings.browser_use, "browser"),

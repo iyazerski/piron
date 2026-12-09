@@ -11,12 +11,12 @@ use super::model_selector::{ModelOption, ModelSelector, model_options};
 use super::widgets::{self, busy, dot, markdown_spans};
 use super::{icons, theme};
 use crate::app::{
-    AddMcpForm, AddMcpKind, AddPackage, Catalog, ModelSelectorState, Outcome, PiState, QR_SIZE,
-    Section, SettingsPage, State, Update,
+    AddMcpForm, AddMcpKind, AddPackage, Catalog, Outcome, PiState, QR_SIZE, Section, SettingsPage,
+    State, Update,
 };
 use crate::data::{
     Account, AgentTool, LinkStatus, McpServer, McpState, Model, Notify, Pairing, PromptKind,
-    RelayLink, ResourceKind, ReviewModel, SendBehavior, SignInPrompt, ToolStatus, levels_of,
+    RelayLink, ResourceKind, SendBehavior, SignInPrompt, ToolStatus, levels_of,
 };
 use crate::markup::{self, Shade};
 use crate::prefs::{Accent, TextSize};
@@ -28,8 +28,6 @@ const MODEL_GRID_VISIBLE_ROWS: usize = 5;
 /// Five 32 pt rows with their 2 pt gaps, plus half of the sixth row so a long
 /// model grid visibly continues alongside its scrollbar.
 const MODEL_GRID_MAX_HEIGHT: f32 = MODEL_GRID_VISIBLE_ROWS as f32 * 34.0 + 16.0;
-const ORDER_W: f32 = 14.0;
-const ORDER_GAP: f32 = 10.0;
 /// The sidecar picker's id for pi's default model, which follows pi's
 /// settings; a model's id has a `/`.
 const DEFAULT_MODEL: &str = "default";
@@ -1978,176 +1976,6 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     )
 }
 
-fn reviewers(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
-    let saved = page
-        .settings
-        .as_ref()
-        .map_or(&[][..], |v| v.second_opinion_reviewers.as_slice());
-    let models = s.catalog.ready().unwrap_or_default();
-    // Reviewers think through the work, and a model can review only once.
-    let choices = |current: Option<&str>| {
-        model_options(
-            models.iter().filter(|m| {
-                let taken = saved.iter().any(|r| r.model == m.id) && current != Some(&m.id);
-                !m.reasoning_levels.is_empty() && !taken
-            }),
-            true,
-        )
-    };
-    let mut rows: Vec<El> = saved
-        .iter()
-        .enumerate()
-        .map(|(index, peer)| {
-            let options = choices(Some(&peer.model));
-            reviewer(s, page, k, layer, &options, peer, index, saved.len() > 1)
-        })
-        .collect();
-    rows.push(add_reviewer(s, page, k, layer, &choices(None), saved.len()));
-    rows
-}
-
-#[expect(clippy::too_many_arguments, reason = "a row of the reviewer list")]
-fn reviewer(
-    s: &State,
-    page: &SettingsPage,
-    k: &Kit,
-    layer: &mut Vec<El>,
-    options: &[ModelOption],
-    peer: &ReviewModel,
-    index: usize,
-    numbered: bool,
-) -> El {
-    let closed = ModelSelectorState::default();
-    let state = page.reviewers.get(index).unwrap_or(&closed);
-    let levels = levels_of(s.catalog.ready().unwrap_or_default(), &peer.model);
-    let thinking = Some(peer.thinking.as_str()).filter(|level| levels.iter().any(|l| l == level));
-    let name = s.catalog.label(&peer.model);
-    let picker = ModelSelector::new(
-        format!("review-{index}"),
-        state,
-        options,
-        reviewer_state(index),
-    )
-    .label(format!("Reviewer {}: {name}", index + 1))
-    .current_model(Some(&peer.model))
-    .mark_model(Some(&peer.model))
-    .placeholder(missing_model(s, Some(&peer.model)))
-    .reasoning(levels, thinking)
-    .placement(Placement::BottomStart)
-    .on_choose_model(move |s: &mut State, id, _| {
-        let Some(picked) = review_model(s, id) else {
-            return;
-        };
-        s.change_settings(|v| {
-            if let Some(reviewer) = v.second_opinion_reviewers.get_mut(index) {
-                *reviewer = picked;
-            }
-        });
-    })
-    .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
-    .build(k, layer);
-    let remove = ActionLink::new("Remove", move |s, _| {
-        s.change_settings(|v| {
-            if index < v.second_opinion_reviewers.len() {
-                v.second_opinion_reviewers.remove(index);
-            }
-        });
-    })
-    .a11y_label(format!("Remove {name}"))
-    .subtle()
-    .help("Remove")
-    .build(k);
-    row()
-        .w_full()
-        .min_h(34.0)
-        .center_y()
-        .gap(ORDER_GAP)
-        .children(numbered.then(|| {
-            text(format!("{}", index + 1))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint)
-                .w(ORDER_W)
-        }))
-        .child(picker)
-        .child(el().grow(1.0))
-        .child(remove)
-        .key(format!("reviewer-{}", peer.model))
-}
-
-fn add_reviewer(
-    s: &State,
-    page: &SettingsPage,
-    k: &Kit,
-    layer: &mut Vec<El>,
-    options: &[ModelOption],
-    index: usize,
-) -> El {
-    let closed = ModelSelectorState::default();
-    let state = page.reviewers.get(index).unwrap_or(&closed);
-    let picker = ModelSelector::new(
-        format!("review-{index}"),
-        state,
-        options,
-        reviewer_state(index),
-    )
-    .label("Add reviewer")
-    .placeholder("Add reviewer")
-    .empty_message(match &s.catalog {
-        Catalog::Ready(_) => "No other models with reasoning levels.".to_owned(),
-        Catalog::Failed(why) => format!("Couldn't load models: {why}"),
-        Catalog::Unloaded | Catalog::Loading { .. } => "Loading models…".to_owned(),
-    })
-    .action(&icons::PLUS)
-    .placement(Placement::BottomStart)
-    .on_choose_model(|s: &mut State, id, _| {
-        if let Some(picked) = review_model(s, id) {
-            s.change_settings(|v| v.second_opinion_reviewers.push(picked));
-        }
-    })
-    // After a pick, the new reviewer's row takes this picker's state and shows its effort.
-    .on_choose_reasoning(move |s: &mut State, level| set_thinking(s, index, level))
-    .build(k, layer);
-    let numbered = index > 1;
-    let indent = if numbered { ORDER_W + ORDER_GAP } else { 0.0 };
-    row()
-        .w_full()
-        .pl(indent)
-        .min_h(34.0)
-        .center_y()
-        .child(picker)
-}
-
-fn reviewer_state(index: usize) -> impl Fn(&mut State) -> Option<&mut ModelSelectorState> {
-    move |s: &mut State| {
-        let page = s.settings_page_mut()?;
-        if page.reviewers.len() <= index {
-            page.reviewers
-                .resize_with(index + 1, ModelSelectorState::default);
-        }
-        Some(&mut page.reviewers[index])
-    }
-}
-
-fn set_thinking(s: &mut State, index: usize, level: &str) {
-    s.change_settings(|v| {
-        if let Some(reviewer) = v.second_opinion_reviewers.get_mut(index) {
-            reviewer.thinking = level.to_owned();
-        }
-    });
-}
-
-fn review_model(s: &State, model: &str) -> Option<ReviewModel> {
-    let levels = levels_of(s.catalog.ready().unwrap_or_default(), model);
-    let thinking = levels
-        .iter()
-        .find(|level| level.as_str() == "medium")
-        .or_else(|| levels.first())?;
-    Some(ReviewModel {
-        model: model.to_owned(),
-        thinking: thinking.clone(),
-    })
-}
-
 /// Each tool's section shows its model pickers while it's on. The setup tour leaves `pickers` out,
 /// since it has no model list yet.
 fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut Vec<El>)>) -> El {
@@ -2185,38 +2013,22 @@ fn agent_tools(page: &SettingsPage, k: &Kit, mut pickers: Option<(&State, &mut V
         None,
         col().w_full().pt(4.0).child(routing).child(background_jobs),
     ));
-    if let Some((s, layer)) = &mut pickers {
-        let second_opinion = on(|v| v.second_opinion);
-        let saved = page
-            .settings
-            .as_ref()
-            .map_or(0, |v| v.second_opinion_reviewers.len());
-        let about = "Lets the agent ask another model to review its plans and changes.";
-        let hint = match (second_opinion, saved) {
-            (false, _) | (true, 1) => about.to_owned(),
-            // pi loads the tool only once it has a reviewer.
-            (true, 0) => format!("{about} Add a reviewer to start."),
-            (true, _) => format!(
-                "{about} Chats try reviewers in order, from another model family first, such as GPT for a Claude chat."
-            ),
-        };
-        let mut review_body = col().w_full().pt(4.0).child(setting_row(
-            k,
-            "Peer review",
-            Some(&hint),
-            Switch::new(second_opinion)
-                .hide_label()
-                .label("Second opinion")
-                .on_toggle(|s: &mut State| {
-                    s.change_settings(|v| v.second_opinion = !v.second_opinion)
-                })
-                .build(k),
-        ));
-        if second_opinion {
-            review_body = review_body.child(inset(k, reviewers(s, page, k, layer)));
-        }
-        out = out.child(section(k, "Second opinion", None, review_body));
-    }
+    let second_opinion = setting_row(
+        k,
+        "Peer review",
+        Some("Lets the agent ask a model from another family to review its plans and changes."),
+        Switch::new(on(|v| v.second_opinion))
+            .hide_label()
+            .label("Second opinion")
+            .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
+            .build(k),
+    );
+    out = out.child(section(
+        k,
+        "Second opinion",
+        None,
+        col().w_full().pt(4.0).child(second_opinion),
+    ));
 
     let web_body = col()
         .w_full()

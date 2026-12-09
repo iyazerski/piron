@@ -1,9 +1,8 @@
 use std::rc::Rc;
 
-use rune::{Color, Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
+use rune::{Color, Drag, El, Key, KeyEvent, Phase, Tx, col, el, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, TextInput,
-    popover, scrim,
+    ControlSize, IconButton, IconButtonVariant, Kit, Placement, TextInput, popover, scrim,
 };
 
 use super::icons;
@@ -96,7 +95,6 @@ pub struct ModelSelector<'a> {
     reasoning_levels: &'a [String],
     current_reasoning: Option<&'a str>,
     placement: Placement,
-    action: Option<&'static Icon>,
     popover_width: f32,
     disabled: bool,
     access: SelectorAccess,
@@ -123,7 +121,6 @@ impl<'a> ModelSelector<'a> {
             reasoning_levels: &[],
             current_reasoning: None,
             placement: Placement::TopStart,
-            action: None,
             popover_width: POPOVER_WIDTH,
             disabled: false,
             access: Rc::new(access),
@@ -165,13 +162,6 @@ impl<'a> ModelSelector<'a> {
 
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
-        self
-    }
-
-    /// Shows the trigger as a button with this icon and the placeholder as its text, for adding a
-    /// model rather than changing one.
-    pub fn action(mut self, glyph: &'static Icon) -> Self {
-        self.action = Some(glyph);
         self
     }
 
@@ -230,17 +220,7 @@ impl<'a> ModelSelector<'a> {
             }
         };
 
-        let trigger = if let Some(glyph) = self.action
-            && !self.disabled
-        {
-            Button::new(model_label)
-                .icon(glyph)
-                .variant(ButtonVariant::Ghost)
-                .expanded(open)
-                .on_press_tx(toggle)
-                .build(k)
-                .key(format!("{}-trigger", self.key))
-        } else {
+        let trigger = {
             let mut trigger_content = row().gap(6.0).center_y().min_w(0.0).shrink();
             if let Some(mark_id) = self.mark_model {
                 trigger_content = trigger_content.child(

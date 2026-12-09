@@ -697,29 +697,68 @@ pub enum ToolUpdateOutcome {
     },
 }
 
-/// Only a macOS engine has computer use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ToolErrors {
+    #[serde(default)]
+    pub web: Option<String>,
+    #[serde(default)]
+    pub browser: Option<String>,
+    #[serde(default)]
+    pub computer: Option<String>,
+}
+
+impl ToolErrors {
+    pub fn get(&self, tool: AgentTool) -> Option<&str> {
+        match tool {
+            AgentTool::Web => self.web.as_deref(),
+            AgentTool::Browser => self.browser.as_deref(),
+            AgentTool::Computer => self.computer.as_deref(),
+        }
+    }
+
+    pub fn clear(&mut self, tool: AgentTool) {
+        match tool {
+            AgentTool::Web => self.web = None,
+            AgentTool::Browser => self.browser = None,
+            AgentTool::Computer => self.computer = None,
+        }
+    }
+}
+
+/// Only a macOS engine has computer use. A tool's status is `None` when checking it failed,
+/// with the reason in `errors`, so one failing probe doesn't hide the other tools.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {
-    pub web: ToolStatus,
-    pub browser: ToolStatus,
+    #[serde(default)]
+    pub web: Option<ToolStatus>,
+    #[serde(default)]
+    pub browser: Option<ToolStatus>,
+    #[serde(default)]
     pub computer: Option<ToolStatus>,
+    #[serde(default)]
+    pub errors: ToolErrors,
 }
 
 impl ToolStatuses {
     pub fn get(&self, tool: AgentTool) -> Option<ToolStatus> {
         match tool {
-            AgentTool::Web => Some(self.web),
-            AgentTool::Browser => Some(self.browser),
+            AgentTool::Web => self.web,
+            AgentTool::Browser => self.browser,
             AgentTool::Computer => self.computer,
         }
     }
 
     pub fn set(&mut self, tool: AgentTool, status: ToolStatus) {
         match tool {
-            AgentTool::Web => self.web = status,
-            AgentTool::Browser => self.browser = status,
+            AgentTool::Web => self.web = Some(status),
+            AgentTool::Browser => self.browser = Some(status),
             AgentTool::Computer => self.computer = Some(status),
         }
+        self.errors.clear(tool);
+    }
+
+    pub fn error(&self, tool: AgentTool) -> Option<&str> {
+        self.errors.get(tool)
     }
 }
 

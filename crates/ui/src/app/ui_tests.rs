@@ -202,9 +202,10 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             ..test_settings()
         });
         tour.settings.tools.status = Some(ToolStatuses {
-            web: ToolStatus::Missing,
-            browser: ToolStatus::Missing,
+            web: Some(ToolStatus::Missing),
+            browser: Some(ToolStatus::Missing),
             computer: Some(ToolStatus::Missing),
+            ..ToolStatuses::default()
         });
     });
     settle(&mut ui);
@@ -338,9 +339,10 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         settings.browser_use = true;
         settings.computer_use = true;
         page.tools.status = Some(ToolStatuses {
-            web: ToolStatus::Ready,
-            browser: ToolStatus::Ready,
+            web: Some(ToolStatus::Ready),
+            browser: Some(ToolStatus::Ready),
             computer: Some(ToolStatus::Ready),
+            ..ToolStatuses::default()
         });
         page.tools.web_update.version = Some("0.48.0".into());
         page.tools.web_update.state = Some(Update::Available("0.49.0".into()));
@@ -1643,9 +1645,10 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     ui.update(|s, _| {
         s.show_settings_section(Section::AgentTools);
         s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {
-            web: crate::data::ToolStatus::Missing,
-            browser: crate::data::ToolStatus::Missing,
+            web: Some(crate::data::ToolStatus::Missing),
+            browser: Some(crate::data::ToolStatus::Missing),
             computer: Some(crate::data::ToolStatus::Missing),
+            ..crate::data::ToolStatuses::default()
         });
     });
     settle(&mut ui);
@@ -1685,6 +1688,40 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
             .iter()
             .any(|e| e.key.as_deref() == Some("gui-model-trigger"))
     );
+
+    ui.update(|s, _| {
+        s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {
+            web: Some(crate::data::ToolStatus::Ready),
+            browser: Some(crate::data::ToolStatus::Ready),
+            computer: None,
+            errors: crate::data::ToolErrors {
+                computer: Some("cua-driver crashed".to_owned()),
+                ..crate::data::ToolErrors::default()
+            },
+        });
+    });
+    settle(&mut ui);
+    let partial = ui.elements();
+    if cfg!(target_os = "macos") {
+        assert!(
+            partial.iter().any(|e| e
+                .text
+                .as_deref()
+                .is_some_and(|t| t.contains("Couldn't check computer use: cua-driver crashed"))),
+            "failing computer-use check reports its own error inline"
+        );
+    }
+    let web_on = partial
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Web access"))
+        .expect("Web access toggle shown");
+    click(&mut ui, &web_on);
+    assert_eq!(
+        ui.state.settings_page().unwrap().tools.running,
+        Some(crate::data::AgentTool::Web),
+        "a failing computer-use probe leaves Web access interactive and ready"
+    );
+    ui.update(|s, _| s.settings_page_mut().unwrap().tools.running = None);
 
     ui.update(|s, _| {
         s.show_settings_section(Section::Resources);

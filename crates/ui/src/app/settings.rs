@@ -1271,7 +1271,8 @@ impl State {
                     AgentTool::Web => page
                         .tools
                         .status
-                        .is_some_and(|s| s.web == ToolStatus::Ready),
+                        .as_ref()
+                        .is_some_and(|s| s.web == Some(ToolStatus::Ready)),
                     AgentTool::Browser => page.settings.as_ref().is_some_and(|s| s.browser_use),
                     AgentTool::Computer => {
                         cfg!(target_os = "macos")
@@ -1681,7 +1682,7 @@ impl State {
         };
         if tool == AgentTool::Web {
             page.tools.outcome = None;
-            return match page.tools.status.map(|status| status.web) {
+            return match page.tools.status.as_ref().and_then(|status| status.web) {
                 Some(ToolStatus::Ready) => self.set_web_access(false),
                 Some(ToolStatus::Disabled) => self.set_web_access(true),
                 Some(ToolStatus::Missing) => page.tools.confirm = Some(AgentTool::Web),
@@ -1692,7 +1693,12 @@ impl State {
             return self.change_settings(|v| v.set_gui_tool(tool, false));
         }
         page.tools.outcome = None;
-        match page.tools.status.and_then(|status| status.get(tool)) {
+        match page
+            .tools
+            .status
+            .as_ref()
+            .and_then(|status| status.get(tool))
+        {
             Some(ToolStatus::Ready) => self.change_settings(|v| v.set_gui_tool(tool, true)),
             Some(ToolStatus::Missing) => page.tools.confirm = Some(tool),
             Some(ToolStatus::NeedsPermissions | ToolStatus::Unpaired) => {
@@ -1719,7 +1725,7 @@ impl State {
                     page.tools.running = None;
                     if let Ok(status) = result {
                         if let Some(all) = page.tools.status.as_mut() {
-                            all.web = status;
+                            all.set(AgentTool::Web, status);
                         }
                         page.resources = None;
                     }
@@ -1846,7 +1852,7 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(status) if status.browser == ToolStatus::Ready => {
+                    Ok(status) if status.browser == Some(ToolStatus::Ready) => {
                         page.tools.status = Some(status);
                         page.tools.pairing = None;
                         page.tools.outcome = Some((AgentTool::Browser, Outcome::Done));

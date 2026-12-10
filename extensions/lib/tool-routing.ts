@@ -55,7 +55,7 @@ function bashSnippet(tools: CliTools): string {
 
 const TOOL_ROUTING_LINES = [
 	"Minimize tool turns and returned output.",
-	"- Batch independent lookups, dependent steps, MCP/deferred/web calls, and edits with checks in `codemode`. Calls in one message run in parallel; chain dependent steps inside one script. Call `await describeTool(name)` before using an unfamiliar deferred or MCP tool.",
+	"- Batch independent lookups, dependent steps, MCP/deferred/web calls, and edits with checks in `codemode`. Calls in one message run in parallel; chain dependent steps inside one script. Call `await api(...)` to inspect unfamiliar namespaces or tools before first use.",
 	"- Bound returned results: slice large reads with `offset`/`limit` and filter/project in JS before returning (output over ~10k tokens loses its middle).",
 	"- Waiting: keep short waits bounded in one command. Don't sleep across turns.",
 ];

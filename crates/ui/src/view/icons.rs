@@ -263,6 +263,10 @@ pub fn ring(fraction: f64) -> &'static Icon {
 
 pub fn mark(model: &str) -> &'static Icon {
     let (provider, name) = model.split_once('/').unwrap_or((model, model));
+    let provider = match provider {
+        "google-ai-ultra" => "google",
+        other => other,
+    };
     // A gateway like bifrost has no mark, so the model's family stands in.
     let family = [
         ("claude", "anthropic"),

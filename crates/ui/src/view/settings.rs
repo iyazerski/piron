@@ -197,6 +197,50 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
 }
 
 const FEATURED_PROVIDERS: [&str; 4] = ["openai", "anthropic", "google", "github-copilot"];
+const GOOGLE_OAUTH_PROVIDER: &str = "google-ai-ultra";
+
+struct FeaturedAccount<'a> {
+    provider: &'a str,
+    oauth: Option<&'a str>,
+    api_key: Option<&'a str>,
+}
+
+fn featured_accounts(list: &[Account]) -> Vec<FeaturedAccount<'_>> {
+    let find = |id: &str| list.iter().find(|a| a.provider == id);
+    FEATURED_PROVIDERS
+        .iter()
+        .filter_map(|&id| {
+            // pi keeps Google API keys under `google` and Google AI Ultra OAuth under
+            // `google-ai-ultra`; pair them on one row in the start guide until either connects.
+            if id == "google" {
+                let api = find("google");
+                let ultra = find(GOOGLE_OAUTH_PROVIDER);
+                if api.is_some_and(|a| a.source.is_some())
+                    || ultra.is_some_and(|a| a.source.is_some())
+                {
+                    return None;
+                }
+                let oauth = ultra
+                    .filter(|a| a.oauth)
+                    .or_else(|| api.filter(|a| a.oauth))
+                    .map(|a| a.provider.as_str());
+                let api_key = api.filter(|a| a.api_key).map(|a| a.provider.as_str());
+                let provider = api.or(ultra)?.provider.as_str();
+                return (oauth.is_some() || api_key.is_some()).then_some(FeaturedAccount {
+                    provider,
+                    oauth,
+                    api_key,
+                });
+            }
+            let account = find(id).filter(|a| a.source.is_none())?;
+            Some(FeaturedAccount {
+                provider: account.provider.as_str(),
+                oauth: account.oauth.then_some(account.provider.as_str()),
+                api_key: account.api_key.then_some(account.provider.as_str()),
+            })
+        })
+        .collect()
+}
 
 fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
@@ -205,13 +249,7 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
         Some(Ok(list)) => list,
     };
     let connected: Vec<&Account> = list.iter().filter(|a| a.source.is_some()).collect();
-    let featured: Vec<&Account> = FEATURED_PROVIDERS
-        .iter()
-        .filter_map(|id| {
-            list.iter()
-                .find(|a| a.provider == *id && a.source.is_none())
-        })
-        .collect();
+    let featured = featured_accounts(list);
     let has_connected = !connected.is_empty();
     let choosing = page.accounts.chosen().is_some();
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
@@ -252,14 +290,23 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
 
     if !choosing {
         if !featured.is_empty() {
+            let featured_ids: Vec<&str> = featured
+                .iter()
+                .flat_map(|row| {
+                    [row.provider]
+                        .into_iter()
+                        .chain(row.oauth)
+                        .chain(row.api_key)
+                })
+                .collect();
             let has_others = list
                 .iter()
-                .any(|a| a.source.is_none() && !FEATURED_PROVIDERS.contains(&a.provider.as_str()));
+                .any(|a| a.source.is_none() && !featured_ids.contains(&a.provider.as_str()));
             let more = has_others.then(|| {
                 provider_picker(
                     page,
                     list,
-                    &FEATURED_PROVIDERS,
+                    &featured_ids,
                     "Other providers",
                     Placement::BottomStart,
                     k,
@@ -267,7 +314,7 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
                 )
             });
             let rows = featured
-                .into_iter()
+                .iter()
                 .map(|a| featured_provider_row(page, a, k))
                 .collect();
             let body = col()
@@ -288,38 +335,59 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     out
 }
 
-fn sign_in_buttons(account: &Account, choose: Option<String>, k: &Kit) -> El {
-    let press = |api_key: bool| {
-        let id = choose.clone();
-        move |s: &mut State, tx: &mut Tx| {
-            if let Some(id) = &id {
+fn sign_in_button(
+    label: &'static str,
+    variant: ButtonVariant,
+    choose: Option<String>,
+    api_key: bool,
+    k: &Kit,
+) -> El {
+    Button::new(label)
+        .variant(variant)
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            if let Some(id) = &choose {
                 s.choose_provider(id);
             }
             start_sign_in(s, tx, api_key);
-        }
+        })
+        .build(k)
+}
+
+fn sign_in_buttons(account: &Account, k: &Kit) -> El {
+    let key_variant = if account.oauth {
+        ButtonVariant::Outline
+    } else {
+        ButtonVariant::Neutral
     };
-    let oauth = account.oauth.then(|| {
-        Button::new("Sign in")
-            .variant(ButtonVariant::Neutral)
-            .on_press_tx(press(false))
-            .build(k)
-    });
-    let key = account.api_key.then(|| {
-        Button::new("Use API key")
-            .variant(if account.oauth {
-                ButtonVariant::Outline
-            } else {
-                ButtonVariant::Neutral
-            })
-            .on_press_tx(press(true))
-            .build(k)
-    });
+    let oauth = account
+        .oauth
+        .then(|| sign_in_button("Sign in", ButtonVariant::Neutral, None, false, k));
+    let key = account
+        .api_key
+        .then(|| sign_in_button("Use API key", key_variant, None, true, k));
     row().center_y().gap(8.0).children(key).children(oauth)
 }
 
-fn featured_provider_row(page: &SettingsPage, account: &Account, k: &Kit) -> El {
-    let actions = sign_in_buttons(account, Some(account.provider.clone()), k);
-    provider_head_row(page, &account.provider, None, Some(actions), k)
+fn featured_provider_row(page: &SettingsPage, account: &FeaturedAccount<'_>, k: &Kit) -> El {
+    let key_variant = if account.oauth.is_some() {
+        ButtonVariant::Outline
+    } else {
+        ButtonVariant::Neutral
+    };
+    let oauth = account.oauth.map(|id| {
+        sign_in_button(
+            "Sign in",
+            ButtonVariant::Neutral,
+            Some(id.to_owned()),
+            false,
+            k,
+        )
+    });
+    let key = account
+        .api_key
+        .map(|id| sign_in_button("Use API key", key_variant, Some(id.to_owned()), true, k));
+    let actions = row().center_y().gap(8.0).children(key).children(oauth);
+    provider_head_row(page, account.provider, None, Some(actions), k)
         .key(format!("featured-provider-{}", account.provider))
 }
 
@@ -721,7 +789,7 @@ fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -> El {
                 line(k, how.to_owned(), k.c.text_muted)
             }
         };
-        rows.push(inline_row(says, sign_in_buttons(chosen, None, k)));
+        rows.push(inline_row(says, sign_in_buttons(chosen, k)));
     }
     provider_section(
         page,
@@ -751,11 +819,31 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .subtle()
             .build(k)
     };
-    let mut rows: Vec<El> = state
-        .note
-        .iter()
-        .map(|note| row().w_full().child(line(k, note.clone(), k.c.text_muted)))
-        .collect();
+    let mut rows = Vec::new();
+    if let Some(note) = &state.note {
+        let links = (!state.note_links.is_empty()).then(|| {
+            state.note_links.iter().enumerate().fold(
+                row().center_y().gap(6.0),
+                |links, (i, link)| {
+                    let label = link.label.clone().unwrap_or_else(|| link.url.clone());
+                    let url = link.url.clone();
+                    let help = link.url.clone();
+                    links.children((i > 0).then(|| link_sep(k))).child(
+                        ActionLink::new(label, move |_, tx| drop(tx.open_url(&url)))
+                            .help(help)
+                            .build(k),
+                    )
+                },
+            )
+        });
+        rows.push(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(row().w_full().child(line(k, note.clone(), k.c.text_muted)))
+                .children(links),
+        );
+    }
     // pi's browser callback usually wins over a pasted code.
     let pasted = |p: &&SignInPrompt| p.kind != PromptKind::ManualCode || flow.paste;
     if let Some(prompt) = state.prompt.as_ref().filter(pasted) {
@@ -2982,7 +3070,7 @@ fn link_sep(k: &Kit) -> El {
 }
 
 struct ActionLink<F> {
-    label: &'static str,
+    label: String,
     a11y_label: Option<String>,
     subtle: bool,
     disabled: bool,
@@ -2991,9 +3079,9 @@ struct ActionLink<F> {
 }
 
 impl<F: Fn(&mut State, &mut Tx) + 'static> ActionLink<F> {
-    fn new(label: &'static str, on_press: F) -> Self {
+    fn new(label: impl Into<String>, on_press: F) -> Self {
         Self {
-            label,
+            label: label.into(),
             a11y_label: None,
             subtle: false,
             disabled: false,
@@ -3033,15 +3121,17 @@ impl<F: Fn(&mut State, &mut Tx) + 'static> ActionLink<F> {
         } else {
             k.c.text_muted
         };
-        let base = text(self.label)
+        let a11y = self.a11y_label.unwrap_or_else(|| self.label.clone());
+        let len = self.label.len();
+        let base = text(self.label.clone())
             .font(font)
             .color(color)
             .role("button")
-            .label(self.a11y_label.unwrap_or_else(|| self.label.to_owned()));
+            .label(a11y);
         if self.disabled {
             return base.disabled(true);
         }
-        let mut link = Link::new(0..self.label.len(), self.label).hover(
+        let mut link = Link::new(0..len, self.label).hover(
             LinkPaint::new()
                 .color(k.c.text_base)
                 .underline(k.c.text_base),

@@ -92,8 +92,12 @@ const params = Type.Object({
 	thinking: Type.Optional(StringEnum(THINKING_LEVELS, { description: "Per-call reasoning level." })),
 });
 
+function serverNamespace(server: string): string {
+	return `mcp__${server.replace(/-/g, "_")}`;
+}
+
 function toolPrefix(server: string): string {
-	return `mcp__${server.replace(/-/g, "_")}__`;
+	return `${serverNamespace(server)}__`;
 }
 
 function guiModel(ctx: ExtensionContext, requested: string): string {
@@ -105,13 +109,14 @@ function guiModel(ctx: ExtensionContext, requested: string): string {
 
 function setUpSubagent(pi: ExtensionAPI, role: Role): void {
 	pi.registerMcpServer(role.server, { ...role.serverConfig, exposure: role.serverExposure });
+	const namespace = serverNamespace(role.server);
 	const prefix = toolPrefix(role.server);
 
 	pi.on("before_agent_start", async (event) => {
 		const { sections } = event.systemPromptOptions;
 		sections.gui_subagent = role.serverExposure === "direct" ? role.prompt : `${role.prompt}
 
-Call ${role.server} tools only in \`codemode\`: \`tools.${prefix}<name>(args)\`. Inspect parameters with \`describeTool(name)\`. Batch steps needing no intermediate inspection. Filter large results before returning them. View screenshots with \`image(result.content[i])\`.`;
+Call ${role.server} tools only in \`codemode\`: \`tools.${prefix}<name>(args)\`. Discover tools and parameters with \`await api("${namespace}")\`, \`await api("${prefix}<name>", ...)\`, or \`await api({ query, namespace: "${namespace}" })\`. Batch steps needing no intermediate inspection. Filter large results before returning them. View screenshots with \`image(result.content[i])\`.`;
 		// Pi lists server instructions only for codemode and deferred servers, and the server may
 		// still be connecting. It connects in well under a second, so wait for its tools.
 		const deadline = Date.now() + SERVER_WAIT_MS;

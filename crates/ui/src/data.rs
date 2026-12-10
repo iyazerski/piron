@@ -522,7 +522,15 @@ pub struct SignIn {
     pub device_code: Option<DeviceCode>,
     pub prompt: Option<SignInPrompt>,
     pub note: Option<String>,
+    #[serde(default)]
+    pub note_links: Vec<SignInLink>,
     pub result: Option<SignInResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SignInLink {
+    pub url: String,
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

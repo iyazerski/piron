@@ -186,6 +186,7 @@ pub fn is_auth_error(raw: &str) -> bool {
             "api key expired",
             "authentication_error",
             "oauth token",
+            "sign in again",
         ]
         .iter()
         .any(|phrase| raw.contains(phrase))
@@ -309,6 +310,8 @@ mod tests {
             "API key not valid. Please pass a valid API key.",
             "No API key found for \"anthropic\"",
             "OpenAI OAuth token request failed (400): invalid_grant",
+            "Your Google AI Ultra plan sign-in is no longer valid. Run /login to sign in again.",
+            "Meta session expired (status 401). Run `/login meta` to sign in again.",
         ] {
             assert!(is_auth_error(raw), "{raw}");
         }

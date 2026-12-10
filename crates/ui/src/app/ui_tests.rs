@@ -183,19 +183,20 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         });
         s.engine_changed(EngineState::Up);
         let tour = s.setup.tour.as_mut().unwrap();
-        let account = |provider: &str, name: &str, oauth: bool| Account {
+        let account = |provider: &str, name: &str, oauth: bool, api_key: bool| Account {
             provider: provider.into(),
             name: name.into(),
             oauth,
-            api_key: true,
+            api_key,
             source: None,
             label: None,
         };
         tour.settings.accounts.list = Some(Ok(vec![
-            account("anthropic", "Anthropic", true),
-            account("google", "Google", false),
-            account("openai", "OpenAI", true),
-            account("openrouter", "OpenRouter", true),
+            account("anthropic", "Anthropic", true, true),
+            account("google", "Google", false, true),
+            account("google-ai-ultra", "Google AI Ultra plan", true, false),
+            account("openai", "OpenAI", true, true),
+            account("openrouter", "OpenRouter", true, true),
         ]));
         tour.settings.settings = Some(Settings {
             second_opinion: true,
@@ -223,9 +224,52 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     );
     assert!(openai_y < anthropic_y && anthropic_y < google_y);
     assert!(
+        by_key(&elements, "featured-provider-google-ai-ultra").is_none(),
+        "google-ai-ultra merges into the Google row in the start guide"
+    );
+    assert!(
         has_label(&elements, "Other providers"),
         "other providers picker shown below featured providers"
     );
+    click_key(&mut ui, "add-provider");
+    let picker = ui.elements();
+    assert!(by_key(&picker, "provider-option-openrouter").is_some());
+    assert!(by_key(&picker, "provider-option-google-ai-ultra").is_none());
+    click_key(&mut ui, "add-provider");
+
+    // Clicking Sign in on the merged Google row starts google-ai-ultra OAuth and renders info links.
+    let google_row = by_key(&ui.elements(), "featured-provider-google")
+        .unwrap()
+        .rect;
+    let google_sign_in = ui
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.label.as_deref() == Some("Sign in")
+                && e.rect[1] >= google_row[1] - 1.0
+                && e.rect[1] + e.rect[3] <= google_row[1] + google_row[3] + 1.0
+        })
+        .expect("Google row offers Sign in via google-ai-ultra");
+    click(&mut ui, &google_sign_in);
+    ui.update(|s, _| {
+        let sign_in = &mut s.setup.tour.as_mut().unwrap().settings.accounts.sign_in;
+        sign_in.state.provider = Some("google-ai-ultra".into());
+        sign_in.state.browser = Some("https://accounts.google.com/auth".into());
+        sign_in.state.note = Some("Requests follow Google's Unpaid Services terms.".into());
+        sign_in.state.note_links = vec![crate::data::SignInLink {
+            url: "https://ai.google.dev/gemini-api/terms#unpaid-services".into(),
+            label: Some("Unpaid Services terms".into()),
+        }];
+    });
+    settle(&mut ui);
+    let pending = ui.elements();
+    assert!(has_text(&pending, "Google AI Ultra plan"));
+    assert!(has_text(
+        &pending,
+        "Requests follow Google's Unpaid Services terms."
+    ));
+    assert!(has_label(&pending, "Unpaid Services terms"));
+    click_label(&mut ui, "Cancel adding Google AI Ultra plan");
 
     click_label(&mut ui, "Continue");
     assert_eq!(

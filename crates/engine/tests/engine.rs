@@ -2953,6 +2953,11 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     let asking = state_until(asked).await;
     let code = json!({"code": "ABCD-1234", "url": "https://example.com/device", "open": false});
     assert_eq!(asking["deviceCode"], code);
+    assert_eq!(asking["note"], "Requests follow Unpaid Services terms.");
+    assert_eq!(
+        asking["noteLinks"],
+        json!([{"label": "Unpaid Services terms", "url": "https://example.com/terms"}])
+    );
     tool(&engine, "answer_sign_in", answer(&asking, "good-key"))
         .await
         .unwrap();

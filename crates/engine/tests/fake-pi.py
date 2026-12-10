@@ -210,6 +210,9 @@ def setup(command):
         notify({"pironSignIn": {"event": {"type": "device_code", "userCode": "ABCD-1234",
                                              "verificationUri": "https://example.com/device",
                                              "openBrowserOnConfirm": False}}})
+        notify({"pironSignIn": {"event": {"type": "info", "message": "Requests follow Unpaid Services terms.",
+                                             "links": [{"label": "Unpaid Services terms",
+                                                        "url": "https://example.com/terms"}]}}})
     asked = {"pironSignIn": {"prompt": {"type": "secret", "message": "Enter Fake API key"}}}
     dialog = f"k{time.time()}"
     emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})

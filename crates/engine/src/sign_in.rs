@@ -32,7 +32,16 @@ pub struct State {
     pub device_code: Option<DeviceCode>,
     pub prompt: Option<Prompt>,
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_links: Vec<InfoLink>,
     pub result: Option<Outcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InfoLink {
+    pub url: String,
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -108,6 +117,8 @@ enum AuthEvent {
     },
     Info {
         message: String,
+        #[serde(default)]
+        links: Vec<InfoLink>,
     },
     #[serde(other)]
     Other,
@@ -366,8 +377,11 @@ impl Relay {
                 };
                 self.update(false, |s| s.device_code = Some(code));
             }
-            Some(AuthEvent::Info { message }) => {
-                self.update(false, |s| s.note = Some(message));
+            Some(AuthEvent::Info { message, links }) => {
+                self.update(false, |s| {
+                    s.note = Some(message);
+                    s.note_links = links;
+                });
             }
             Some(AuthEvent::Other) | None => {}
         }

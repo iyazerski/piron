@@ -60,7 +60,6 @@ pub fn rise_into_view(el: El, shown: bool, show: impl Fn(&mut State) -> bool + '
         })
 }
 
-/// The chat composer's box, which multi-line editors share.
 pub fn input_box(k: &Kit) -> El {
     col()
         .w_full()
@@ -144,7 +143,7 @@ pub fn tile(project: Option<&Project>, size: f32) -> El {
     let letter = name
         .chars()
         .next()
-        .map_or("?".to_owned(), |c| c.to_uppercase().collect());
+        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect());
     el().size(size, size)
         .radius(size * 0.28)
         .fill(tone.alpha(0.18))
@@ -167,12 +166,13 @@ pub fn busy(size: f32, k: &Kit) -> El {
 
 pub fn diff_stats(k: &Kit, additions: u64, deletions: u64) -> El {
     let stats = format!("+{additions} −{deletions}");
-    let split = stats.find(' ').unwrap_or(stats.len());
+    let split = stats.find(' ').expect("space between diff counts");
+    let end = stats.len();
     rich(
-        stats.clone(),
+        stats,
         vec![
             Span::new(0, split).color(k.c.success.fg),
-            Span::new(split + 1, stats.len()).color(k.c.danger.fg),
+            Span::new(split + 1, end).color(k.c.danger.fg),
         ],
     )
     .font(TextStyle {

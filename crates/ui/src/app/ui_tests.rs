@@ -797,6 +797,35 @@ fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
 }
 
 #[test]
+fn model_selector_navigates_filtered_results_in_display_order() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.state.catalog = Catalog::Ready(
+        serde_json::from_value(serde_json::json!({
+            "models": [
+                {"id":"test/alpha-plus", "label":"Alpha Plus"},
+                {"id":"test/other", "label":"Other"},
+                {"id":"test/alpha", "label":"Alpha"}
+            ],
+            "default":"test/other", "defaultReasoning":"off"
+        }))
+        .unwrap(),
+    );
+    ui.state.new_chat();
+    settle(&mut ui);
+    let elements = ui.elements();
+    click(
+        &mut ui,
+        by_key(&elements, "composer-model-trigger").unwrap(),
+    );
+    ui.key(rune::Key::Text("a".into()).into());
+    settle(&mut ui);
+    ui.key(rune::Key::Down.into());
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    assert_eq!(ui.state.config().model, Some("test/alpha-plus"));
+}
+
+#[test]
 fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
     for (width, window) in [(420.0, Window::Quick), (1120.0, Window::Main)] {
         let (_rt, mut ui) = runtime(width, window);

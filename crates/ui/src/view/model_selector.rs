@@ -95,7 +95,6 @@ pub struct ModelSelector<'a> {
     reasoning_levels: &'a [String],
     current_reasoning: Option<&'a str>,
     placement: Placement,
-    popover_width: f32,
     disabled: bool,
     access: SelectorAccess,
     on_choose_model: Option<ModelChoose>,
@@ -121,7 +120,6 @@ impl<'a> ModelSelector<'a> {
             reasoning_levels: &[],
             current_reasoning: None,
             placement: Placement::TopStart,
-            popover_width: POPOVER_WIDTH,
             disabled: false,
             access: Rc::new(access),
             on_choose_model: None,
@@ -404,7 +402,7 @@ impl<'a> ModelSelector<'a> {
             .key(format!("{}-content", self.key))
             .role("dialog")
             .label(self.label.clone())
-            .w(self.popover_width)
+            .w(POPOVER_WIDTH)
             .padding(CARD_PAD)
             .gap(8.0)
             .child(header)
@@ -418,15 +416,11 @@ impl<'a> ModelSelector<'a> {
         active: Option<usize>,
         display: &str,
     ) -> El {
-        let count = self.reasoning_levels.len();
-        let track_w = (self.popover_width - 2.0 * CARD_PAD).max(PILL_H);
+        let last = self.reasoning_levels.len() - 1;
+        let track_w = POPOVER_WIDTH - 2.0 * CARD_PAD;
         let pad = PILL_H / 2.0;
-        let travel = (track_w - PILL_H).max(1.0);
-        let frac = if count > 1 {
-            active.map_or(0.0, |i| i as f32 / (count - 1) as f32)
-        } else {
-            0.0
-        };
+        let travel = track_w - PILL_H;
+        let frac = active.map_or(0.0, |i| i as f32 / last as f32);
         let has_fill = active.is_some_and(|i| i > 0);
 
         let mut track = el()
@@ -438,24 +432,13 @@ impl<'a> ModelSelector<'a> {
             .role("slider")
             .label("Reasoning")
             .a11y_value(display)
-            .range_value(
-                active.unwrap_or(0) as f64,
-                0.0,
-                count.saturating_sub(1) as f64,
-            )
+            .range_value(active.unwrap_or(0) as f64, 0.0, last as f64)
             .range_step(1.0)
             .focus_ring(2.0, 1.0, k.c.border_focus)
             .child(
                 el().key("fill")
                     .absolute(0.0, 0.0)
-                    .size(
-                        if has_fill {
-                            PILL_H + frac * travel
-                        } else {
-                            PILL_H
-                        },
-                        PILL_H,
-                    )
+                    .size(PILL_H + frac * travel, PILL_H)
                     .radius(PILL_H / 2.0)
                     .fill(if has_fill {
                         k.c.bg_accent
@@ -466,23 +449,21 @@ impl<'a> ModelSelector<'a> {
                     .a11y_hidden(),
             );
 
-        if count > 1 {
-            for i in 0..count {
-                let cx = pad + (i as f32 / (count - 1) as f32) * travel;
-                let filled = active.is_some_and(|a| i < a);
-                track = track.child(
-                    el().key(format!("stop-{i}"))
-                        .absolute(cx - PILL_DOT / 2.0, (PILL_H - PILL_DOT) / 2.0)
-                        .size(PILL_DOT, PILL_DOT)
-                        .radius(PILL_DOT / 2.0)
-                        .fill(if filled {
-                            k.c.knob_on.alpha(0.75)
-                        } else {
-                            k.c.text_muted.alpha(0.65)
-                        })
-                        .a11y_hidden(),
-                );
-            }
+        for i in 0..=last {
+            let cx = pad + (i as f32 / last as f32) * travel;
+            let filled = active.is_some_and(|a| i < a);
+            track = track.child(
+                el().key(format!("stop-{i}"))
+                    .absolute(cx - PILL_DOT / 2.0, (PILL_H - PILL_DOT) / 2.0)
+                    .size(PILL_DOT, PILL_DOT)
+                    .radius(PILL_DOT / 2.0)
+                    .fill(if filled {
+                        k.c.knob_on.alpha(0.75)
+                    } else {
+                        k.c.text_muted.alpha(0.65)
+                    })
+                    .a11y_hidden(),
+            );
         }
 
         if active.is_some() {
@@ -499,60 +480,50 @@ impl<'a> ModelSelector<'a> {
             );
         }
 
-        if count > 1
-            && let Some(choose) = self.on_choose_reasoning.clone()
-        {
-            let levels_drag = self.reasoning_levels.to_vec();
+        if let Some(choose) = self.on_choose_reasoning.clone() {
+            let levels = Rc::<[String]>::from(self.reasoning_levels);
+            let levels_drag = levels.clone();
             let access_drag = self.access.clone();
             let choose_drag = choose.clone();
             track = track.touch_drags_at_once().on_drag(
-                move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
-                    let idx = pill_index(d.x, d.w, levels_drag.len());
-                    match d.phase {
-                        Phase::Down => {
-                            if let Some(st) = access_drag(s) {
-                                st.drag = Some(idx);
-                            }
+                move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
+                    Phase::Down | Phase::Move => {
+                        if let Some(st) = access_drag(s) {
+                            st.drag = Some(pill_index(d.x, d.w, last));
+                        }
+                        if matches!(d.phase, Phase::Down) {
                             tx.animated();
                         }
-                        Phase::Move => {
-                            if let Some(st) = access_drag(s) {
-                                st.drag = Some(idx);
-                            }
-                        }
-                        Phase::Up => {
-                            let picked = access_drag(s).and_then(|st| st.drag.take());
-                            if !d.cancelled()
-                                && let Some(i) = picked
-                                && Some(i) != committed
-                                && let Some(level) = levels_drag.get(i)
-                            {
-                                choose_drag(s, level);
-                            }
+                    }
+                    Phase::Up => {
+                        let picked = access_drag(s).and_then(|st| st.drag.take());
+                        if !d.cancelled()
+                            && let Some(i) = picked
+                            && Some(i) != committed
+                            && let Some(level) = levels_drag.get(i)
+                        {
+                            choose_drag(s, level);
                         }
                     }
                 },
             );
 
-            let levels_step = self.reasoning_levels.to_vec();
-            let choose_step = choose.clone();
+            let step_to = move |s: &mut State, next: usize, tx: &mut Tx| {
+                if Some(next) != committed {
+                    tx.animated();
+                    choose(s, &levels[next]);
+                }
+            };
+            let step_to_limit = step_to.clone();
             track = track.on_step(move |s: &mut State, delta: i32, tx: &mut Tx| {
-                let base = committed.unwrap_or(0) as isize;
-                let next =
-                    (base + delta as isize).clamp(0, (levels_step.len() - 1) as isize) as usize;
-                if Some(next) != committed {
-                    tx.animated();
-                    choose_step(s, &levels_step[next]);
-                }
+                let next = committed
+                    .unwrap_or(0)
+                    .saturating_add_signed(delta as isize)
+                    .min(last);
+                step_to(s, next, tx);
             });
-
-            let levels_limit = self.reasoning_levels.to_vec();
             track = track.on_step_limit(move |s: &mut State, max: bool, tx: &mut Tx| {
-                let next = if max { levels_limit.len() - 1 } else { 0 };
-                if Some(next) != committed {
-                    tx.animated();
-                    choose(s, &levels_limit[next]);
-                }
+                step_to_limit(s, if max { last } else { 0 }, tx);
             });
         }
 
@@ -562,7 +533,7 @@ impl<'a> ModelSelector<'a> {
     fn build_model_list(&self, k: &Kit, has_slider: bool) -> El {
         let options = Rc::new(self.options.to_vec());
         let choices = filtered(&options, &self.state.search.text);
-        let active_orig = active_index(&options, &choices, self.state.highlight.as_deref());
+        let active = active_position(&options, &choices, self.state.highlight.as_deref());
         let reasoning_enabled = self.on_choose_reasoning.is_some();
 
         let access_edit = self.access.clone();
@@ -613,9 +584,9 @@ impl<'a> ModelSelector<'a> {
                     tx,
                 )
             });
-        if let Some(orig) = active_orig {
-            search =
-                search.active_descendant(Some(format!("{}-option-{}", self.key, options[orig].id)));
+        if let Some(pos) = active {
+            let id = &options[choices[pos]].id;
+            search = search.active_descendant(Some(format!("{}-option-{id}", self.key)));
         }
         let search = search.build(k).key(format!("{}-search", self.key));
 
@@ -682,7 +653,7 @@ impl<'a> ModelSelector<'a> {
                         move |_, pos| {
                             let orig = choices_row[pos];
                             let option = &options_row[orig];
-                            let is_active = active_orig == Some(orig);
+                            let is_active = active == Some(pos);
                             let is_selected = current_model.as_deref() == Some(option.id.as_str());
                             let id_hover = option.id.clone();
                             let id_press = option.id.clone();
@@ -762,7 +733,7 @@ impl<'a> ModelSelector<'a> {
             .key(format!("{}-content", self.key))
             .role("dialog")
             .label(self.label.clone())
-            .w(self.popover_width)
+            .w(POPOVER_WIDTH)
             .shrink()
             .min_h(0.0)
             .child(header)
@@ -817,8 +788,6 @@ fn handle_search_key(
         }
         return true;
     }
-    let choices = filtered(options, &st.search.text);
-    let active = active_index(options, &choices, st.highlight.as_deref());
     let control = ev.mods.ctrl && !ev.mods.shift && !ev.mods.alt && !ev.mods.logo;
     let move_delta = match &ev.key {
         Key::Down if !ev.mods.cmd && !ev.mods.ctrl => Some(1isize),
@@ -827,53 +796,48 @@ fn handle_search_key(
         Key::Text(c) if control && c == "p" => Some(-1),
         Key::Command('n') if control => Some(1),
         Key::Command('p') if control => Some(-1),
-        _ => None,
+        Key::Enter if !ev.mods.shift => {
+            if tx.key_repeat() {
+                return true;
+            }
+            None
+        }
+        _ => return false,
     };
-    if let Some(delta) = move_delta {
-        if !choices.is_empty() {
-            let pos = active
-                .and_then(|orig| choices.iter().position(|&c| c == orig))
-                .unwrap_or(0);
-            let next = (pos as isize + delta).rem_euclid(choices.len() as isize) as usize;
-            let id = options[choices[next]].id.clone();
-            st.highlight = Some(id.clone());
-            tx.scroll_into_view(format!("{key}-option-{id}"));
-        }
-        return true;
-    }
-    if ev.key == Key::Enter && !ev.mods.shift {
-        if tx.key_repeat() {
-            return true;
-        }
-        let picked = active.map(|i| (options[i].id.clone(), options[i].has_reasoning));
-        if let Some((id, has_reasoning)) = picked {
-            choose_model_option(
-                s,
-                access,
-                choose,
-                &id,
-                reasoning_enabled && has_reasoning,
-                tx,
-            );
-        } else {
+    let choices = filtered(options, &st.search.text);
+    let Some(pos) = active_position(options, &choices, st.highlight.as_deref()) else {
+        if move_delta.is_none() {
             st.close();
         }
         return true;
+    };
+    if let Some(delta) = move_delta {
+        let next = (pos as isize + delta).rem_euclid(choices.len() as isize) as usize;
+        let id = &options[choices[next]].id;
+        st.highlight = Some(id.clone());
+        tx.scroll_into_view(format!("{key}-option-{id}"));
+    } else {
+        let option = &options[choices[pos]];
+        choose_model_option(
+            s,
+            access,
+            choose,
+            &option.id,
+            reasoning_enabled && option.has_reasoning,
+            tx,
+        );
     }
-    false
+    true
 }
 
-fn active_index(
+fn active_position(
     options: &[ModelOption],
     choices: &[usize],
     highlight: Option<&str>,
 ) -> Option<usize> {
-    if let Some(id) = highlight
-        && let Some(orig) = choices.iter().copied().find(|&i| options[i].id == id)
-    {
-        return Some(orig);
-    }
-    choices.first().copied()
+    highlight
+        .and_then(|id| choices.iter().position(|&i| options[i].id == id))
+        .or((!choices.is_empty()).then_some(0))
 }
 
 fn score(needle: &[char], value: &str) -> Option<i32> {
@@ -906,9 +870,7 @@ fn filtered(options: &[ModelOption], query: &str) -> Vec<usize> {
         .enumerate()
         .filter_map(|(i, o)| {
             score(&needle, &o.label)
-                .into_iter()
-                .chain(score(&needle, &o.detail))
-                .max()
+                .max(score(&needle, &o.detail))
                 .map(|s| (i, s))
         })
         .collect();
@@ -916,12 +878,9 @@ fn filtered(options: &[ModelOption], query: &str) -> Vec<usize> {
     matches.into_iter().map(|(i, _)| i).collect()
 }
 
-fn pill_index(x: f32, width: f32, count: usize) -> usize {
-    if count <= 1 {
-        return 0;
-    }
+fn pill_index(x: f32, width: f32, last: usize) -> usize {
     let pad = PILL_H / 2.0;
     let travel = (width - PILL_H).max(1.0);
     let frac = ((x - pad) / travel).clamp(0.0, 1.0);
-    (frac * (count - 1) as f32).round() as usize
+    (frac * last as f32).round() as usize
 }

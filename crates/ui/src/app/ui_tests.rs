@@ -2639,6 +2639,11 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
             "2. Second\n  After list",
         ),
         (
+            "- 前\nIntro\n\n1. First\n2. Second\\\nAfter list",
+            "After list",
+            "2. Second\\\nAfter list",
+        ),
+        (
             "1. First\n2. Second\nUse $review",
             "Use $review",
             "2. Second\nUse $review",

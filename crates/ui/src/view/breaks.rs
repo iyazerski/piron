@@ -11,7 +11,7 @@ const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
     .union(Options::ENABLE_TASKLISTS);
 
 pub fn list_exits(src: &str) -> Option<String> {
-    apply_edits_only(src, &list_exit_edits(src))
+    render_list_exits(src, |_, _| {})
 }
 
 pub fn copy_selection(original: &str, sel: &TextSelection) -> Option<String> {
@@ -21,7 +21,8 @@ pub fn copy_selection(original: &str, sel: &TextSelection) -> Option<String> {
     if sel.texts().iter().all(|t| t.is_whole() || t.is_empty()) {
         return Some(original.to_owned());
     }
-    let (shown, map) = apply_edits_mapped(original, &list_exit_edits(original))?;
+    let mut map = ListExitMap::default();
+    let shown = render_list_exits(original, |src, out| map.spans.push((src, out)))?;
     let nodes = parse_nodes(&shown)?;
     let parsed: Vec<ParsedText<'_>> = sel
         .texts()
@@ -49,18 +50,22 @@ struct ListScope {
     exited: bool,
 }
 
-fn list_exit_edits(src: &str) -> Vec<(Range<usize>, String)> {
+fn render_list_exits(
+    src: &str,
+    mut record: impl FnMut(Range<usize>, Range<usize>),
+) -> Option<String> {
     if !src.contains('\n') {
-        return Vec::new();
+        return None;
     }
-    let mut edits = Vec::new();
+    let mut shown = None;
+    let mut at = 0;
     let mut lists: Vec<ListScope> = Vec::new();
     let mut quote_depth = 0usize;
     let mut inline_depth = 0usize;
 
     for (event, range) in Parser::new_ext(src, MARKDOWN).into_offset_iter() {
         match &event {
-            Event::Start(Tag::List(_)) => {
+            Event::Start(Tag::Item) => {
                 let line_start = src[..range.start].rfind('\n').map_or(0, |i| i + 1);
                 let content_col = item_content_col(&src[line_start..], quote_depth);
                 lists.push(ListScope {
@@ -69,14 +74,7 @@ fn list_exit_edits(src: &str) -> Vec<(Range<usize>, String)> {
                     exited: false,
                 });
             }
-            Event::Start(Tag::Item) => {
-                if let Some(list) = lists.last_mut() {
-                    let line_start = src[..range.start].rfind('\n').map_or(0, |i| i + 1);
-                    list.content_col = item_content_col(&src[line_start..], list.quote_depth);
-                    list.exited = false;
-                }
-            }
-            Event::End(TagEnd::List(_)) => {
+            Event::End(TagEnd::Item) => {
                 lists.pop();
             }
             Event::Start(Tag::BlockQuote(_)) => quote_depth += 1,
@@ -95,39 +93,38 @@ fn list_exit_edits(src: &str) -> Vec<(Range<usize>, String)> {
                 | TagEnd::Link
                 | TagEnd::Image,
             ) => inline_depth = inline_depth.saturating_sub(1),
-            Event::SoftBreak => {
-                if let Some(blank) =
+            Event::SoftBreak | Event::HardBreak => {
+                let Some(quotes) =
                     exit_lists(src, range.end, &mut lists, quote_depth, inline_depth)
-                {
-                    edits.push((range.start..range.start, blank));
-                }
-            }
-            Event::HardBreak => {
-                if let Some(blank) =
-                    exit_lists(src, range.end, &mut lists, quote_depth, inline_depth)
-                {
-                    if src[range.clone()].starts_with('\\') {
-                        edits.push((range.start..range.start + 1, blank));
-                    } else {
-                        edits.push((range.start..range.start, blank));
-                    }
-                }
+                else {
+                    continue;
+                };
+                let out =
+                    shown.get_or_insert_with(|| String::with_capacity(src.len() + src.len() / 8));
+                out.push_str(&src[at..range.start]);
+                let start = out.len();
+                out.push('\n');
+                out.extend(std::iter::repeat_n('>', quotes));
+                // Replace the escape in a backslash hard break rather than displaying it.
+                at = range.start + usize::from(src[range.clone()].starts_with('\\'));
+                record(range.start..at, start..out.len());
             }
             _ => {}
         }
     }
-    edits
+    let mut out = shown?;
+    out.push_str(&src[at..]);
+    Some(out)
 }
 
-/// Inserts a blank line when an unindented line follows a list item, ending the list instead
-/// of letting CommonMark attach it as a lazy continuation.
+/// Return the quote depth for a blank line that prevents a CommonMark lazy continuation.
 fn exit_lists(
     src: &str,
     next_line_start: usize,
     lists: &mut [ListScope],
     quote_depth: usize,
     inline_depth: usize,
-) -> Option<String> {
+) -> Option<usize> {
     if inline_depth > 0 || !lists.iter().any(|l| !l.exited) {
         return None;
     }
@@ -143,15 +140,7 @@ fn exit_lists(
             exited_any = true;
         }
     }
-    if !exited_any {
-        return None;
-    }
-    let mut blank = String::with_capacity(1 + next_quotes);
-    blank.push('\n');
-    for _ in 0..next_quotes {
-        blank.push('>');
-    }
-    Some(blank)
+    exited_any.then_some(next_quotes)
 }
 
 fn item_content_col(line: &str, max_quotes: usize) -> usize {
@@ -219,72 +208,30 @@ fn strip_quotes_and_indent(line: &str, max_quotes: usize) -> (usize, usize, usiz
     (quotes, col, i)
 }
 
-struct EditStage {
+#[derive(Default)]
+struct ListExitMap {
     spans: Vec<(Range<usize>, Range<usize>)>,
 }
 
-impl EditStage {
+impl ListExitMap {
     fn map_pos(&self, pos: usize, is_end: bool) -> usize {
-        let mut delta: isize = 0;
+        let mut added = 0;
         for (orig, out) in &self.spans {
-            if pos < out.start {
-                return (pos as isize - delta) as usize;
-            }
-            if pos == out.start {
-                return if out.start == out.end && is_end {
-                    orig.end
-                } else {
-                    orig.start
-                };
+            if pos <= out.start {
+                break;
             }
             if pos < out.end {
                 return if is_end { orig.end } else { orig.start };
             }
-            if pos == out.end {
-                return orig.end;
-            }
-            delta += (out.end - out.start) as isize - (orig.end - orig.start) as isize;
+            // Each blank line replaces at most one byte, so the output never shrinks.
+            added = out.end - orig.end;
         }
-        (pos as isize - delta) as usize
+        pos - added
     }
 
     fn map_range(&self, range: Range<usize>) -> Range<usize> {
         self.map_pos(range.start, false)..self.map_pos(range.end, true)
     }
-}
-
-fn apply_edits_only(src: &str, edits: &[(Range<usize>, String)]) -> Option<String> {
-    if edits.is_empty() {
-        return None;
-    }
-    let mut out = String::with_capacity(src.len() + src.len() / 8);
-    let mut at = 0;
-    for (range, with) in edits {
-        out.push_str(&src[at..range.start]);
-        out.push_str(with);
-        at = range.end;
-    }
-    out.push_str(&src[at..]);
-    Some(out)
-}
-
-fn apply_edits_mapped(src: &str, edits: &[(Range<usize>, String)]) -> Option<(String, EditStage)> {
-    if edits.is_empty() {
-        return None;
-    }
-    let mut out = String::with_capacity(src.len() + src.len() / 8);
-    let mut spans = Vec::with_capacity(edits.len());
-    let mut at = 0;
-    for (range, with) in edits {
-        out.push_str(&src[at..range.start]);
-        let out_start = out.len();
-        out.push_str(with);
-        let out_end = out.len();
-        spans.push((range.clone(), out_start..out_end));
-        at = range.end;
-    }
-    out.push_str(&src[at..]);
-    Some((out, EditStage { spans }))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

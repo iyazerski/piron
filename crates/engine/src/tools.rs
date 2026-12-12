@@ -254,7 +254,10 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         Tool::ListSkills => list_skills(engine, parse(args)?).await,
         Tool::PolishDictation => {
             let args: PolishArgs = parse(args)?;
-            Ok(json!({"text": engine.polish(&args.text).await?}))
+            let text = engine
+                .polish(&args.text, args.chat.as_deref(), args.project)
+                .await?;
+            Ok(json!({"text": text}))
         }
         Tool::GetSettings => ok(engine.settings()),
         Tool::SetSettings => ok(engine.set_settings(parse(args)?).await?),
@@ -792,6 +795,8 @@ async fn list_skills(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value> 
 #[serde(deny_unknown_fields)]
 struct PolishArgs {
     text: String,
+    chat: Option<String>,
+    project: Option<PathBuf>,
 }
 
 fn context_usage(composer: &Composer) -> Value {

@@ -3,6 +3,37 @@ import { mountPhone } from "./harness.js";
 
 const BOOT_MAC = "links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()";
 
+test("phone dictation cleans up the transcript in the active chat", async () => {
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    setup({ window }) {
+      window.SpeechRecognition = class {
+        start() { this.onresult({ results: [[{ transcript: "fix pyron" }]] }); }
+        stop() { this.onend(); }
+      };
+    },
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) return new Promise(() => {});
+      const { data, request } = await openCall(options);
+      if (request.tool === "polish_dictation") {
+        expect(request.args).toEqual({ chat: "test", text: "fix pyron" });
+        return reply(data, { ok: { text: "Fix Piron." } });
+      }
+      return reply(data, { ok: {} });
+    },
+  });
+  try {
+    phone.run(BOOT_MAC);
+    const mic = phone.document.querySelector('[aria-label="Dictate"]');
+    mic.click();
+    mic.click();
+    await phone.waitFor(() => !mic.disabled);
+    expect(phone.document.querySelector("textarea").value).toBe("Fix Piron.");
+  } finally {
+    await phone.close();
+  }
+});
+
 for (const fails of [false, true]) {
   test(`new chat shows its first message while starting, then ${fails ? "restores a failed draft" : "opens the chat"}`, async () => {
     const creation = Promise.withResolvers();

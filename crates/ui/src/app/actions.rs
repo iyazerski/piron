@@ -18,6 +18,15 @@ use crate::dictation::{self, Heard, Listening};
 
 const EARLIER: usize = 40;
 
+impl ChatPage {
+    fn composer_target(&self) -> Value {
+        match &self.target {
+            Target::Existing(chat) => json!({ "chat": chat.id }),
+            Target::New(d) => json!({ "project": d.project }),
+        }
+    }
+}
+
 enum ChatAction {
     Stop,
     Respond(Answer),
@@ -467,18 +476,13 @@ impl State {
     pub fn load_info(&mut self) {
         let Some(page) = self.chat_mut() else { return };
         let nav = page.nav;
-        let (args, project) = match &mut page.target {
+        let args = page.composer_target();
+        let project = match &mut page.target {
             Target::Existing(chat) => {
                 chat.info_at = Some(Instant::now());
-                (json!({ "chat": chat.id }), None)
+                None
             }
-            Target::New(draft) => (
-                draft
-                    .project
-                    .as_ref()
-                    .map_or_else(|| json!({}), |p| json!({ "project": p })),
-                Some(draft.project.clone()),
-            ),
+            Target::New(draft) => Some(draft.project.clone()),
         };
         self.api.call(
             "composer_info",
@@ -734,9 +738,11 @@ impl State {
             return;
         };
         page.voice = Voice::Polishing;
+        let mut args = page.composer_target();
+        args["text"] = json!(heard);
         self.api.call(
             "polish_dictation",
-            json!({ "text": heard }),
+            args,
             move |s, result: Result<Polished, String>, _| {
                 let words = match result {
                     Ok(polished) => polished.text,
@@ -847,10 +853,7 @@ impl State {
 
     pub fn load_skills(&mut self) {
         let Some(page) = self.chat_mut() else { return };
-        let args = match &page.target {
-            Target::Existing(chat) => json!({ "chat": chat.id }),
-            Target::New(d) => json!({ "project": d.project }),
-        };
+        let args = page.composer_target();
         let key = args.to_string();
         if page.skills.key == key {
             return;

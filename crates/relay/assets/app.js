@@ -1473,6 +1473,7 @@ function chatView(machine, id, fromList) {
   // Late, so a tap that blurs the text still lands on its skill.
   textarea.addEventListener("blur", () => setTimeout(() => document.activeElement !== textarea && skillMenu.classList.add("hide"), 200));
 
+  const composerTarget = () => isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
   let skills = null, skillsError = "", skillsFor = "";
   function loadSkills() {
     const key = isDraft ? `${machine}/${draft.project}` : id;
@@ -1481,8 +1482,7 @@ function chatView(machine, id, fromList) {
     skills = null;
     skillsError = "";
     if (isDraft && !machine) { skills = []; return; }
-    const args = isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
-    call(machine, "list_skills", args).then(r => {
+    call(machine, "list_skills", composerTarget()).then(r => {
       if (key === skillsFor) skills = r.skills || [];
     }, e => {
       if (key === skillsFor) { skills = []; skillsError = e.message; }
@@ -1610,7 +1610,7 @@ function chatView(machine, id, fromList) {
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error("The Mac didn't answer in time.")), POLISH_TIMEOUT);
       });
-      ({ text } = await Promise.race([call(machine, "polish_dictation", { text: heard }), timeout]));
+      ({ text } = await Promise.race([call(machine, "polish_dictation", { ...composerTarget(), text: heard }), timeout]));
     } catch (e) {
       if (!gone) toast({ title: "Couldn't clean up dictation", body: `${e.message} The words are as heard.`, kind: "error" });
     } finally {

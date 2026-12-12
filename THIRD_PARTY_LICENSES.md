@@ -2690,6 +2690,8 @@ Used by:
 - clap_builder 4.6.10
 - clap_derive 4.6.9
 - clap_lex 1.1.2
+- serde_spanned 1.1.3
+- toml 1.2.3+spec-1.1.0
 - toml_datetime 1.1.3+spec-1.1.0
 - toml_edit 0.25.21+spec-1.1.0
 - toml_parser 1.1.7+spec-1.1.0

@@ -28,13 +28,11 @@ pub fn worked(secs: i64) -> String {
     }
 }
 
-/// Like "331.8k/272k".
 pub fn context_readout(tokens: Option<u64>, window: u64) -> String {
     let used = tokens.map_or_else(|| "—".to_owned(), thousands);
     format!("{used}/{}", thousands(window))
 }
 
-/// What's used, like "$8.43 of $200.00" or "12% used".
 pub fn quota_used(window: &QuotaWindow) -> String {
     match (window.spent, window.limit) {
         (Some(spent), Some(limit)) => format!("{} of {}", dollars(spent), dollars(limit)),
@@ -42,16 +40,19 @@ pub fn quota_used(window: &QuotaWindow) -> String {
     }
 }
 
-/// Like "Resets in 3h" within a day, else "Resets Nov 30".
 pub fn quota_reset(window: &QuotaWindow, now: DateTime<Utc>) -> Option<String> {
     let at = DateTime::from_timestamp_millis(window.resets_at?)?;
-    Some(if at - now < chrono::TimeDelta::days(1) {
-        format!("Resets in {}", ago(now, at))
-    } else {
-        format!(
+    if at <= now {
+        return None;
+    }
+    let left = at - now;
+    Some(match left.num_hours() {
+        0 => format!("Resets in {}m", left.num_minutes().max(1)),
+        hours @ 1..=23 => format!("Resets in {hours}h"),
+        _ => format!(
             "Resets {}",
             at.with_timezone(&chrono::Local).format("%b %-d")
-        )
+        ),
     })
 }
 
@@ -111,28 +112,25 @@ impl<'a> From<&'a NestedCall> for ToolCall<'a> {
 }
 
 impl ToolCall<'_> {
-    fn known(&self) -> bool {
-        matches!(
-            self.name,
-            "bash" | "read" | "write" | "edit" | "grep" | "find" | "ls"
-        )
-    }
-
-    pub fn verb(&self) -> &'static str {
+    fn known_verb(&self) -> Option<&'static str> {
         match self.name {
-            "bash" => "Run",
-            "read" => "Read",
-            "write" => "Write",
-            "edit" => "Edit",
-            "grep" => "Search",
-            "find" => "Glob",
-            "ls" => "List",
-            _ => "Tool",
+            "bash" => Some("Run"),
+            "read" => Some("Read"),
+            "write" => Some("Write"),
+            "edit" => Some("Edit"),
+            "grep" => Some("Search"),
+            "find" => Some("Glob"),
+            "ls" => Some("List"),
+            _ => None,
         }
     }
 
+    pub fn verb(&self) -> &'static str {
+        self.known_verb().unwrap_or("Tool")
+    }
+
     pub fn arg(&self) -> String {
-        if self.known() {
+        if self.known_verb().is_some() {
             self.subject.to_owned()
         } else if self.subject.is_empty() {
             self.name.to_owned()
@@ -197,18 +195,11 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 pub fn tool_summary(tools: &[ToolCall]) -> String {
-    let scripts = tools.iter().filter(|tool| tool.name == "codemode").count();
-    let tools: Vec<_> = tools
-        .iter()
-        .flat_map(|tool| {
-            std::iter::once(*tool)
-                .filter(|tool| tool.calls.is_empty() && tool.name != "codemode")
-                .chain(tool.calls.iter().map(ToolCall::from))
-        })
-        .collect();
-    if tools.is_empty() && scripts > 0 {
-        return format!("Ran {}", plural(scripts, "script", "scripts"));
-    }
+    let calls = tools.iter().flat_map(|tool| {
+        std::iter::once(*tool)
+            .filter(|tool| tool.calls.is_empty() && tool.name != "codemode")
+            .chain(tool.calls.iter().map(ToolCall::from))
+    });
     let mut edited: Vec<&str> = Vec::new();
     let (
         mut commands,
@@ -220,7 +211,7 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
         mut failed,
         mut cancelled,
     ) = (0, 0, 0, 0, 0, 0, 0, 0);
-    for t in &tools {
+    for t in calls {
         if t.state == ToolState::Cancelled {
             cancelled += 1;
             continue;
@@ -270,16 +261,58 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
     if cancelled > 0 {
         parts.push(format!("{cancelled} cancelled"));
     }
-    let s = parts.join(" · ");
-    let mut chars = s.chars();
-    chars
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+    // Only codemode scripts without nested calls leave a nonempty group uncounted.
+    if parts.is_empty() && !tools.is_empty() {
+        return format!("Ran {}", plural(tools.len(), "script", "scripts"));
+    }
+    let mut summary = parts.join(" · ");
+    if let Some(first) = summary.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    summary
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quota_countdown_stops_at_reset() {
+        let window = QuotaWindow {
+            label: "Weekly".into(),
+            used: 0.5,
+            resets_at: Some(30_000),
+            spent: None,
+            limit: None,
+        };
+        let now = DateTime::UNIX_EPOCH;
+        assert_eq!(quota_reset(&window, now).as_deref(), Some("Resets in 1m"));
+        assert_eq!(
+            quota_reset(&window, now + chrono::TimeDelta::seconds(30)),
+            None
+        );
+    }
+
+    #[test]
+    fn summaries_count_nested_calls_instead_of_the_script() {
+        let mut script = ToolCall {
+            id: "script",
+            name: "codemode",
+            subject: "",
+            state: ToolState::Done,
+            calls: &[],
+        };
+        assert_eq!(tool_summary(&[script]), "Ran 1 script");
+        let calls = [NestedCall {
+            id: "nested".into(),
+            name: "read".into(),
+            subject: None,
+            state: ToolState::Failed,
+            error: None,
+        }];
+        script.calls = &calls;
+        assert_eq!(tool_summary(&[script]), "Read 1 file · 1 failed");
+    }
 
     #[test]
     fn error_summaries_keep_the_status_and_drop_the_json() {

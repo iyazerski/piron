@@ -9,6 +9,13 @@ fn main() {
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("macos") => embed_plist(),
         Ok("windows") => {
+            // Rune can overflow the default 1 MiB main stack at startup in debug builds.
+            // Reserve 4 MiB without changing the initial commit.
+            let stack = match std::env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+                Ok("msvc") => "/STACK:4194304",
+                _ => "-Wl,--stack,4194304",
+            };
+            println!("cargo:rustc-link-arg-bins={stack}");
             println!("cargo:rerun-if-changed=assets/Piron.rc");
             println!("cargo:rerun-if-changed=assets/Piron.ico");
             embed_resource::compile("assets/Piron.rc", embed_resource::NONE)

@@ -1559,6 +1559,29 @@ fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
 }
 
 #[test]
+fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
+    use super::settings::SignInTarget::Accounts;
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, tx| {
+        s.open_settings_section(Section::Providers);
+        s.choose_provider("google");
+        s.start_sign_in(false);
+        let cancelled = s.sign_in_starts;
+        s.close_sign_in();
+        s.start_sign_in(true);
+
+        s.started_sign_in_flow(Accounts, cancelled, Err("cancelled".into()), tx);
+        assert!(s.toast.is_none());
+        assert!(s.settings_page().unwrap().accounts.sign_in.is_running());
+
+        s.started_sign_in_flow(Accounts, s.sign_in_starts, Err("failed".into()), tx);
+        assert_eq!(s.toast.as_ref().unwrap().body, "failed");
+        assert!(!s.settings_page().unwrap().accounts.sign_in.is_running());
+    });
+}
+
+#[test]
 fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
@@ -2158,28 +2181,11 @@ fn mcp_settings_add_server_form_flow() {
     });
     settle(&mut ui);
 
-    let add_btn = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("add-mcp-server"))
-        .expect("Add server button");
-    click(&mut ui, &add_btn);
-
+    click_key(&mut ui, "add-mcp-server");
     let open_elements = ui.elements();
-    assert!(
-        open_elements
-            .iter()
-            .any(|e| e.key.as_deref() == Some("mcp-add-form")),
-        "clicking Add server must open the inline add form"
-    );
-    assert!(
-        !open_elements
-            .iter()
-            .any(|e| e.key.as_deref() == Some("add-mcp-server")),
-        "header Add server button should hide while form is open"
-    );
+    assert!(by_key(&open_elements, "mcp-add-form").is_some());
+    assert!(by_key(&open_elements, "add-mcp-server").is_none());
 
-    // Duplicate name is rejected without leaving Idle.
     ui.update(|s, _| {
         let form = s.settings_page_mut().unwrap().mcp.add.as_mut().unwrap();
         form.name.replace_text("sentry");
@@ -2200,7 +2206,6 @@ fn mcp_settings_add_server_form_flow() {
         );
     });
 
-    // Switch to Command mode and verify unclosed quote validation, then valid submit.
     ui.update(|s, _| {
         s.set_add_mcp_kind(super::AddMcpKind::Command);
         let form = s.settings_page_mut().unwrap().mcp.add.as_mut().unwrap();
@@ -2223,7 +2228,6 @@ fn mcp_settings_add_server_form_flow() {
         );
     });
 
-    // Escape closes the add form while keeping Settings open.
     let esc = rune::KeyEvent {
         key: rune::Key::Escape,
         mods: rune::Mods::default(),
@@ -2237,21 +2241,11 @@ fn mcp_settings_add_server_form_flow() {
         assert!(page.mcp.add.is_none(), "Escape must close the add form");
     });
 
-    // Empty server list still offers the Add server button and submits valid HTTP config.
     ui.update(|s, _| {
-        let page = s.settings_page_mut().unwrap();
-        page.mcp.list = Some(Ok(crate::data::McpList {
-            servers: Vec::new(),
-            errors: Vec::new(),
-        }));
+        s.settings_page_mut().unwrap().mcp.list = Some(Ok(crate::data::McpList::default()));
     });
     settle(&mut ui);
-    let add_empty = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("add-mcp-server"))
-        .expect("Add server button when list is empty");
-    click(&mut ui, &add_empty);
+    click_key(&mut ui, "add-mcp-server");
 
     ui.update(|s, _| {
         let form = s.settings_page_mut().unwrap().mcp.add.as_mut().unwrap();

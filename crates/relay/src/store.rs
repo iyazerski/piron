@@ -112,13 +112,10 @@ impl Store {
         self.update(|data| {
             let record = match data.users.iter_mut().find(|u| u.id == user) {
                 Some(record) => record,
-                None => {
-                    data.users.push(UserRecord {
-                        id: user,
-                        passkeys: Vec::new(),
-                    });
-                    data.users.last_mut().expect("just pushed")
-                }
+                None => data.users.push_mut(UserRecord {
+                    id: user,
+                    passkeys: Vec::new(),
+                }),
             };
             record.passkeys.retain(|p| p.cred_id() != passkey.cred_id());
             record.passkeys.push(passkey);
@@ -248,13 +245,9 @@ impl Store {
         let mut data = self.lock();
         let mut next = data.clone();
         let result = change(&mut next);
-        self.save(&next)?;
+        save(&self.path, &next)?;
         *data = next;
         Ok(result)
-    }
-
-    fn save(&self, data: &Data) -> Result<()> {
-        blocking(|| json_file::save(&self.path, data))
     }
 }
 
@@ -262,8 +255,9 @@ fn hash(token: &str) -> String {
     B64.encode(digest(&SHA256, token.as_bytes()))
 }
 
-pub fn blocking<R>(work: impl FnOnce() -> R) -> R {
+pub(super) fn save(path: &Path, data: &impl Serialize) -> Result<()> {
     use tokio::runtime::{Handle, RuntimeFlavor};
+    let work = || json_file::save(path, data);
     match Handle::try_current().map(|h| h.runtime_flavor()) {
         Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
         _ => work(),
@@ -280,6 +274,16 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_save_does_not_publish_a_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        std::fs::create_dir(dir.path().join("state.json")).unwrap();
+        let user = Uuid::new_v4();
+        assert!(store.add_machine(user, "Mac").is_err());
+        assert!(store.machines_for(user).is_empty());
+    }
 
     #[test]
     fn sessions_and_machine_tokens_stay_isolated_per_user_across_restarts() {
@@ -304,13 +308,12 @@ mod tests {
             store.machine_for_token(&alice_token),
             Some(alice_mac.clone())
         );
-        assert_eq!(store.machine_for_token(&bob_token), Some(bob_mac.clone()));
+        assert_eq!(store.machine_for_token(&bob_token), Some(bob_mac));
         assert_eq!(store.machine_for_token("guess"), None);
 
         let saved = std::fs::read_to_string(dir.path().join("state.json")).unwrap();
         assert!(!saved.contains(&alice_session) && !saved.contains(&alice_token));
 
-        // Bob cannot remove Alice's machine.
         assert!(!store.remove_machine_for(bob, &alice_mac.id).unwrap());
         assert!(store.has_machine(&alice_mac.id));
         assert!(store.remove_machine_for(alice, &alice_mac.id).unwrap());

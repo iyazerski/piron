@@ -2,18 +2,6 @@ import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir, getDocsPath } from "@earendil-works/pi-coding-agent";
 
-/**
- * Trims pi's default prompt overhead (verbose docs and prescriptive file-tool rules), routes
- * multi-step work through codemode, and exposes deferred web tools.
- */
-
-export interface CliTools {
-	rg: boolean;
-	fd: boolean;
-	jq: boolean;
-	git: boolean;
-}
-
 function searchDirs(): string[] {
 	const binDir = path.join(getAgentDir(), "bin");
 	const envPath = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
@@ -32,22 +20,13 @@ export function hasCommand(name: string, dirs: readonly string[] = searchDirs())
 	return false;
 }
 
-function detectCliTools(): CliTools {
+function bashSnippet(): string {
 	const dirs = searchDirs();
-	return {
-		rg: hasCommand("rg", dirs),
-		fd: hasCommand("fd", dirs),
-		jq: hasCommand("jq", dirs),
-		git: hasCommand("git", dirs),
-	};
-}
-
-function bashSnippet(tools: CliTools): string {
 	const examples = [
-		tools.rg ? "rg" : "grep",
-		tools.fd ? "fd" : "find",
-		...(tools.jq ? ["jq"] : []),
-		...(tools.git ? ["git"] : []),
+		hasCommand("rg", dirs) ? "rg" : "grep",
+		hasCommand("fd", dirs) ? "fd" : "find",
+		...(hasCommand("jq", dirs) ? ["jq"] : []),
+		...(hasCommand("git", dirs) ? ["git"] : []),
 		"etc.",
 	];
 	return `Execute bash commands in the cwd, fresh each call (${examples.join(", ")})`;
@@ -74,11 +53,11 @@ function webToolsBullet(registered: Set<string>): string | undefined {
 
 export default function (pi: ExtensionAPI) {
 	// Snapshot installed CLIs once per session so the system prompt stays cache-stable.
-	let cliTools: CliTools | undefined;
+	let bash: string | undefined;
 	pi.on("before_agent_start", (event) => {
-		cliTools ??= detectCliTools();
+		bash ??= bashSnippet();
 		const options = event.systemPromptOptions;
-		if (options.toolSnippets.bash) options.toolSnippets.bash = bashSnippet(cliTools);
+		if (options.toolSnippets.bash) options.toolSnippets.bash = bash;
 		// Pi ignores an empty section override, so replace the ~320-token docs block with a pointer.
 		if (!options.sections.docs) {
 			options.sections.docs = `Pi harness docs: ${getDocsPath()} (read only when asked about pi itself).`;

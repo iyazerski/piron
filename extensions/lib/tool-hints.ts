@@ -3,11 +3,6 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { hasCommand } from "./tool-routing.ts";
 
-/**
- * Runtime hints on tool results. Hints for nested codemode calls attach to the script's result,
- * since the script, not the model, receives the nested result.
- */
-
 export type HintKind = "parallel" | "recovery" | "output" | "truncated";
 
 const HINTS: Record<HintKind, string> = {
@@ -25,18 +20,14 @@ const REMOTE = /\b(ssh|docker\s+(exec|run)|kubectl\s+exec|adb\s+shell)\b/;
 const CI_WATCH = /(?:^|[;&|\n(])\s*(?:(?:\w+=\S*\s+)*)(?:timeout\s+(?:-[a-zA-Z]\s+\S+\s+|-\S+\s+)*\S+\s+)?gh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--watch)\b(?![^;&|\n]*(?:\s-h\b|--help\b))/;
 const HINT_COOLDOWN = 10;
 
-function localPart(command: string): string {
+function watchesCi(command: string): boolean {
 	const stripped = command.replace(HEREDOC, "$1");
 	const remote = stripped.search(REMOTE);
-	return remote < 0 ? stripped : stripped.slice(0, remote);
+	return CI_WATCH.test(remote < 0 ? stripped : stripped.slice(0, remote));
 }
 
 function resolvePath(base: string, path: string): string {
 	return resolve(base, path.replace(/^~(?=\/|$)/, homedir()));
-}
-
-export function watchesCi(command: string): boolean {
-	return CI_WATCH.test(localPart(command));
 }
 
 function renderHint(kind: HintKind, hasCodemode: boolean, hasRg: boolean): string {
@@ -50,8 +41,9 @@ function hintText(hints: Iterable<HintKind>, hasCodemode: boolean, hasRg: boolea
 }
 
 export default function (pi: ExtensionAPI) {
+	// Only the script sees nested results, so attach their hints to the script's result.
 	const nested = new Map<string, Set<HintKind>>();
-	const turnCalls = new Map<string, string>();
+	let turnHasNonRead = false;
 	let results = 0;
 	const shown = new Map<HintKind, { result: number; count: number }>();
 	let hasRg: boolean | undefined;
@@ -60,10 +52,10 @@ export default function (pi: ExtensionAPI) {
 		nested.clear();
 	});
 	pi.on("turn_start", () => {
-		turnCalls.clear();
+		turnHasNonRead = false;
 	});
 	pi.on("tool_call", (event, ctx) => {
-		if (!event.parentToolCallId) turnCalls.set(event.toolCallId, event.toolName);
+		if (!event.parentToolCallId && event.toolName !== "read") turnHasNonRead = true;
 		if (event.toolName === "bash" && typeof event.input.command === "string"
 			&& pi.getActiveTools().includes("background_job") && watchesCi(event.input.command)) {
 			return { block: true, reason: CI_WATCH_IN_BACKGROUND };
@@ -83,14 +75,13 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_result", (event) => {
 		const hints = new Set<HintKind>();
 		if (event.toolName === "edit" && event.isError) hints.add("recovery");
-		const output = event.content.map((part) => part.type === "text" ? part.text : "").join("\n");
 		if (isBashToolResult(event) && event.details?.truncation) hints.add("output");
 		if (event.toolName === "codemode" && (Boolean((event.details as { fullOutputPath?: string } | undefined)?.fullOutputPath)
 			|| event.content.some((part) => part.type === "text" && /^Warning: truncated output \(original token count:/m.test(part.text)))) {
 			hints.add("truncated");
 		}
-		const hasSiblingNonRead = [...turnCalls].some(([id, name]) => id !== event.toolCallId && name !== "read");
-		if (event.toolName === "read" && !event.parentToolCallId && event.isError && hasSiblingNonRead && output.includes("ENOENT")) {
+		if (event.toolName === "read" && !event.parentToolCallId && event.isError && turnHasNonRead
+			&& event.content.some((part) => part.type === "text" && part.text.includes("ENOENT"))) {
 			hints.add("parallel");
 		}
 

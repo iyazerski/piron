@@ -509,6 +509,37 @@ async fn tool(engine: &Engine, tool: &str, args: Value) -> anyhow::Result<Value>
     piron_engine::tools::call(engine, tool.parse().unwrap(), args).await
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_view_refreshes_when_thinking_visibility_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions/--app--/s1.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let header = json!({"type": "session", "version": 3, "id": "s1", "timestamp": "2026-05-01T10:00:00.000Z", "cwd": dir.path()});
+    std::fs::write(&path, format!("{header}\n")).unwrap();
+    append(
+        &path,
+        &json!({
+            "type": "message", "id": "a", "parentId": null, "timestamp": "2026-05-01T10:00:01.000Z",
+            "message": {"role": "assistant", "timestamp": 1, "stopReason": "stop", "content": [
+                {"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "Done"}
+            ]}
+        }),
+    );
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let hidden = tool(&engine, "chat_view", json!({"chat": "s1"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        hidden["read"]["messages"][0]["parts"],
+        json!([{"kind": "text", "text": "Done"}])
+    );
+
+    let args = json!({"chat": "s1", "known": hidden["version"], "thinking": true});
+    let shown = tool(&engine, "chat_view", args).await.unwrap();
+    assert_eq!(shown["read"]["messages"][0]["parts"][0]["kind"], "thinking");
+    engine.shutdown().await.unwrap();
+}
+
 async fn last_reply(engine: &Engine, id: &str) -> String {
     until(engine, |c| c[0].status == Status::Idle).await;
     let view = engine.view(id, Window::Latest(40)).await.unwrap();

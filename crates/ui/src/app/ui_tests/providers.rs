@@ -1,0 +1,414 @@
+use super::{
+    by_key, click, click_key, click_label, has_label, has_text, runtime, settle, test_settings,
+};
+use crate::app::{Catalog, Section, Window};
+
+#[test]
+fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings_section(Section::Providers);
+        let page = s.settings_page_mut().unwrap();
+        page.settings = Some(test_settings());
+        page.accounts.list = Some(Ok(vec![crate::data::Account {
+            provider: "google".into(),
+            name: "Google".into(),
+            oauth: true,
+            api_key: true,
+            source: None,
+            label: None,
+        }]));
+    });
+    settle(&mut ui);
+    assert!(has_text(
+        &ui.elements(),
+        "No providers yet. Add one to start chatting."
+    ));
+    click_key(&mut ui, "add-provider");
+    click_key(&mut ui, "provider-option-google");
+    let elements = ui.elements();
+    assert!(by_key(&elements, "provider-pending").is_some());
+    assert!(
+        by_key(&elements, "add-provider").is_none(),
+        "one provider is added at a time"
+    );
+    for way in ["Sign in", "Use API key"] {
+        assert!(has_label(&elements, way));
+    }
+    click_label(&mut ui, "Cancel adding Google");
+    let elements = ui.elements();
+    assert!(by_key(&elements, "provider-pending").is_none());
+    assert!(by_key(&elements, "add-provider").is_some());
+}
+
+#[test]
+fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
+    use crate::app::settings::SignInTarget::Accounts;
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, tx| {
+        s.open_settings_section(Section::Providers);
+        s.choose_provider("google");
+        s.start_sign_in(false);
+        let cancelled = s.sign_in_starts;
+        s.close_sign_in();
+        s.start_sign_in(true);
+
+        s.started_sign_in_flow(Accounts, cancelled, Err("cancelled".into()), tx);
+        assert!(s.toast.is_none());
+        assert!(s.settings_page().unwrap().accounts.sign_in.is_running());
+
+        s.started_sign_in_flow(Accounts, s.sign_in_starts, Err("failed".into()), tx);
+        assert_eq!(s.toast.as_ref().unwrap().body, "failed");
+        assert!(!s.settings_page().unwrap().accounts.sign_in.is_running());
+    });
+}
+
+#[test]
+fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings_section(Section::Providers);
+        let account = |provider: &str, name: &str, source: &str| crate::data::Account {
+            provider: provider.into(),
+            name: name.into(),
+            oauth: true,
+            api_key: true,
+            source: Some(source.into()),
+            label: (source == "env").then(|| "OPENAI_API_KEY".into()),
+        };
+        s.settings_page_mut().unwrap().accounts.list = Some(Ok(vec![
+            account("anthropic", "Anthropic", "stored"),
+            account("openai", "OpenAI", "env"),
+        ]));
+        s.catalog = Catalog::Ready(
+            serde_json::from_value(serde_json::json!({
+                "models": [
+                    {"id": "anthropic/claude-1", "label": "Claude 1", "reasoningLevels": ["low", "medium", "high"]},
+                    {"id": "anthropic/claude-2", "label": "Claude 2", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-3", "label": "Claude 3", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-4", "label": "Claude 4", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-5", "label": "Claude 5", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-6", "label": "Claude 6", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-7", "label": "Claude 7", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-8", "label": "Claude 8", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-9", "label": "Claude 9", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-10", "label": "Claude 10", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-11", "label": "Claude 11", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-12", "label": "Claude 12", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-13", "label": "Claude 13", "reasoningLevels": ["medium"]},
+                    {"id": "anthropic/claude-14", "label": "Claude 14", "reasoningLevels": ["medium"]},
+                    {"id": "openai/gpt-1", "label": "GPT 1", "reasoningLevels": ["medium"]},
+                    {"id": "openai/gpt-2", "label": "GPT 2", "reasoningLevels": ["medium"]}
+                ],
+                "default": "anthropic/claude-1",
+                "defaultReasoning": "medium"
+            }))
+            .unwrap(),
+        );
+        s.settings_page_mut().unwrap().settings = Some(crate::data::Settings {
+            sidecar_model: Some("openai-codex/gone".into()),
+            ..test_settings()
+        });
+    });
+    settle(&mut ui);
+
+    ui.update(|s, _| s.show_settings_section(Section::General));
+    settle(&mut ui);
+    let general = ui.elements();
+    assert!(
+        general
+            .iter()
+            .any(|e| e.text.as_deref() == Some("openai-codex/gone (unavailable)")),
+        "a saved background model pi no longer offers stays visible in General"
+    );
+    assert!(
+        !general.iter().any(|e| e.label.as_deref() == Some("Quit")),
+        "General no longer shows Quit Piron"
+    );
+
+    ui.update(|s, _| s.show_settings_section(Section::Providers));
+    settle(&mut ui);
+    let elements = ui.elements();
+    let anthropic_card = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("provider-anthropic"))
+        .expect("anthropic account and models share a card");
+    let openai_card = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("provider-openai"))
+        .expect("openai account and models share a card");
+    let add = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("add-provider"))
+        .unwrap();
+    assert!(
+        add.rect[1] < anthropic_card.rect[1],
+        "the add button tops the list, so long cards don't hide it"
+    );
+    assert!(elements.iter().any(|e| {
+        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("Sign out")
+    }));
+    assert!(
+        elements.iter().any(|e| {
+            e.path.starts_with(&openai_card.path)
+                && e.text.as_deref() == Some("From OPENAI_API_KEY")
+        }),
+        "credentials from outside pi's sign-ins say where they come from"
+    );
+    let anthropic_scroll = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("chat-models-scroll-anthropic"))
+        .expect("provider with more than 10 models gets a scrollable grid");
+    let anthropic_bar = elements
+        .iter()
+        .find(|e| {
+            e.path
+                .ends_with("/chat-models-scroll-anthropic-scroll-area/scroll-bar")
+        })
+        .expect("scrollable provider list has a scrollbar track");
+    assert_eq!(anthropic_bar.opacity, 1.0);
+    let anthropic_thumb = elements
+        .iter()
+        .find(|e| {
+            e.path
+                .ends_with("/chat-models-scroll-anthropic-scroll-area/scroll-bar/thumb-slot/thumb")
+        })
+        .expect("scrollable provider list has a visible scrollbar thumb");
+    assert!(
+        anthropic_thumb.rect[2] > 0.0 && anthropic_thumb.rect[3] >= 24.0,
+        "scrollbar thumb is sized visibly at rest: {:?}",
+        anthropic_thumb.rect
+    );
+    assert!(
+        elements
+            .iter()
+            .all(|e| e.key.as_deref() != Some("chat-models-scroll-openai")),
+        "provider with 10 or fewer models does not get a nested scroll list"
+    );
+    assert!(
+        elements
+            .iter()
+            .all(|e| e.key.as_deref() != Some("chat-models-scroll-openai-scroll-area")),
+        "short provider list has no scrollbar"
+    );
+    assert!(
+        anthropic_scroll.rect[3] < 6.0 * 34.0,
+        "provider scroll grid shows five and a half rows: {:?}",
+        anthropic_scroll.rect
+    );
+    assert!(elements.iter().any(|e| {
+        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("14 of 14")
+    }));
+    assert!(
+        elements.iter().any(|e| {
+            e.path.starts_with(&openai_card.path) && e.text.as_deref() == Some("2 of 2")
+        })
+    );
+
+    let page_scroll = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("settings-providers-page"))
+        .unwrap();
+    // At the page's edge, so the wheel can't land in a model list.
+    let [px, py, _, ph] = page_scroll.rect;
+    ui.wheel(px + 8.0, py + ph / 2.0, -400.0);
+    settle(&mut ui);
+    let elements = ui.elements();
+    let anthropic_scroll = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("chat-models-scroll-anthropic"))
+        .unwrap();
+    let thumb_before = elements
+        .iter()
+        .find(|e| {
+            e.path
+                .ends_with("/chat-models-scroll-anthropic-scroll-area/scroll-bar/thumb-slot/thumb")
+        })
+        .unwrap()
+        .rect[1];
+    let last_before = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("anthropic/claude-14"))
+        .unwrap()
+        .rect[1];
+    let [sx, sy, sw, sh] = anthropic_scroll.rect;
+    ui.wheel(sx + sw / 2.0, sy + sh / 2.0, -200.0);
+    settle(&mut ui);
+    let after = ui.elements();
+    let last_after = after
+        .iter()
+        .find(|e| e.key.as_deref() == Some("anthropic/claude-14"))
+        .unwrap()
+        .rect[1];
+    let thumb_after = after
+        .iter()
+        .find(|e| {
+            e.path
+                .ends_with("/chat-models-scroll-anthropic-scroll-area/scroll-bar/thumb-slot/thumb")
+        })
+        .unwrap()
+        .rect[1];
+    assert!(
+        last_after < last_before - 10.0,
+        "scrolling inside the provider list moves later models into view: {last_before} -> {last_after}"
+    );
+    assert!(
+        thumb_after > thumb_before + 5.0,
+        "scrolling moves the visible scrollbar thumb down: {thumb_before} -> {thumb_after}"
+    );
+
+    ui.update(|s, _| {
+        s.show_settings_section(Section::AgentTools);
+        s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {
+            web: Some(crate::data::ToolStatus::Missing),
+            browser: Some(crate::data::ToolStatus::Missing),
+            computer: Some(crate::data::ToolStatus::Missing),
+            ..crate::data::ToolStatuses::default()
+        });
+    });
+    settle(&mut ui);
+    let web_switch = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Web access"))
+        .expect("Web access toggle shown in Agent tools");
+    click(&mut ui, &web_switch);
+    assert!(
+        ui.elements().iter().any(|e| e
+            .text
+            .as_deref()
+            .is_some_and(|t| t.contains("Install pi-web-access from npm?"))),
+        "toggling missing Web access asks for install confirmation"
+    );
+    let cancel = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Cancel"))
+        .unwrap();
+    click(&mut ui, &cancel);
+    assert!(ui.state.settings_page().unwrap().tools.confirm.is_none());
+    assert!(
+        ui.elements()
+            .iter()
+            .all(|e| e.key.as_deref() != Some("gui-model-trigger")),
+        "tools that are off hide their model pickers"
+    );
+    ui.update(|s, _| {
+        s.change_settings(|v| v.browser_use = true);
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("gui-model-trigger"))
+    );
+
+    ui.update(|s, _| {
+        s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {
+            web: Some(crate::data::ToolStatus::Ready),
+            browser: Some(crate::data::ToolStatus::Ready),
+            computer: None,
+            errors: crate::data::ToolErrors {
+                computer: Some("cua-driver crashed".to_owned()),
+                ..crate::data::ToolErrors::default()
+            },
+        });
+    });
+    settle(&mut ui);
+    let partial = ui.elements();
+    if cfg!(target_os = "macos") {
+        assert!(
+            partial.iter().any(|e| e
+                .text
+                .as_deref()
+                .is_some_and(|t| t.contains("Couldn't check computer use: cua-driver crashed"))),
+            "failing computer-use check reports its own error inline"
+        );
+    }
+    let web_on = partial
+        .into_iter()
+        .find(|e| e.label.as_deref() == Some("Web access"))
+        .expect("Web access toggle shown");
+    click(&mut ui, &web_on);
+    assert_eq!(
+        ui.state.settings_page().unwrap().tools.running,
+        Some(crate::data::AgentTool::Web),
+        "a failing computer-use probe leaves Web access interactive and ready"
+    );
+    ui.update(|s, _| s.settings_page_mut().unwrap().tools.running = None);
+
+    ui.update(|s, _| {
+        s.show_settings_section(Section::Resources);
+        s.settings_page_mut().unwrap().resources = Some(Ok(vec![
+            crate::data::Resource {
+                kind: crate::data::ResourceKind::Skills,
+                name: "review".into(),
+                path: "/builtin/review/SKILL.md".into(),
+                group: "Built-in".into(),
+                package: false,
+                enabled: true,
+            },
+            crate::data::Resource {
+                kind: crate::data::ResourceKind::Skills,
+                name: "commit".into(),
+                path: "/builtin/commit/SKILL.md".into(),
+                group: "Built-in".into(),
+                package: false,
+                enabled: false,
+            },
+            crate::data::Resource {
+                kind: crate::data::ResourceKind::Skills,
+                name: "deploy".into(),
+                path: "/home/.agents/skills/deploy/SKILL.md".into(),
+                group: "~/.agents/skills".into(),
+                package: false,
+                enabled: true,
+            },
+            crate::data::Resource {
+                kind: crate::data::ResourceKind::Extensions,
+                name: "browse".into(),
+                path: "/builtin/browse.ts".into(),
+                group: "Built-in".into(),
+                package: false,
+                enabled: true,
+            },
+        ]));
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    let builtin_skills = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("resource-skills-Built-in"))
+        .expect("Built-in skills grouped into their own card");
+    let local_skills = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("resource-skills-~/.agents/skills"))
+        .expect("local skills grouped into their own card");
+    assert!(elements.iter().any(|e| {
+        e.path.starts_with(&builtin_skills.path) && e.text.as_deref() == Some("1 of 2")
+    }));
+    assert!(elements.iter().any(|e| {
+        e.path.starts_with(&local_skills.path) && e.text.as_deref() == Some("deploy")
+    }));
+    let review = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("/builtin/review/SKILL.md"))
+        .expect("review toggle item");
+    let commit = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("/builtin/commit/SKILL.md"))
+        .expect("commit toggle item");
+    assert!(
+        (review.rect[1] - commit.rect[1]).abs() < 1.0 && commit.rect[0] > review.rect[0],
+        "skills lay out in two columns: review={:?} commit={:?}",
+        review.rect,
+        commit.rect
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("resource-extensions-Built-in"))
+    );
+}

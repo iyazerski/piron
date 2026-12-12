@@ -110,15 +110,15 @@ impl Store {
 
     pub fn add_passkey(&self, user: Uuid, passkey: Passkey) -> Result<()> {
         self.update(|data| {
-            let record = match data.users.iter_mut().find(|u| u.id == user) {
-                Some(record) => record,
-                None => data.users.push_mut(UserRecord {
+            if let Some(record) = data.users.iter_mut().find(|u| u.id == user) {
+                record.passkeys.retain(|p| p.cred_id() != passkey.cred_id());
+                record.passkeys.push(passkey);
+            } else {
+                data.users.push(UserRecord {
                     id: user,
-                    passkeys: Vec::new(),
-                }),
-            };
-            record.passkeys.retain(|p| p.cred_id() != passkey.cred_id());
-            record.passkeys.push(passkey);
+                    passkeys: vec![passkey],
+                });
+            }
         })
     }
 

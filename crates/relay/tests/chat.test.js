@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { mountPhone } from "./harness.js";
 
-const BOOT_MAC = "links.set('mac', link); store.machines = [{id: 'mac', name: 'Mac', status: {online: true}}]; route()";
+function bootMac(phone) {
+  phone.links.set("mac", phone.link);
+  phone.store.machines = [{ id: "mac", name: "Mac", status: { online: true } }];
+  phone.route();
+}
 
 test("phone dictation cleans up the transcript in the active chat", async () => {
   const phone = await mountPhone({
@@ -23,7 +27,7 @@ test("phone dictation cleans up the transcript in the active chat", async () => 
     },
   });
   try {
-    phone.run(BOOT_MAC);
+    bootMac(phone);
     const mic = phone.document.querySelector('[aria-label="Dictate"]');
     mic.click();
     mic.click();
@@ -52,7 +56,7 @@ for (const fails of [false, true]) {
     });
     try {
       const { window, document } = phone;
-      phone.run(BOOT_MAC);
+      bootMac(phone);
       const view = document.querySelector(".view");
       const textarea = view.querySelector('[aria-label="Message"]');
       const send = view.querySelector('[aria-label="Send"]');
@@ -111,12 +115,10 @@ test("a slow Mac can't replace the new chat's project after switching Macs", asy
   });
   try {
     const { document } = phone;
-    phone.run(`
-      store.machines = ["work", "home"].map(id => ({id, name: id, status: {online: true}}));
-      for (const m of store.machines) links.set(m.id, link);
-      store.chats = [{machine: "home", project: {id: "/clock"}}];
-      route();
-    `);
+    phone.store.machines = ["work", "home"].map(id => ({ id, name: id, status: { online: true } }));
+    for (const m of phone.store.machines) phone.links.set(m.id, phone.link);
+    phone.store.chats = [{ machine: "home", project: { id: "/clock" } }];
+    phone.route();
     document.querySelector(".project-chip").click();
     [...document.querySelectorAll(".item-row")].find(row => row.textContent === "home").click();
     const selected = () => document.querySelector(".project-chip").textContent;
@@ -154,7 +156,7 @@ test("chat details show PR states, the context used, and the provider's usage li
   try {
     const { document } = phone;
     const drawn = phone.waitFor(() => document.querySelector(".limit"));
-    phone.run(BOOT_MAC);
+    bootMac(phone);
     await drawn;
     expect([...document.querySelectorAll(".pr-link")].map(a => [a.textContent, a.querySelector(".pr-state")?.getAttribute("class")]))
       .toEqual([["acme/repo #7", "i pr-state merged"], ["acme/web #3", undefined]]);
@@ -196,7 +198,7 @@ test("user and agent skill mentions share styling without becoming links on the 
   try {
     const { window, document } = phone;
     const drawn = phone.waitFor(() => document.querySelector(".msg.assistant .skill-mention"));
-    phone.run(BOOT_MAC);
+    bootMac(phone);
     await drawn;
     for (const role of ["user", "assistant"]) {
       const message = document.querySelector(`.msg.${role}`);
@@ -253,7 +255,7 @@ test("model selector opens the effort card, drills into searchable models, and u
   try {
     const { window, document } = phone;
     const chipReady = phone.waitFor(() => document.querySelector(".model-chip .name")?.textContent === "Claude Sonnet 4.5");
-    phone.run(BOOT_MAC);
+    bootMac(phone);
     await chipReady;
 
     const cardReady = phone.waitFor(() => document.querySelector('#sheet-root input[type="range"]'));

@@ -1,7 +1,8 @@
-import { createContext, runInContext } from "node:vm";
+import { readFileSync } from "node:fs";
+import { createContext, runInContext, SourceTextModule } from "node:vm";
 import { Window } from "happy-dom";
 
-const app = await Bun.file(new URL("../assets/app.js", import.meta.url)).text();
+const assets = new URL("../assets/", import.meta.url);
 const sealing = await Bun.file(new URL("../assets/seal.js", import.meta.url)).text();
 const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
@@ -45,11 +46,23 @@ export async function mountPhone({ url = "https://relay.example/#/", fetch, setu
   };
   if (setup) await setup({ window, context });
   context.fetch = (path, options) => fetch(path, options, { openCall, reply, watch });
-  runInContext(app, context);
-  context.link = link;
+  const modules = new Map();
+  function load(path, parent) {
+    const url = new URL(path, parent?.identifier ?? assets);
+    if (!modules.has(url.href)) {
+      modules.set(url.href, new SourceTextModule(readFileSync(url, "utf8"), { context, identifier: url.href }));
+    }
+    return modules.get(url.href);
+  }
+  const app = load("./app.js");
+  await app.link(load);
+  await app.evaluate();
+  const navigation = load("./navigation.js").namespace;
+  const transport = load("./transport.js").namespace;
   return {
-    window, document,
-    run: code => runInContext(code, context),
+    window, document, link,
+    route: navigation.route, call: transport.call, links: transport.links,
+    store: load("./store.js").namespace.store,
     waitFor: check => new Promise(resolve => {
       if (check()) return resolve();
       const observer = new window.MutationObserver(() => {
@@ -61,7 +74,7 @@ export async function mountPhone({ url = "https://relay.example/#/", fetch, setu
       observer.observe(document.body, { childList: true, subtree: true });
     }),
     async close() {
-      runInContext("current?.destroy()", context);
+      navigation.current?.destroy();
       await window.happyDOM.close();
     },
   };

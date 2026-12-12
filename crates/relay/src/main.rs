@@ -39,6 +39,41 @@ const MAX_CALL: usize = 20 << 20;
 const MAX_WS_MESSAGE: usize = 24 << 20;
 const MAX_PAIR_MESSAGE: usize = 64 << 10;
 
+// Use the same paths for the relay routes and the worker's offline shell.
+macro_rules! scripts {
+    ($($path:literal),+ $(,)?) => {{
+        const JS: &str = "text/javascript; charset=utf-8";
+        const WORKER: &str = concat!(
+            include_str!("../assets/sw.js"),
+            "\nconst SCRIPTS = [", $(stringify!($path), ",",)+ "];\n",
+        );
+        &[
+            $(($path, JS, include_bytes!(concat!("../assets", $path))),)+
+            ("/sw.js", JS, WORKER.as_bytes()),
+        ]
+    }};
+}
+
+const SCRIPTS: &[(&str, &str, &[u8])] = scripts!(
+    "/app.js",
+    "/auth.js",
+    "/chat.js",
+    "/details.js",
+    "/list.js",
+    "/markdown.js",
+    "/messages.js",
+    "/models.js",
+    "/navigation.js",
+    "/settings.js",
+    "/store.js",
+    "/transport.js",
+    "/ui.js",
+    "/hljs.js",
+    "/file-icons.js",
+    "/provider-marks.js",
+    "/seal.js",
+);
+
 const ASSETS: &[(&str, &str, &[u8])] = &[
     (
         "/",
@@ -49,36 +84,6 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         "/app.css",
         "text/css; charset=utf-8",
         include_bytes!("../assets/app.css"),
-    ),
-    (
-        "/app.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../assets/app.js"),
-    ),
-    (
-        "/hljs.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../assets/hljs.js"),
-    ),
-    (
-        "/file-icons.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../assets/file-icons.js"),
-    ),
-    (
-        "/provider-marks.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../assets/provider-marks.js"),
-    ),
-    (
-        "/seal.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../assets/seal.js"),
-    ),
-    (
-        "/sw.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../assets/sw.js"),
     ),
     (
         "/manifest.webmanifest",
@@ -153,7 +158,7 @@ async fn main() -> Result<()> {
         eprintln!("no passkeys yet: link a phone from Piron Settings to get started");
     }
     let mut router = Router::new();
-    for &(path, mime, bytes) in ASSETS {
+    for &(path, mime, bytes) in ASSETS.iter().chain(SCRIPTS) {
         router = router.route(
             path,
             get(move || async move {

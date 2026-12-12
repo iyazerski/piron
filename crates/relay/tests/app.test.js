@@ -25,8 +25,8 @@ for (const [name, outcomes, accepted] of [
       },
     });
     try {
-      phone.run("links.set('mac', link)");
-      const sending = phone.run("call('mac', 'send_message', {text: 'hello'})");
+      phone.links.set("mac", phone.link);
+      const sending = phone.call("mac", "send_message", { text: "hello" });
       if (accepted) {
         expect(await sending).toEqual({ delivery: "run" });
       } else {

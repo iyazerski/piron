@@ -22,7 +22,9 @@ for (const slow of ["hangs", "fails"]) {
       },
     });
     try {
-      phone.run("links.set('vpn', link); links.set('home', link); route()");
+      phone.links.set("vpn", phone.link);
+      phone.links.set("home", phone.link);
+      phone.route();
       await workRequested.promise;
       if (slow === "fails") await phone.waitFor(() => phone.document.querySelector(".offline-note"));
       const tabs = [...phone.document.querySelectorAll(".mac-tab")];
@@ -63,7 +65,8 @@ test("a notice settles its chat in the list before the next poll", async () => {
     },
   });
   try {
-    phone.run("links.set('mac', link); route()");
+    phone.links.set("mac", phone.link);
+    phone.route();
     const corner = () => phone.document.querySelector(".row .corner");
     await phone.waitFor(corner);
     expect(corner().textContent).toBe("Working");
@@ -86,7 +89,7 @@ test("beforeinstallprompt shows a one-tap install banner and hides once accepted
     fetch: async path => path === "/api/machines" ? Response.json({ machines: [] }) : new Promise(() => {}),
   });
   try {
-    phone.run("route()");
+    phone.route();
     expect(phone.document.querySelector(".install-banner")?.classList.contains("hide")).toBe(true);
 
     let prompted = false;
@@ -119,7 +122,7 @@ test("Settings keeps the pairing form open and rejects links from another relay"
   });
   try {
     const { document, window } = phone;
-    phone.run("route()");
+    phone.route();
     document.querySelector('[aria-label="Settings"]').click();
     [...document.querySelectorAll(".item-row")].find(row => row.textContent.startsWith("Link a computer")).click();
     await Promise.resolve();

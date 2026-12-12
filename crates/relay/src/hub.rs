@@ -36,8 +36,7 @@ struct Link {
     battery: Option<Battery>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, Serialize)]
 pub struct Status {
     pub online: bool,
     pub version: Option<String>,
@@ -278,17 +277,16 @@ impl Hub {
                 }
             }
             Up::Notify { notices } => notify(machine, notices),
-            Up::Power { battery } => self.update_link(machine, conn, |link| link.battery = battery),
+            Up::Power { battery } => {
+                if let Some(link) = self.lock().get_mut(&machine.id)
+                    && link.conn == conn
+                {
+                    link.battery = battery;
+                }
+            }
             Up::Hello { .. } | Up::Forget => {}
         }
         None
-    }
-
-    /// Ignore updates from replaced connections.
-    fn update_link(&self, machine: &Machine, conn: u64, update: impl FnOnce(&mut Link)) {
-        if let Some(link) = self.lock().get_mut(&machine.id).filter(|l| l.conn == conn) {
-            update(link);
-        }
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Link>> {
@@ -394,6 +392,15 @@ mod tests {
             .send(Frame::text(serde_json::to_string(&hello).unwrap()))
             .await
             .unwrap();
+        if known {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !hub.status("m").online {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the Mac never came online");
+        }
         socket
     }
 
@@ -401,18 +408,12 @@ mod tests {
     async fn calls_fail_at_once_when_the_mac_disconnects() {
         let hub = Arc::new(Hub::default());
         let mut socket = connect(&hub, true).await;
-        while !hub.status("m").online {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
         let caller = hub.clone();
         let call = tokio::spawn(async move { caller.call("m", sealed("call")).await });
-        let Some(Ok(Frame::Text(body))) = socket.next().await else {
+        let Down::Call { sealed, .. } = to_mac(&mut socket).await else {
             panic!("the Mac got no call");
         };
-        assert!(
-            matches!(serde_json::from_str::<Down>(&body).unwrap(), Down::Call { sealed, .. } if sealed.data == "call"),
-            "{body}"
-        );
+        assert_eq!(sealed.data, "call");
 
         drop(socket);
         let result = tokio::time::timeout(Duration::from_secs(5), call)
@@ -441,9 +442,6 @@ mod tests {
     async fn a_followed_chat_streams_to_the_phone_until_it_leaves() {
         let hub = Arc::new(Hub::default());
         let mut socket = connect(&hub, true).await;
-        while !hub.status("m").online {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
         let mut watch = hub.watch("m", sealed("c")).await.unwrap();
         let Down::Watch { id, sealed: asked } = to_mac(&mut socket).await else {
             panic!("the Mac wasn't asked to follow the chat");

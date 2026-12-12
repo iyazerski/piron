@@ -79,8 +79,10 @@ const Seal = (() => {
     return db.then(d => d.transaction("links", mode).objectStore("links"));
   }
   const request = req => new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    // The transaction can still abort after the request succeeds.
+    const tx = req.transaction;
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error ?? new Error("Phone link transaction aborted."));
   });
 
   return {

@@ -1,3 +1,4 @@
+mod dictation;
 mod jobs;
 mod queue;
 
@@ -1217,11 +1218,6 @@ impl Engine {
         }
         self.changed();
         Ok(())
-    }
-
-    pub async fn polish(&self, heard: &str) -> Result<String> {
-        let model = self.settings().sidecar_model;
-        self.0.titler.polish(heard, model.as_deref()).await
     }
 
     pub fn settings(&self) -> Settings {

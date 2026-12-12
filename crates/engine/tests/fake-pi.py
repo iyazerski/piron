@@ -60,7 +60,11 @@ def title():
 def polish():
     """Answer like `pi -p` cleaning up dictation: without fillers, and with
     the model and thinking level it was asked for."""
-    words = [w for w in sys.stdin.read().split() if w not in ("uh", "um")]
+    data = json.load(sys.stdin)
+    words = [w for w in data["transcript"].split() if w not in ("uh", "um")]
+    if os.environ.get("FAKE_PI_LOG"):
+        with open(os.environ["FAKE_PI_LOG"] + "-vocabulary", "w") as f:
+            json.dump(data["vocabulary"], f)
     model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else "default"
     thinking = sys.argv[sys.argv.index("--thinking") + 1]
     print(f"\n{' '.join(words).capitalize()}. ({model}, {thinking})\n")

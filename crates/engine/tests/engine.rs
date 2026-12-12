@@ -1407,6 +1407,81 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn dictation_uses_only_the_selected_project_and_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Piron");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(
+        project.join("Cargo.toml"),
+        r#"
+        [package]
+        name = "piron"
+        [workspace.dependencies]
+        rune = { git = "https://example.org/private" }
+    "#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("package.json"),
+        r#"{"dependencies":{"@org/happy-dom":"1"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("pyproject.toml"),
+        "[project]\ndependencies = ['httpx>=1']",
+    )
+    .unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let vocabulary = || {
+        let bytes = std::fs::read(dir.path().join("pi.log-vocabulary")).unwrap();
+        serde_json::from_slice::<Vec<String>>(&bytes).unwrap()
+    };
+    let id = engine.create(&project).await.unwrap();
+    engine
+        .send(
+            &id,
+            "Check `src/relay.rs` and WebSocket for GPUI and Parakeet",
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    last_reply(&engine, &id).await;
+
+    tool(
+        &engine,
+        "polish_dictation",
+        json!({"project": project, "text": "uh fix room"}),
+    )
+    .await
+    .unwrap();
+    let draft = vocabulary();
+    assert_eq!(draft, ["Piron", "rune", "happy-dom", "httpx"]);
+
+    std::fs::write(project.join("package.json"), "not JSON").unwrap();
+    let result = tool(
+        &engine,
+        "polish_dictation",
+        json!({"chat": id, "text": "uh fix room"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["text"], "Fix room. (default, low)");
+    let chat = vocabulary();
+    for term in ["Piron", "rune", "relay.rs", "WebSocket", "GPUI", "Parakeet"] {
+        assert!(
+            chat.iter().any(|t| t == term),
+            "{term} missing from {chat:?}"
+        );
+    }
+    assert!(!chat.iter().any(|t| t == "happy-dom" || t == "Check"));
+    tool(&engine, "polish_dictation", json!({"text": "uh fix room"}))
+        .await
+        .unwrap();
+    assert!(vocabulary().is_empty());
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn chats_are_titled_as_soon_as_they_start() {
     let dir = tempfile::tempdir().unwrap();
     let old = dir.path().join("sessions/--old--/old.jsonl");

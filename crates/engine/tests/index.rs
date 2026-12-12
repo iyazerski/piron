@@ -118,6 +118,21 @@ fn refresh_reads_appends_rewrites_and_removals() {
     assert_eq!(loaded.refresh(dir.path()).unwrap(), vec![path.clone()]);
     assert_eq!(loaded.get(&path).unwrap().outcome, Some(Outcome::Done));
 
+    // A rewrite need not change the session id, format, or file size.
+    let rewritten = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("first", "other");
+    std::fs::write(&path, rewritten).unwrap();
+    std::fs::File::open(&path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    loaded.refresh_file(&path).unwrap();
+    assert_eq!(
+        loaded.get(&path).unwrap().first_prompt.as_deref(),
+        Some("other")
+    );
+
     let migrated = lines(&[header(3), user("u1", json!("first"), 1)]);
     let before = std::fs::metadata(&path).unwrap().len();
     let padding = before as usize - migrated.len() - 1;

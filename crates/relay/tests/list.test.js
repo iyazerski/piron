@@ -97,9 +97,36 @@ test("beforeinstallprompt shows a one-tap install banner and hides once accepted
     expect(prompted).toBe(true);
     expect(banner.classList.contains("hide")).toBe(true);
     expect(phone.window.localStorage.getItem("piron.installDismissed")).toBe("1");
+  } finally {
+    await phone.close();
+  }
+});
 
-    expect(phone.run("parsePairLink('https://relay.example/#/pair/abc/xyz')")).toEqual({ code: "abc", secret: "xyz" });
-    expect(() => phone.run("parsePairLink('https://other.example/#/pair/abc/xyz')")).toThrow("other.example");
+test("Settings keeps the pairing form open and rejects links from another relay", async () => {
+  const phone = await mountPhone({
+    setup: ({ window }) => {
+      // Browsers deliver Back asynchronously, unlike happy-dom.
+      const back = window.history.back.bind(window.history);
+      window.history.back = () => queueMicrotask(back);
+    },
+    fetch: async path => path === "/api/machines" ? Response.json({ machines: [] }) : new Promise(() => {}),
+  });
+  try {
+    const { document, window } = phone;
+    phone.run("route()");
+    document.querySelector('[aria-label="Settings"]').click();
+    [...document.querySelectorAll(".item-row")].find(row => row.textContent.startsWith("Link a computer")).click();
+    await Promise.resolve();
+    const form = document.querySelector(".sheet:not(.out)");
+    const input = form.querySelector("input");
+    input.value = "https://other.example/#/pair/abc/xyz";
+    form.querySelector("button").click();
+    expect(document.querySelector(".toast").textContent).toContain("other.example");
+    input.value = "https://relay.example/#/pair/abc/xyz";
+    form.querySelector("button").click();
+    await Promise.resolve();
+    expect(window.location.hash).toBe("#/pair/abc/xyz");
+    expect(document.querySelector(".signin h1").textContent).toBe("Link this phone");
   } finally {
     await phone.close();
   }

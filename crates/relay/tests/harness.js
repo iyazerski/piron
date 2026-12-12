@@ -7,14 +7,13 @@ const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
 export async function mountPhone({
   url = "https://relay.example/#/",
-  html = '<div id="app"></div><div id="toasts"></div>',
   navigator,
   fetch,
   setup,
 } = {}) {
   const window = new Window({ url });
   const { document } = window;
-  document.body.innerHTML = html;
+  document.body.innerHTML = '<div id="app"></div><div id="toasts"></div><div id="sheet-root"></div>';
   const context = createContext({
     window, document, location: window.location, history: window.history,
     navigator: navigator ?? window.navigator, localStorage: window.localStorage,

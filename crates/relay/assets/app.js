@@ -47,8 +47,8 @@ const $ = (sel, root = document) => root.querySelector(sel);
 function prIcon(url) {
   let host = "";
   try { host = new URL(url).hostname.toLowerCase(); } catch {}
-  if (host === "github.com" || host.endsWith(".github.com") || host.includes("github")) return "github";
-  if (host === "bitbucket.org" || host.endsWith(".bitbucket.org") || host.includes("bitbucket") || String(url).includes("/pull-requests/")) return "bitbucket";
+  if (host.includes("github")) return "github";
+  if (host.includes("bitbucket") || String(url).includes("/pull-requests/")) return "bitbucket";
   return "fetch";
 }
 
@@ -837,27 +837,23 @@ window.addEventListener("beforeinstallprompt", e => {
 });
 window.addEventListener("appinstalled", () => {
   installPrompt = null;
-  localStorage.setItem?.(INSTALL_DISMISSED, "1");
+  localStorage.setItem(INSTALL_DISMISSED, "1");
   notifyInstall();
 });
 async function promptInstall() {
-  if (!installPrompt) return false;
+  if (!installPrompt) return;
   const event = installPrompt;
   installPrompt = null;
   notifyInstall();
   await event.prompt();
   const choice = await event.userChoice.catch(() => null);
-  if (choice?.outcome === "accepted") {
-    localStorage.setItem?.(INSTALL_DISMISSED, "1");
-    return true;
-  }
-  return false;
+  if (choice?.outcome === "accepted") localStorage.setItem(INSTALL_DISMISSED, "1");
 }
 
 function installBanner() {
   const el = h("div", { class: "install-banner hide" });
   const render = () => {
-    const dismissed = localStorage.getItem?.(INSTALL_DISMISSED) === "1";
+    const dismissed = localStorage.getItem(INSTALL_DISMISSED) === "1";
     if (isStandalone() || dismissed || (!installPrompt && !isIOS())) {
       el.classList.add("hide");
       el.replaceChildren();
@@ -866,7 +862,7 @@ function installBanner() {
     el.classList.remove("hide");
     const dismiss = h("button", { class: "dismiss", "aria-label": "Dismiss", onclick: () => {
       haptic(4);
-      localStorage.setItem?.(INSTALL_DISMISSED, "1");
+      localStorage.setItem(INSTALL_DISMISSED, "1");
       render();
     } }, icon("close"));
     if (installPrompt) {
@@ -926,8 +922,10 @@ function pasteLinkSheet() {
     const submit = () => {
       try {
         const { code, secret } = parsePairLink(input.value);
-        close();
-        go(`#/pair/${encodeURIComponent(code)}/${encodeURIComponent(secret)}`);
+        // Replace the sheet entry without racing an asynchronous Back.
+        close(true);
+        history.replaceState(null, "", `#/pair/${encodeURIComponent(code)}/${encodeURIComponent(secret)}`);
+        route();
       } catch (e) {
         toast({ title: "Couldn't use that link", body: e.message, kind: "error", timeout: 5000 });
       }
@@ -1969,8 +1967,7 @@ function chatView(machine, id, fromList) {
     }
     workLabel.textContent = compacting ? "Compacting context" : "Working";
     working.title = "";
-    const lastUser = [...(read?.messages || [])].reverse().find(m => m.role === "user");
-    const since = lastUser?.createdAt;
+    const since = read.messages.findLast(m => m.role === "user")?.createdAt;
     secs.textContent = since ? `${Math.max(0, Math.round((Date.now() - since) / 1000))}s` : "";
   }
   let gone = false, modelsPromise = null, redrawModels = null;
@@ -2339,21 +2336,24 @@ function chatView(machine, id, fromList) {
   async function loadDraft() {
     drawHeader();
     if (!machine) return;
+    const from = machine;
     try {
-      const p = await call(machine, "list_projects");
+      const p = await call(from, "list_projects");
+      if (gone || from !== machine) return;
       draft.projects = p.projects.sort((a, b) => a.name.localeCompare(b.name));
       const recent = store.chats?.find(c => c.machine === machine);
       if (draft.project === null && recent?.project) draft.project = recent.project.id;
       if (!draft.projects.some(item => item.id === draft.project)) draft.project = null;
       drawHeader();
       loadInfo();
-      const from = machine;
       catalog(machine).promise.then(models => {
-        if (from !== machine) return;
+        if (gone || from !== machine) return;
         fitDraft(models);
         drawInfo();
       }, () => {});
-    } catch (e) { toast({ title: "Couldn't load the options", body: e.message, kind: "error" }); }
+    } catch (e) {
+      if (!gone && from === machine) toast({ title: "Couldn't load the options", body: e.message, kind: "error" });
+    }
   }
 
   async function create() {
@@ -2799,7 +2799,7 @@ function settingsSheet() {
     }));
     const linkRow = itemRow({
       iconName: "plus", label: "Link a computer", sub: "Paste a pairing link from Piron Settings",
-      onclick: () => { close(); pasteLinkSheet(); },
+      onclick: pasteLinkSheet,
     });
     return [
       h("h2", {}, "Settings"),
@@ -2824,7 +2824,7 @@ function macPage(m, close) {
     h("div", { class: "note", style: { marginTop: "-8px" } }, withBattery(m, sub)),
     state === "unlinked" ? h("div", { class: "group" }, itemRow({
       iconName: "key", label: "Paste pairing link", sub: "Finish linking this phone",
-      onclick: () => { close(); pasteLinkSheet(); },
+      onclick: pasteLinkSheet,
     })) : "",
     h("div", { class: "group" }, itemRow({ iconName: "trash", label: "Remove this computer", cls: "danger", onclick: async () => {
       if (!confirm(`Remove ${m.name}? It disconnects now. To add it again, link this phone from its Settings.`)) return;

@@ -95,6 +95,40 @@ for (const fails of [false, true]) {
   });
 }
 
+test("a slow Mac can't replace the new chat's project after switching Macs", async () => {
+  const slow = Promise.withResolvers();
+  const phone = await mountPhone({
+    url: "https://relay.example/#/new",
+    fetch: async (path, options, { openCall, reply }) => {
+      const { data, request } = await openCall(options);
+      if (request.tool !== "list_projects") return reply(data, { ok: {} });
+      if (path === "/api/call/work") {
+        await slow.promise;
+        return reply(data, { ok: { projects: [] } });
+      }
+      return reply(data, { ok: { projects: [{ id: "/clock", name: "Clock" }] } });
+    },
+  });
+  try {
+    const { document } = phone;
+    phone.run(`
+      store.machines = ["work", "home"].map(id => ({id, name: id, status: {online: true}}));
+      for (const m of store.machines) links.set(m.id, link);
+      store.chats = [{machine: "home", project: {id: "/clock"}}];
+      route();
+    `);
+    document.querySelector(".project-chip").click();
+    [...document.querySelectorAll(".item-row")].find(row => row.textContent === "home").click();
+    const selected = () => document.querySelector(".project-chip").textContent;
+    await phone.waitFor(() => selected().includes("Clock"));
+    slow.resolve();
+    await Bun.sleep(20);
+    expect(selected()).toContain("Clock");
+  } finally {
+    await phone.close();
+  }
+});
+
 test("chat details show PR states, the context used, and the provider's usage limits", async () => {
   const details = {
     compactions: 0,
@@ -192,7 +226,6 @@ test("model selector opens the effort card, drills into searchable models, and u
   const modelCalls = [];
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",
-    html: '<div id="app"></div><div id="sheet-root"></div><div id="toasts"></div>',
     fetch: async (path, options, { openCall, reply, watch }) => {
       if (path.startsWith("/api/watch/")) {
         return watch(path, options, {

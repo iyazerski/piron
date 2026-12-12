@@ -1053,6 +1053,52 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
 }
 
 #[test]
+fn starting_a_chat_preserves_edits_in_the_composer_or_saved_draft() {
+    for navigate in [false, true] {
+        let (_rt, mut ui) = runtime(1120.0, Window::Main);
+        ui.update(|s, tx| {
+            s.new_chat();
+            let nav = s.chat().unwrap().nav;
+            s.composer_field().insert("First");
+            s.send(tx);
+            if navigate {
+                *s.composer_field() = TextEdit::new("Next question");
+                s.open_chat("other".into());
+            } else {
+                let clip = rune::ClipboardContent::default().with_files(["next.png".into()]);
+                assert!(s.paste(&clip, tx));
+                // Removing the link doesn't remove the attachment.
+                *s.composer_field() = TextEdit::new("First");
+            }
+            s.chat_created(
+                nav,
+                crate::data::Created {
+                    chat_id: "started".into(),
+                    send_error: None,
+                },
+                Pending {
+                    text: "First".into(),
+                    images: vec![],
+                    at: 1,
+                },
+                None,
+                vec![],
+            );
+            if navigate {
+                assert!(s.shows_chat("other"));
+                s.new_chat();
+                assert_eq!(s.composer_field().text, "Next question");
+            } else {
+                assert!(s.shows_chat("started"));
+                let page = s.chat().unwrap();
+                assert_eq!(page.attached.len(), 1);
+                assert_eq!(page.existing().unwrap().pending[0].text, "First");
+            }
+        });
+    }
+}
+
+#[test]
 fn sent_prompts_rise_into_place_and_keep_their_bubble_once_written() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.state.engine_up = true;

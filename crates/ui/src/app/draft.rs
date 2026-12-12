@@ -15,7 +15,7 @@ pub struct Draft {
     pub load: Load,
     pub creating: bool,
     pub project_menu: ProjectMenu,
-    saved_project: ProjectPick,
+    use_recent_project: bool,
 }
 
 #[derive(Default)]
@@ -64,15 +64,15 @@ impl Draft {
         Self {
             projects: Vec::new(),
             project_menu: ProjectMenu::default(),
-            project: match &project {
-                ProjectPick::Project(id) => Some(id.clone()),
+            use_recent_project: project == ProjectPick::Recent,
+            project: match project {
+                ProjectPick::Project(id) => Some(id),
                 ProjectPick::Recent | ProjectPick::NoProject => None,
             },
             model,
             reasoning,
             load: Load::Loading,
             creating: false,
-            saved_project: project,
         }
     }
 }
@@ -134,7 +134,7 @@ impl State {
                         }
                         got.projects.sort_by(|a, b| a.name.cmp(&b.name));
                         draft.projects = got.projects;
-                        if draft.saved_project == ProjectPick::Recent {
+                        if draft.use_recent_project {
                             draft.project = recent;
                         }
                         if !draft
@@ -186,7 +186,12 @@ impl State {
             model: draft.model.clone(),
             reasoning: draft.reasoning.clone(),
         };
-        let at = chrono::Utc::now().timestamp_millis();
+        let submitted_ids = page.attached.iter().map(|a| a.id).collect();
+        let pending = Pending {
+            text,
+            images: thumbs,
+            at: chrono::Utc::now().timestamp_millis(),
+        };
         self.api.call(
             "create_chat",
             args,
@@ -203,47 +208,60 @@ impl State {
                 };
                 s.prefs.borrow_mut().new_chat = pick;
                 s.save_prefs();
-                let Some(page) = s.page_at(nav) else {
-                    if let Some(why) = made.send_error {
-                        s.fail("Chat started, but the message wasn't sent", why);
-                        return;
-                    }
-                    s.drafts.remove("new");
-                    s.send_to_chat(made.chat_id, None, text, images, Vec::new(), at);
-                    return;
-                };
-                let left = std::mem::take(&mut page.composer.text);
-                // Also resets the caret, history, and marks.
-                page.composer.clear();
-                let attached = std::mem::take(&mut page.attached);
-                if let Some(why) = made.send_error {
-                    s.drafts.insert(
-                        made.chat_id.clone(),
-                        MessageDraft {
-                            text: left,
-                            attached,
-                        },
-                    );
-                    s.open_chat(made.chat_id);
-                    s.fail("Chat started, but the message wasn't sent", why);
-                    return;
-                }
-                let chat_id = made.chat_id.clone();
-                s.open_chat(made.chat_id);
-                let chat_nav = s.chat().map(|p| p.nav);
-                if let Some(chat) = s.chat_mut().and_then(|p| p.existing_mut()) {
-                    chat.page = Some(Vec::new());
-                    chat.top = Some(Top::new(at));
-                    chat.pending.push(Pending {
-                        text: text.clone(),
-                        images: thumbs,
-                        at,
-                    });
-                }
-                s.sync_tick();
-                s.send_to_chat(chat_id, chat_nav, text, images, attached, at);
+                s.chat_created(nav, made, pending, images, submitted_ids);
             },
         );
+    }
+
+    pub(super) fn chat_created(
+        &mut self,
+        nav: u64,
+        made: Created,
+        pending: Pending,
+        images: Option<Value>,
+        submitted_ids: Vec<u64>,
+    ) {
+        // The composer stays editable while the engine starts the session.
+        let unchanged = |draft: &MessageDraft| {
+            draft.text.trim() == pending.text
+                && draft.attached.iter().map(|a| a.id).eq(submitted_ids)
+        };
+        let at = pending.at;
+        let Some(page) = self.page_at(nav) else {
+            if let Some(why) = made.send_error {
+                self.fail("Chat started, but the message wasn't sent", why);
+                return;
+            }
+            if self.drafts.get("new").is_some_and(unchanged) {
+                self.drafts.remove("new");
+            }
+            self.send_to_chat(made.chat_id, None, pending.text, images, Vec::new(), at);
+            return;
+        };
+        let left = MessageDraft {
+            text: std::mem::take(&mut page.composer.text),
+            attached: std::mem::take(&mut page.attached),
+        };
+        let attached = if made.send_error.is_some() || !unchanged(&left) {
+            self.drafts.insert(made.chat_id.clone(), left);
+            Vec::new()
+        } else {
+            left.attached
+        };
+        self.open_chat(made.chat_id.clone());
+        if let Some(why) = made.send_error {
+            self.fail("Chat started, but the message wasn't sent", why);
+            return;
+        }
+        let text = pending.text.clone();
+        let chat_nav = self.chat().map(|p| p.nav);
+        if let Some(chat) = self.chat_mut().and_then(|p| p.existing_mut()) {
+            chat.page = Some(Vec::new());
+            chat.top = Some(Top::new(at));
+            chat.pending.push(pending);
+        }
+        self.sync_tick();
+        self.send_to_chat(made.chat_id, chat_nav, text, images, attached, at);
     }
 
     pub(super) fn refresh_catalog(&mut self) {
@@ -309,9 +327,15 @@ impl State {
     pub fn pick(&mut self, pick: Pick) {
         let Some(page) = self.chat_mut() else { return };
         let nav = page.nav;
-        let id = match &page.target {
-            Target::New(_) => return self.pick_draft(pick),
-            Target::Existing(chat) => chat.id.clone(),
+        let id = match &mut page.target {
+            Target::New(draft) => {
+                match pick {
+                    Pick::Model(model) => draft.model = Some(model),
+                    Pick::Reasoning(level) => draft.reasoning = Some(level),
+                }
+                return self.fit_draft();
+            }
+            Target::Existing(chat) => &chat.id,
         };
         let previous = page
             .info
@@ -354,17 +378,6 @@ impl State {
                 }
             },
         );
-    }
-
-    fn pick_draft(&mut self, pick: Pick) {
-        let Some(draft) = self.chat_mut().and_then(|p| p.draft_mut()) else {
-            return;
-        };
-        match pick {
-            Pick::Model(model) => draft.model = Some(model),
-            Pick::Reasoning(level) => draft.reasoning = Some(level),
-        }
-        self.fit_draft();
     }
 
     fn fit_draft(&mut self) {
@@ -451,7 +464,7 @@ impl State {
         };
         draft.project_menu.open = false;
         draft.project_menu.search.focused = false;
-        draft.saved_project = ProjectPick::from(project.clone());
+        draft.use_recent_project = false;
         if draft.project == project {
             return;
         }

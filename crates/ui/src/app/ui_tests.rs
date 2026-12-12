@@ -77,15 +77,25 @@ fn has_label(elements: &[ElementInfo], label: &str) -> bool {
     elements.iter().any(|e| e.label.as_deref() == Some(label))
 }
 
+fn by_text<'a>(elements: &'a [ElementInfo], text: &str) -> Option<&'a ElementInfo> {
+    elements.iter().find(|e| e.text.as_deref() == Some(text))
+}
+
 fn has_text(elements: &[ElementInfo], text: &str) -> bool {
-    elements.iter().any(|e| e.text.as_deref() == Some(text))
+    by_text(elements, text).is_some()
+}
+
+fn click_text(ui: &mut Runtime<State>, text: &str) {
+    let elements = ui.elements();
+    let el =
+        by_text(&elements, text).unwrap_or_else(|| panic!("missing element with text {text:?}"));
+    click(ui, el);
 }
 
 fn click_key(ui: &mut Runtime<State>, key: &str) {
-    let el = by_key(&ui.elements(), key)
-        .unwrap_or_else(|| panic!("missing element with key {key:?}"))
-        .clone();
-    click(ui, &el);
+    let elements = ui.elements();
+    let el = by_key(&elements, key).unwrap_or_else(|| panic!("missing element with key {key:?}"));
+    click(ui, el);
 }
 
 fn click_label(ui: &mut Runtime<State>, label: &str) {
@@ -260,23 +270,16 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     assert!(by_key(&picker, "provider-option-google-ai-ultra").is_none());
     click_key(&mut ui, "add-provider");
 
-    // Clicking Sign in on the merged Google row starts google-ai-ultra OAuth and renders info links.
-    let google_row = by_key(&ui.elements(), "featured-provider-google")
-        .unwrap()
-        .rect;
-    let google_sign_in = ui
-        .elements()
-        .into_iter()
-        .find(|e| {
-            e.label.as_deref() == Some("Sign in")
-                && e.rect[1] >= google_row[1] - 1.0
-                && e.rect[1] + e.rect[3] <= google_row[1] + google_row[3] + 1.0
-        })
+    let elements = ui.elements();
+    let google_row = by_key(&elements, "featured-provider-google").unwrap();
+    let google_sign_in = elements
+        .iter()
+        .find(|e| e.path.starts_with(&google_row.path) && e.label.as_deref() == Some("Sign in"))
         .expect("Google row offers Sign in via google-ai-ultra");
-    click(&mut ui, &google_sign_in);
+    click(&mut ui, google_sign_in);
     ui.update(|s, _| {
         let sign_in = &mut s.setup.tour.as_mut().unwrap().settings.accounts.sign_in;
-        sign_in.state.provider = Some("google-ai-ultra".into());
+        assert_eq!(sign_in.state.provider.as_deref(), Some("google-ai-ultra"));
         sign_in.state.browser = Some("https://accounts.google.com/auth".into());
         sign_in.state.note = Some("Requests follow Google's Unpaid Services terms.".into());
         sign_in.state.note_links = vec![crate::data::SignInLink {
@@ -318,8 +321,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
 
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::About);
+        s.open_settings_section(Section::About);
         s.setup.pi = PiState::Installed(PiInfo {
             version: "1.7.0".into(),
             location: "/Users/test/.pi/agent/bin/pi".into(),
@@ -329,10 +331,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     });
     settle(&mut ui);
     let elements = ui.elements();
-    let page = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("settings-about-page"))
-        .unwrap();
+    let page = by_key(&elements, "settings-about-page").unwrap();
     let in_page = |text: &str| {
         elements
             .iter()
@@ -352,36 +351,19 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         "disabled agent tools stay hidden on About"
     );
 
-    let setup_link = elements
-        .iter()
-        .find(|e| e.text.as_deref() == Some("Setup guide"))
-        .unwrap()
-        .clone();
-    let notes_link = elements
-        .iter()
-        .find(|e| e.text.as_deref() == Some("Release notes"))
-        .unwrap()
-        .clone();
-    let report_link = elements
-        .iter()
-        .find(|e| e.text.as_deref() == Some("Report a bug"))
-        .unwrap()
-        .clone();
+    let setup_link = by_text(&elements, "Setup guide").unwrap();
+    let notes_link = by_text(&elements, "Release notes").unwrap();
+    let report_link = by_text(&elements, "Report a bug").unwrap();
     assert!((setup_link.rect[1] - notes_link.rect[1]).abs() < 1.0);
     assert!((notes_link.rect[1] - report_link.rect[1]).abs() < 1.0);
 
-    let update = elements
-        .iter()
-        .find(|e| e.label.as_deref() == Some("Update pi"))
-        .unwrap()
-        .clone();
-    click(&mut ui, &update);
+    click_label(&mut ui, "Update pi");
     assert!(matches!(
         ui.state.setup.pi_update,
         Some(Update::Installing(ref version)) if version == "1.8.0"
     ));
 
-    click(&mut ui, &notes_link);
+    click_text(&mut ui, "Release notes");
     assert_eq!(
         ui.take_url_requests(),
         [format!(
@@ -390,7 +372,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         )]
     );
 
-    click(&mut ui, &report_link);
+    click_text(&mut ui, "Report a bug");
     let urls = ui.take_url_requests();
     assert!(
         urls.first().is_some_and(|url| url.starts_with(&format!(
@@ -428,12 +410,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     if cfg!(target_os = "macos") {
         assert!(has("cua-driver") && has("0.73.0"));
     }
-    let update_browse = updated
-        .iter()
-        .find(|e| e.label.as_deref() == Some("Update browse"))
-        .unwrap()
-        .clone();
-    click(&mut ui, &update_browse);
+    click_label(&mut ui, "Update browse");
     assert!(matches!(
         ui.state.settings_page().unwrap().tools.browser_update.state,
         Some(Update::Installing(ref version)) if version == "0.4.0"
@@ -452,15 +429,9 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
 
     ui.update(|s, _| s.setup.pi = PiState::Missing);
     settle(&mut ui);
-    let elements = ui.elements();
-    assert!(has_label(&elements, "Install pi"));
+    assert!(has_label(&ui.elements(), "Install pi"));
 
-    let open_setup = elements
-        .iter()
-        .find(|e| e.text.as_deref() == Some("Setup guide"))
-        .unwrap()
-        .clone();
-    click(&mut ui, &open_setup);
+    click_text(&mut ui, "Setup guide");
     assert!(ui.state.setup.tour.is_some());
     assert!(ui.state.settings_page().is_none());
 }
@@ -473,23 +444,14 @@ fn chat_code_cards_wrap_independently_and_copy_without_changing_source() {
         let mut prose_height = None;
         for role in [Role::User, Role::Assistant] {
             let (_rt, mut ui) = runtime(width, window);
-            let mut chat = Existing::new("test".into(), None);
-            chat.page = Some(vec![Message {
-                id: "message".into(),
+            show_message(
+                &mut ui,
                 role,
-                created_at: 0,
-                ended_at: 0,
-                status: MessageStatus::Complete,
-                parts: vec![Part::Text {
+                Part::Text {
                     text: source.clone(),
-                }],
-            }]);
-            ui.state.page = Page::Chat(Box::new(ChatPage::new(
-                0,
-                Target::Existing(chat),
+                },
                 TextEdit::default(),
-            )));
-            settle(&mut ui);
+            );
             let elements = ui.elements();
             let card = elements.iter().find(|e| e.role == "code").unwrap();
             assert_eq!(card.radius, 18.0);
@@ -541,10 +503,7 @@ fn chat_code_cards_wrap_independently_and_copy_without_changing_source() {
                     .iter()
                     .any(|e| e.label.as_deref() == Some("Copied"))
             );
-            assert_eq!(
-                clipboard.text().map(|text| text.to_string()),
-                Some(code.clone())
-            );
+            assert_eq!(clipboard.text().unwrap().as_str(), code);
             let chat = ui.state.chat().unwrap().existing().unwrap();
             assert_eq!(chat.messages().next().unwrap().text(), source);
         }
@@ -558,23 +517,14 @@ fn sent_messages_share_markdown_rendering_while_the_composer_keeps_source() {
         let mut rendered = None;
         for role in [Role::Assistant, Role::User] {
             let (_rt, mut ui) = runtime(width, window);
-            let mut chat = Existing::new("test".into(), None);
-            chat.page = Some(vec![Message {
-                id: "message".into(),
+            show_message(
+                &mut ui,
                 role,
-                created_at: 0,
-                ended_at: 0,
-                status: MessageStatus::Complete,
-                parts: vec![Part::Text {
+                Part::Text {
                     text: source.into(),
-                }],
-            }]);
-            ui.state.page = Page::Chat(Box::new(ChatPage::new(
-                0,
-                Target::Existing(chat),
+                },
                 TextEdit::new(source),
-            )));
-            settle(&mut ui);
+            );
             let elements = ui.elements();
             let composer = elements
                 .iter()
@@ -620,25 +570,9 @@ fn sent_messages_share_markdown_rendering_while_the_composer_keeps_source() {
             let chat = ui.state.chat().unwrap().existing().unwrap();
             assert_eq!(chat.messages().next().unwrap().text(), source);
 
-            let clipboard = rune::clipboard::memory();
-            ui.use_clipboard(&clipboard);
-            ui.update(|s, tx| {
-                s.chat_mut().unwrap().composer.focused = false;
-                tx.select_all_text("m-message");
-            });
-            settle(&mut ui);
-            assert!(ui.selected_text().is_some());
-            ui.key(rune::KeyEvent {
-                key: rune::Key::Command('c'),
-                mods: rune::Mods {
-                    cmd: true,
-                    ..Default::default()
-                },
-            });
-            settle(&mut ui);
-            let copied = clipboard.text().unwrap();
-            assert!(copied.contains("$review"));
-            assert!(!copied.contains("skill:"));
+            let copied = copy_whole_message(&mut ui);
+            assert!(copied.as_ref().contains("$review"));
+            assert!(!copied.as_ref().contains("skill:"));
 
             ui.update(|s, tx| {
                 s.engine_up = true;
@@ -747,24 +681,7 @@ fn skill_picker_reopens_and_navigates_from_the_visible_selection() {
 fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
     let url = "https://example.com/a_(b)?one=1&two=2";
     let source = format!("See ({url}). Or run `curl https://example.org`.");
-    let (_rt, mut ui) = runtime(1120.0, Window::Main);
-    let mut chat = Existing::new("test".into(), None);
-    chat.page = Some(vec![Message {
-        id: "message".into(),
-        role: Role::User,
-        created_at: 0,
-        ended_at: 0,
-        status: MessageStatus::Complete,
-        parts: vec![Part::Text {
-            text: source.clone(),
-        }],
-    }]);
-    ui.state.page = Page::Chat(Box::new(ChatPage::new(
-        0,
-        Target::Existing(chat),
-        TextEdit::default(),
-    )));
-    settle(&mut ui);
+    let (_rt, mut ui) = single_message_ui(Role::User, &source);
 
     let (x, y) = ui.find(url).expect("the sent URL is linked in place");
     ui.pointer_down(x, y);
@@ -778,20 +695,10 @@ fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
     let chat = ui.state.chat().unwrap().existing().unwrap();
     assert_eq!(chat.messages().next().unwrap().text(), source);
 
-    let composer = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("composer"))
-        .unwrap();
-    click(&mut ui, &composer);
+    click_key(&mut ui, "composer");
     ui.paste(url);
     settle(&mut ui);
-    let open = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.label.as_deref() == Some("Open link"))
-        .expect("a pasted URL can be opened from the composer");
-    click(&mut ui, &open);
+    click_label(&mut ui, "Open link");
     assert_eq!(ui.take_url_requests(), [url]);
     assert_eq!(ui.state.chat().unwrap().composer.text, url);
 }
@@ -941,25 +848,7 @@ fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
 fn sent_messages_start_at_the_top_then_follow_the_reply_unless_scrolled_up() {
     for (width, window) in [(420.0, Window::Quick), (1120.0, Window::Main)] {
         let (_rt, mut ui) = runtime(width, window);
-        ui.state.engine_up = true;
-        let mut chat = Existing::new("test".into(), None);
-        chat.page = Some(vec![Message {
-            id: "earlier".into(),
-            role: Role::Assistant,
-            created_at: 0,
-            ended_at: 0,
-            status: MessageStatus::Complete,
-            parts: vec![Part::Text {
-                text: "Earlier reply.\n\n".repeat(40),
-            }],
-        }]);
-        ui.state.page = Page::Chat(Box::new(ChatPage::new(
-            0,
-            Target::Existing(chat),
-            TextEdit::new("Next question"),
-        )));
-        settle(&mut ui);
-        ui.update(|s, tx| s.send(tx));
+        send_after_long_reply(&mut ui);
         settle(&mut ui);
         let elements = ui.elements();
         let viewport = elements
@@ -1219,9 +1108,7 @@ fn starting_a_chat_preserves_edits_in_the_composer_or_saved_draft() {
     }
 }
 
-#[test]
-fn sent_prompts_rise_into_place_and_keep_their_bubble_once_written() {
-    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+fn send_after_long_reply(ui: &mut Runtime<State>) {
     ui.state.engine_up = true;
     let mut chat = Existing::new("test".into(), None);
     chat.page = Some(vec![Message {
@@ -1239,8 +1126,14 @@ fn sent_prompts_rise_into_place_and_keep_their_bubble_once_written() {
         Target::Existing(chat),
         TextEdit::new("Next question"),
     )));
-    settle(&mut ui);
+    settle(ui);
     ui.update(|s, tx| s.send(tx));
+}
+
+#[test]
+fn sent_prompts_rise_into_place_and_keep_their_bubble_once_written() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    send_after_long_reply(&mut ui);
     let prompt = |ui: &Runtime<State>| {
         ui.elements()
             .into_iter()
@@ -1623,8 +1516,7 @@ fn pages_swap_without_showing_through_or_sliding() {
 fn phone_settings_stop_showing_progress_when_loading_fails() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Phone);
+        s.open_settings_section(Section::Phone);
         s.settings_page_mut().unwrap().settings = Some(test_settings());
     });
     settle(&mut ui);
@@ -1643,8 +1535,7 @@ fn phone_settings_stop_showing_progress_when_loading_fails() {
 fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Providers);
+        s.open_settings_section(Section::Providers);
         let page = s.settings_page_mut().unwrap();
         page.settings = Some(test_settings());
         page.accounts.list = Some(Ok(vec![crate::data::Account {
@@ -1705,8 +1596,7 @@ fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
 fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Providers);
+        s.open_settings_section(Section::Providers);
         let account = |provider: &str, name: &str, source: &str| crate::data::Account {
             provider: provider.into(),
             name: name.into(),
@@ -2055,8 +1945,7 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
 fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Mcp);
+        s.open_settings_section(Section::Mcp);
         let page = s.settings_page_mut().unwrap();
         page.mcp.op = super::settings::McpOp::Idle;
         page.mcp.list = Some(Ok(crate::data::McpList {
@@ -2280,8 +2169,7 @@ fn mcp_settings_shows_tool_counts_toggles_and_auth_controls() {
 fn mcp_settings_add_server_form_flow() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Mcp);
+        s.open_settings_section(Section::Mcp);
         let page = s.settings_page_mut().unwrap();
         page.mcp.op = super::settings::McpOp::Idle;
         page.mcp.list = Some(Ok(crate::data::McpList {
@@ -2387,8 +2275,7 @@ fn mcp_settings_add_server_form_flow() {
 fn skills_and_extensions_install_and_remove_packages() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Resources);
+        s.open_settings_section(Section::Resources);
         s.settings_page_mut().unwrap().resources = Some(Ok(vec![crate::data::Resource {
             kind: crate::data::ResourceKind::Extensions,
             name: "pi-tools".into(),
@@ -2461,8 +2348,7 @@ fn skills_and_extensions_install_and_remove_packages() {
 fn instructions_offer_other_agents_files_and_save_edits() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings();
-        s.show_settings_section(Section::Instructions);
+        s.open_settings_section(Section::Instructions);
         let editor = &mut s.settings_page_mut().unwrap().instructions;
         editor.busy = false;
         editor.loaded = Some(Ok(crate::data::Instructions {
@@ -2531,7 +2417,21 @@ fn instructions_offer_other_agents_files_and_save_edits() {
     assert!(ui.state.settings_page().unwrap().instructions.busy);
 }
 
-fn drag_and_copy(ui: &mut rune::Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+fn copy_whole_message(ui: &mut Runtime<State>) -> impl AsRef<str> + use<> {
+    ui.update(|s, tx| {
+        s.chat_mut().unwrap().composer.focused = false;
+        tx.select_all_text("m-message");
+    });
+    settle(ui);
+    assert!(ui.selected_text().is_some());
+    copy_selection(ui)
+}
+
+fn drag_and_copy(
+    ui: &mut Runtime<State>,
+    from: (f32, f32),
+    to: (f32, f32),
+) -> impl AsRef<str> + use<> {
     ui.pointer_move(from.0, from.1);
     ui.pointer_down(from.0, from.1);
     settle(ui);
@@ -2539,6 +2439,12 @@ fn drag_and_copy(ui: &mut rune::Runtime<State>, from: (f32, f32), to: (f32, f32)
     settle(ui);
     ui.pointer_up(to.0, to.1);
     settle(ui);
+    copy_selection(ui)
+}
+
+fn copy_selection(ui: &mut Runtime<State>) -> impl AsRef<str> + use<> {
+    let clipboard = rune::clipboard::memory();
+    ui.use_clipboard(&clipboard);
     ui.key(rune::KeyEvent {
         key: rune::Key::Command('c'),
         mods: rune::Mods {
@@ -2547,6 +2453,7 @@ fn drag_and_copy(ui: &mut rune::Runtime<State>, from: (f32, f32), to: (f32, f32)
         },
     });
     settle(ui);
+    clipboard.text().expect("copy wrote text to the clipboard")
 }
 
 fn single_message_ui(role: Role, source: &str) -> (tokio::runtime::Runtime, rune::Runtime<State>) {
@@ -2560,6 +2467,11 @@ fn single_message_ui(role: Role, source: &str) -> (tokio::runtime::Runtime, rune
 
 fn message_ui(role: Role, part: Part) -> (tokio::runtime::Runtime, rune::Runtime<State>) {
     let (rt, mut ui) = runtime(1120.0, Window::Main);
+    show_message(&mut ui, role, part, TextEdit::default());
+    (rt, ui)
+}
+
+fn show_message(ui: &mut Runtime<State>, role: Role, part: Part, composer: TextEdit) {
     let mut chat = Existing::new("test".into(), None);
     chat.page = Some(vec![Message {
         id: "message".into(),
@@ -2569,13 +2481,8 @@ fn message_ui(role: Role, part: Part) -> (tokio::runtime::Runtime, rune::Runtime
         status: MessageStatus::Complete,
         parts: vec![part],
     }]);
-    ui.state.page = Page::Chat(Box::new(ChatPage::new(
-        0,
-        Target::Existing(chat),
-        TextEdit::default(),
-    )));
-    settle(&mut ui);
-    (rt, ui)
+    ui.state.page = Page::Chat(Box::new(ChatPage::new(0, Target::Existing(chat), composer)));
+    settle(ui);
 }
 
 #[test]
@@ -2591,12 +2498,7 @@ fn clicking_a_tool_call_shows_the_whole_command() {
             calls: Vec::new(),
         },
     );
-    let group = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref() == Some("Ran 1 command"))
-        .unwrap();
-    click(&mut ui, &group);
+    click_text(&mut ui, "Ran 1 command");
     assert!(!has_text(&ui.elements(), command));
     let toggle = |ui: &mut Runtime<State>| {
         let els = ui.elements();
@@ -2604,9 +2506,8 @@ fn clicking_a_tool_call_shows_the_whole_command() {
         let head = els
             .iter()
             .find(|e| e.path.starts_with(&row.path) && e.key.as_deref() == Some("head"))
-            .unwrap()
-            .clone();
-        click(ui, &head);
+            .unwrap();
+        click(ui, head);
     };
     toggle(&mut ui);
     assert!(has_text(&ui.elements(), command));
@@ -2632,12 +2533,7 @@ fn partial_tool_output_stays_marked_until_the_final_result_arrives() {
             }],
         },
     );
-    let group = ui
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref() == Some("Ran 1 command"))
-        .unwrap();
-    click(&mut ui, &group);
+    click_text(&mut ui, "Ran 1 command");
     for running in [true, false] {
         ui.update(|s, _| {
             let chat = s.chat_mut().unwrap().existing_mut().unwrap();
@@ -2727,24 +2623,9 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
         Some("First line\nSecond line")
     );
 
-    let sel_clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&sel_clipboard);
-    ui.update(|s, tx| {
-        s.chat_mut().unwrap().composer.focused = false;
-        tx.select_all_text("m-message");
-    });
-    settle(&mut ui);
-    ui.key(rune::KeyEvent {
-        key: rune::Key::Command('c'),
-        mods: rune::Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    settle(&mut ui);
     assert_eq!(
-        sel_clipboard.text().as_deref().map(String::as_str),
-        Some("First line\nSecond line")
+        copy_whole_message(&mut ui).as_ref(),
+        "First line\nSecond line"
     );
 
     for (source, after_text, expected) in [
@@ -2796,19 +2677,14 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
             );
         }
 
-        let clipboard = rune::clipboard::memory();
-        ui.use_clipboard(&clipboard);
         let r1 = second.rect;
         let ra = after.rect;
-        drag_and_copy(
+        let copied = drag_and_copy(
             &mut ui,
             (r1[0] + 1.0, r1[1] + r1[3] / 2.0),
             (ra[0] + ra[2] - 1.0, ra[1] + ra[3] / 2.0),
         );
-        assert_eq!(
-            clipboard.text().as_deref().map(String::as_str),
-            Some(expected)
-        );
+        assert_eq!(copied.as_ref(), expected);
     }
 
     let (_rt_bold, bold_ui) = single_message_ui(Role::Assistant, "**$bold_skill**");
@@ -2853,25 +2729,7 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         Some(source.as_str())
     );
 
-    let sel_clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&sel_clipboard);
-    ui.update(|s, tx| {
-        s.chat_mut().unwrap().composer.focused = false;
-        tx.select_all_text("m-message");
-    });
-    settle(&mut ui);
-    ui.key(rune::KeyEvent {
-        key: rune::Key::Command('c'),
-        mods: rune::Mods {
-            cmd: true,
-            ..Default::default()
-        },
-    });
-    settle(&mut ui);
-    assert_eq!(
-        sel_clipboard.text().as_deref().map(String::as_str),
-        Some(source.as_str())
-    );
+    assert_eq!(copy_whole_message(&mut ui).as_ref(), source);
 
     let first = elements
         .iter()
@@ -2886,60 +2744,29 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
                     .is_some_and(|t| t.contains("Second") && t.contains("item"))
         })
         .expect("second list item");
-    let r0 = first.rect;
-    let r1 = second.rect;
+    let start = |e: &ElementInfo| (e.rect[0] + 1.0, e.rect[1] + e.rect[3] / 2.0);
+    let end = |e: &ElementInfo| (e.rect[0] + e.rect[2] - 1.0, e.rect[1] + e.rect[3] / 2.0);
+    let inside = |e: &ElementInfo| (e.rect[0] + 24.0, e.rect[1] + e.rect[3] / 2.0);
 
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
-        &mut ui,
-        (r0[0] + 1.0, r0[1] + r0[3] / 2.0),
-        (r0[0] + r0[2] - 1.0, r0[1] + r0[3] / 2.0),
-    );
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("1. **First** item")
-    );
+    let copied = drag_and_copy(&mut ui, start(first), end(first));
+    assert_eq!(copied.as_ref(), "1. **First** item");
 
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
-        &mut ui,
-        (r0[0] + 1.0, r0[1] + r0[3] / 2.0),
-        (r0[0] + 24.0, r0[1] + r0[3] / 2.0),
-    );
-    let copied = clipboard.text();
-    let copied = copied.as_deref().map(String::as_str).unwrap_or("");
+    let copied = drag_and_copy(&mut ui, start(first), inside(first));
+    let copied = copied.as_ref();
     assert!(
         !copied.is_empty() && !copied.starts_with("1. "),
         "copied={copied:?}"
     );
 
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
-        &mut ui,
-        (r0[0] + 1.0, r0[1] + r0[3] / 2.0),
-        (r1[0] + 24.0, r1[1] + r1[3] / 2.0),
-    );
-    let partial = clipboard.text();
-    let partial = partial.as_deref().map(String::as_str).unwrap_or("");
+    let partial = drag_and_copy(&mut ui, start(first), inside(second));
+    let partial = partial.as_ref();
     assert!(
         partial.starts_with("1. First item\n2. "),
         "partial multi-item selection keeps list markers: {partial:?}"
     );
 
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
-        &mut ui,
-        (r0[0] + 1.0, r0[1] + r0[3] / 2.0),
-        (r1[0] + r1[2] - 1.0, r1[1] + r1[3] / 2.0),
-    );
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("1. **First** item\n2. `Second` item")
-    );
+    let copied = drag_and_copy(&mut ui, start(first), end(second));
+    assert_eq!(copied.as_ref(), "1. **First** item\n2. `Second` item");
 
     let (_rt2, mut ui) = single_message_ui(
         Role::User,
@@ -2972,57 +2799,22 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         .find(|e| e.path.starts_with(&message.path) && e.text.as_deref() == Some("Second"))
         .expect("Second");
 
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
-        &mut ui,
-        (
-            inner_a.rect[0] + 1.0,
-            inner_a.rect[1] + inner_a.rect[3] / 2.0,
-        ),
-        (
-            inner_a.rect[0] + inner_a.rect[2] - 1.0,
-            inner_a.rect[1] + inner_a.rect[3] / 2.0,
-        ),
-    );
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("   - Inner A")
-    );
+    let copied = drag_and_copy(&mut ui, start(inner_a), end(inner_a));
+    assert_eq!(copied.as_ref(), "   - Inner A");
 
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
-        &mut ui,
-        (
-            inner_a.rect[0] + 1.0,
-            inner_a.rect[1] + inner_a.rect[3] / 2.0,
-        ),
-        (
-            inner_b.rect[0] + inner_b.rect[2] - 1.0,
-            inner_b.rect[1] + inner_b.rect[3] / 2.0,
-        ),
-    );
-    assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("   - Inner A\n   - Inner B")
-    );
+    let copied = drag_and_copy(&mut ui, start(inner_a), end(inner_b));
+    assert_eq!(copied.as_ref(), "   - Inner A\n   - Inner B");
 
     let marker_x = outer_li.rect[0] + (outer.rect[0] - outer_li.rect[0]) * 0.5;
     assert!(marker_x < outer.rect[0] - 1.0);
-    let clipboard = rune::clipboard::memory();
-    ui.use_clipboard(&clipboard);
-    drag_and_copy(
+    let copied = drag_and_copy(
         &mut ui,
         (marker_x, outer.rect[1] + outer.rect[3] / 2.0),
-        (
-            second.rect[0] + second.rect[2] - 1.0,
-            second.rect[1] + second.rect[3] / 2.0,
-        ),
+        end(second),
     );
     assert_eq!(
-        clipboard.text().as_deref().map(String::as_str),
-        Some("1. Outer\n   - Inner A\n   - Inner B\n2. Second")
+        copied.as_ref(),
+        "1. Outer\n   - Inner A\n   - Inner B\n2. Second"
     );
 }
 
@@ -3293,7 +3085,6 @@ fn engine_starting_blurs_window_and_hides_down_warnings() {
         "updated notice should wait until the engine finishes starting"
     );
 
-    // When startup fails and transitions to Down, show a single warning banner (not two).
     ui.update(|s, _| s.engine_changed(EngineState::Down));
     settle(&mut ui);
     let elements = ui.elements();
@@ -3309,7 +3100,6 @@ fn engine_starting_blurs_window_and_hides_down_warnings() {
         .count();
     assert_eq!(warnings, 2, "sidebar empty text and single warning banner");
 
-    // Once the engine connects, warnings clear and the updated notice appears.
     ui.update(|s, _| s.engine_changed(EngineState::Up));
     settle(&mut ui);
     let elements = ui.elements();

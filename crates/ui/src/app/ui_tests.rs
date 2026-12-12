@@ -2794,6 +2794,15 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
 }
 
 #[test]
+fn hiding_quick_window_cancels_dictation_while_awaiting_permission() {
+    let (_rt, mut ui) = runtime(420.0, Window::Quick);
+    ui.state.new_chat();
+    ui.state.chat_mut().unwrap().voice = Voice::Authorizing;
+    ui.state.hide();
+    assert!(matches!(ui.state.chat().unwrap().voice, Voice::Idle));
+}
+
+#[test]
 fn switching_windows_keeps_reading_position_when_scrolled_up() {
     let long_reply = |extra: usize| {
         let mut text = String::from("Opening paragraph of the reply.\n\n");

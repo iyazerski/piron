@@ -49,13 +49,13 @@ impl Watcher {
         let reported = dir
             .canonicalize()
             .with_context(|| format!("resolving {}", dir.display()))?;
+        let path = CFString::from_str(&reported.to_string_lossy());
         let shared = Arc::new(Shared {
-            reported: reported.clone(),
+            reported,
             given: dir.to_owned(),
             pending: Mutex::default(),
             notify: Notify::new(),
         });
-        let path = CFString::from_str(&reported.to_string_lossy());
         let paths = CFArray::from_retained_objects(&[path]);
         let mut context = FSEventStreamContext {
             version: 0,

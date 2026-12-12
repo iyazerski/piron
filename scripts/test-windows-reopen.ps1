@@ -51,6 +51,8 @@ try {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     New-Item -ItemType Directory -Path $env:PIRON_DIR | Out-Null
     $first = Start-Process $App -RedirectStandardError $stderr -PassThru
+    # Windows PowerShell needs a retained process handle to read ExitCode after a crash.
+    $null = $first.Handle
     if (!$first.WaitForInputIdle(30000)) { throw "The app did not finish starting its message loop" }
     Wait-For {
         $first.Refresh()
@@ -93,7 +95,10 @@ try {
             Write-Output "Window at failure: PID $($first.Id), visible Piron handle $([PironReopenWindow]::Find($first.Id)), .NET candidate handle $($first.MainWindowHandle), title $($first.MainWindowTitle), responding $($first.Responding)"
         }
     }
-    if (Test-Path $stderr) { Get-Content $stderr }
+    # Piron redirects stderr to app.log once it claims the instance.
+    foreach ($log in @($stderr, (Join-Path $env:PIRON_DIR "app.log"))) {
+        if (Test-Path $log) { Get-Content $log -Tail 120 }
+    }
     throw
 } finally {
     foreach ($process in @($second, $first)) {

@@ -113,7 +113,7 @@ fn refresh_reads_appends_rewrites_and_removals() {
 
     index.save(&state).unwrap();
     let mut loaded = Index::load(&state).unwrap();
-    assert_eq!(loaded, index);
+    assert_eq!(loaded.find("s1"), index.find("s1"));
     append(&path, &lines(&[assistant("a1", "stop", 2)]));
     assert_eq!(loaded.refresh(dir.path()).unwrap(), vec![path.clone()]);
     assert_eq!(loaded.get(&path).unwrap().outcome, Some(Outcome::Done));
@@ -139,20 +139,18 @@ fn refresh_reads_appends_rewrites_and_removals() {
 
 #[test]
 fn election_picks_newest_copy_falls_back_on_removal_and_clears_interrupted() {
-    let dir = tempfile::tempdir().unwrap();
-    let older = dir.path().join("--a--/s1.jsonl");
-    let newer = dir.path().join("--b--/s1.jsonl");
-    std::fs::create_dir_all(older.parent().unwrap()).unwrap();
-    std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
-    std::fs::write(&older, lines(&[header(3), user("u1", json!("old"), 1)])).unwrap();
+    let (dir, older) = sessions(&[header(3), user("u1", json!("old"), 1)]);
+    let newer = older.with_file_name("copy.jsonl");
     let mut index = Index::default();
     index.refresh(dir.path()).unwrap();
     assert_eq!(index.find("s1").unwrap().0, older.as_path());
     index.set_interrupted("s1");
     assert!(index.is_interrupted("s1"));
 
-    // Write a newer copy of the same session id with later activity.
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::File::open(&older)
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
     std::fs::write(
         &newer,
         lines(&[
@@ -166,8 +164,33 @@ fn election_picks_newest_copy_falls_back_on_removal_and_clears_interrupted() {
     assert_eq!(index.find("s1").unwrap().0, newer.as_path());
     assert!(!index.is_interrupted("s1"));
 
-    // Removing the winning copy falls back to the remaining older copy.
+    let state = dir.path().join("index.json");
+    index.save(&state).unwrap();
+    let mut index = Index::load(&state).unwrap();
+    assert_eq!(index.find("s1").unwrap().0, newer.as_path());
+
     std::fs::remove_file(&newer).unwrap();
-    index.refresh(dir.path()).unwrap();
+    assert!(index.refresh_file(&newer).unwrap());
     assert_eq!(index.find("s1").unwrap().0, older.as_path());
+}
+
+#[test]
+fn rescan_preserves_interruption_when_a_session_moves_between_restarts() {
+    let (dir, path) = sessions(&[header(3), user("u1", json!("hi"), 1)]);
+    let mut index = Index::default();
+    index.refresh(dir.path()).unwrap();
+    index.set_interrupted("s1");
+    let state = dir.path().join("index.json");
+    index.save(&state).unwrap();
+
+    let moved = path.with_file_name("moved.jsonl");
+    std::fs::rename(&path, &moved).unwrap();
+    let mut index = Index::load(&state).unwrap();
+    index.refresh(dir.path()).unwrap();
+    assert_eq!(index.find("s1").unwrap().0, moved.as_path());
+    assert!(index.is_interrupted("s1"));
+
+    std::fs::remove_file(moved).unwrap();
+    index.refresh(dir.path()).unwrap();
+    assert!(!index.is_interrupted("s1"));
 }

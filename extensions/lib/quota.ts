@@ -120,10 +120,11 @@ interface LiteLLMBudget { max_budget: number | null; spend: number; budget_durat
 async function litellm(_pi: ExtensionAPI, registry: Registry, model: Model<Api>): Promise<QuotaWindow[]> {
 	const auth = await registry.getApiKeyAndHeaders(model);
 	if (!auth.ok || !auth.apiKey) throw new Error("no LiteLLM key");
+	const signal = AbortSignal.timeout(TIMEOUT_MS);
 	const get = async <T>(path: string): Promise<T> => {
 		const response = await fetch(new URL(path, model.baseUrl), {
 			headers: { Authorization: `Bearer ${auth.apiKey}` },
-			signal: AbortSignal.timeout(TIMEOUT_MS),
+			signal,
 		});
 		if (!response.ok) throw new Error(`LiteLLM ${path} answered ${response.status}`);
 		return await response.json() as T;

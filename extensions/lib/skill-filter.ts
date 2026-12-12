@@ -96,11 +96,11 @@ function collectEntries(cwd: string): Set<string> {
 	return entries;
 }
 
-export function shouldIncludeSkill(filePath: string, cwd: string, entries?: Set<string>): boolean {
+function shouldIncludeSkill(filePath: string, cwd: string, entries: Set<string>): boolean {
 	const conditions = readConditions(filePath);
 	if (!conditions) return true;
 	if (conditions.cwd && !matchesCwd(cwd, conditions.cwd)) return false;
-	if (conditions.files && !matchesFiles(entries ?? collectEntries(cwd), conditions.files)) return false;
+	if (conditions.files && !matchesFiles(entries, conditions.files)) return false;
 	return true;
 }
 

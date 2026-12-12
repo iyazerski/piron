@@ -2495,6 +2495,53 @@ fn clicking_a_tool_call_shows_the_whole_command() {
 }
 
 #[test]
+fn partial_tool_output_stays_marked_until_the_final_result_arrives() {
+    let (_rt, mut ui) = message_ui(
+        Role::Assistant,
+        Part::Tool {
+            id: "outer".into(),
+            name: "agent".into(),
+            subject: None,
+            state: ToolState::Done,
+            calls: vec![crate::data::NestedCall {
+                id: "inner".into(),
+                name: "bash".into(),
+                subject: Some("cargo test".into()),
+                state: ToolState::Done,
+                error: None,
+            }],
+        },
+    );
+    let group = ui
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref() == Some("Ran 1 command"))
+        .unwrap();
+    click(&mut ui, &group);
+    for running in [true, false] {
+        ui.update(|s, _| {
+            let chat = s.chat_mut().unwrap().existing_mut().unwrap();
+            chat.tool_outputs.insert(
+                "outer".into(),
+                Some(Ok(crate::data::ToolOutput {
+                    args: serde_json::Value::Null,
+                    text: "test output".into(),
+                    truncated: false,
+                    running,
+                })),
+            );
+        });
+        settle(&mut ui);
+        let elements = ui.elements();
+        assert!(has_text(&elements, "test output"));
+        assert_eq!(
+            has_text(&elements, "Live snapshot. Close and reopen to refresh."),
+            running
+        );
+    }
+}
+
+#[test]
 fn failed_turns_point_bad_keys_to_model_providers() {
     let error = |error: &str| Part::Error {
         error: error.into(),

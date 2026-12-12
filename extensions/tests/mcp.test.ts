@@ -43,9 +43,30 @@ test("toggles enabled in mcp.json while preserving formatting and unrelated entr
 	}
 });
 
+const ctx = { cwd: "/", ui: { notify() {}, input: async () => undefined, select: async () => undefined } } as unknown as ExtensionCommandContext;
+
+test.each([
+	{ exposure: undefined, reauth: false },
+	{ exposure: "deferred", reauth: true },
+])("signInMcp reaches OAuth client registration with pending tools (%o)", async ({ exposure, reauth }) => {
+	const dir = await mkdtemp(join("/tmp", "pi-mcp-signin-test-"));
+	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("Registration denied", { status: 403 }) });
+	try {
+		process.env.PI_CODING_AGENT_DIR = dir;
+		const mcpServers = { sample: { url: server.url.href, exposure } };
+		await writeFile(join(dir, "mcp.json"), JSON.stringify({ mcpServers }));
+		await expect(signInMcp(ctx, dir, "sample", reauth)).rejects.toThrow("Registration denied");
+	} finally {
+		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+		await server.stop(true);
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test("signInMcp rejects disabled, stdio, static-header, and provider-auth servers", async () => {
 	const dir = await mkdtemp(join("/tmp", "pi-mcp-signin-test-"));
-	const ctx = { cwd: "/", ui: { notify() {}, input: async () => undefined, select: async () => undefined } } as unknown as ExtensionCommandContext;
 	try {
 		await writeFile(
 			join(dir, "mcp.json"),

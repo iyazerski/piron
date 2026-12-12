@@ -111,6 +111,10 @@ export async function signInMcp(
 			if (cmd === "mcp") mcpCommand = options;
 		},
 		getMcpServers: () => [],
+		registerPendingNamespace(_namespace: unknown, ready: Promise<unknown>) {
+			// No scripts wait for tools during sign-in. The MCP command reports connection errors.
+			void ready.catch(() => undefined);
+		},
 		registerTool(def: ToolDefinition) {
 			tools.set(def.name, def);
 		},

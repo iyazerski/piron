@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-use super::{Chat, Delivery, Engine, Prompt};
+use super::send::Prompt;
+use super::{Chat, Delivery, Engine};
 use crate::attachments::Attachment;
 use crate::skills;
 

@@ -1726,8 +1726,21 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     tool(&engine, "rename_chat", rename).await.unwrap();
     assert_eq!(engine.chats()[0].title.as_deref(), Some("Fix the build"));
     let file = dir.path().join(format!("sessions/--fake--/{id}.jsonl"));
-    let named = std::fs::read_to_string(file).unwrap();
-    assert!(named.contains(r#""name": "Fix the build""#), "{named}");
+    let chats = until(&engine, |c| {
+        c[0].summary.as_ref().unwrap().title.as_deref() == Some("Fix the build")
+    })
+    .await;
+    let leaf = &chats[0].summary.as_ref().unwrap().leaf;
+    append(
+        &file,
+        &json!({"type": "session_info", "id": "renamed", "parentId": leaf,
+                "timestamp": "2026-05-01T10:01:00.000Z", "name": "Terminal title"}),
+    );
+    let chats = until(&engine, |c| {
+        c[0].summary.as_ref().unwrap().title.as_deref() == Some("Terminal title")
+    })
+    .await;
+    assert_eq!(chats[0].title.as_deref(), Some("Terminal title"));
     let empty = json!({"chat": id, "title": " "});
     assert!(tool(&engine, "rename_chat", empty).await.is_err());
     let log = std::fs::read_to_string(dir.path().join("pi.log")).unwrap();

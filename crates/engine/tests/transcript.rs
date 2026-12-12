@@ -265,6 +265,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     let saved = transcripts
         .page(Some(&path), Tail::default(), &Window::Latest(40))
         .unwrap();
+    assert_eq!(saved.messages[1].ended_at, 3);
     let Part::Tool { calls, state, .. } = &saved.messages[1].parts[0] else {
         panic!("expected a tool")
     };
@@ -749,6 +750,33 @@ fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching
             ),
         ]
     );
+}
+
+#[test]
+fn extension_arguments_do_not_hide_the_assistant_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.jsonl");
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let reply = json!({"role":"assistant", "timestamp":2, "content":[
+        {"type":"text", "text":"Checking."},
+        {"type":"toolCall", "id":"c1", "name":"run", "arguments":{"command":["cargo", "test"]}}
+    ]});
+    let mut transcripts = Transcripts::default();
+    let tail = Tail {
+        streaming: Some(&reply),
+        ..Tail::default()
+    };
+    let live = transcripts.page(None, tail, &Window::Latest(1)).unwrap();
+    append(&path, &[message("a1", None, reply)]);
+    let saved = transcripts
+        .page(Some(&path), Tail::default(), &Window::Latest(1))
+        .unwrap();
+    for page in [live, saved] {
+        assert_eq!(page.messages[0].parts[0], text("Checking."));
+        assert!(
+            matches!(&page.messages[0].parts[1], Part::Tool { name, subject: None, .. } if name == "run")
+        );
+    }
 }
 
 #[test]

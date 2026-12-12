@@ -243,9 +243,11 @@ impl Transcripts {
                     .parse::<FullEntry>(path, i)?
                     .message
                     .unwrap_or_default();
-                let blocks = reply.content.as_array().into_iter().flatten();
-                if let Some(block) = blocks.into_iter().find(|b| b["id"] == call) {
-                    args = block["arguments"].clone();
+                if let Value::Array(mut blocks) = reply.content
+                    && let Some(block) = blocks.iter_mut().find(|b| b["id"] == call)
+                    && let Some(arguments) = block.get_mut("arguments")
+                {
+                    args = arguments.take();
                 }
                 break;
             }
@@ -272,7 +274,14 @@ impl Transcripts {
         };
         let entry: FullEntry = scan.parse(path, i)?;
         let content = entry.message.map_or(entry.content, |m| m.content);
-        Ok(output(&content).1.into_iter().nth(index))
+        let Value::Array(blocks) = content else {
+            return Ok(None);
+        };
+        Ok(blocks
+            .into_iter()
+            .filter(|b| b["type"] == "image")
+            .filter_map(|block| Image::deserialize(block).ok())
+            .nth(index))
     }
 
     fn scan(&mut self, path: &Path) -> Result<&mut Scan> {
@@ -772,11 +781,13 @@ fn read_piece(
     i: usize,
 ) -> Result<Option<Piece>> {
     let meta = &entries[i];
-    let stamp = meta.stamp.as_ref();
-    if stamp.is_some_and(|s| s.role() == "toolResult") {
+    if let Some(Stamp::Message { role, time, call }) = &meta.stamp
+        && role.as_ref() == "toolResult"
+    {
         let message = MessageView {
-            role: "toolResult".to_owned(),
-            tool_call_id: stamp.and_then(Stamp::call).map(Into::into),
+            role: role.to_string(),
+            timestamp: Some(*time),
+            tool_call_id: call.as_deref().map(Into::into),
             is_error: meta.failed,
             calls: meta.calls.clone(),
             ..MessageView::default()
@@ -984,9 +995,20 @@ struct Block {
 
 #[derive(Debug, Deserialize)]
 struct Arguments {
+    #[serde(default, deserialize_with = "string_argument")]
     path: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
     command: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
     pattern: Option<String>,
+}
+
+// Extension tools can use the same keys as built-ins with unrelated JSON types.
+fn string_argument<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) => Some(s),
+        _ => None,
+    })
 }
 
 impl<'de> Deserialize<'de> for Content {
@@ -1334,18 +1356,16 @@ fn tool_part(call: Block) -> Part {
 }
 
 fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
-    let arg = |field: fn(&Arguments) -> &Option<String>| args.and_then(|a| field(a).as_deref());
-    let (path, pattern) = (arg(|a| &a.path), arg(|a| &a.pattern));
-    // File subjects are also open targets; only presentation may shorten them.
-    if matches!(name, "read" | "write" | "edit") {
-        return path.filter(|path| !path.is_empty()).map(str::to_owned);
-    }
-    let subject = match (name, path, pattern) {
-        ("bash", ..) => arg(|a| &a.command).map(Cow::Borrowed),
-        ("ls", Some(path), _) => Some(Cow::Borrowed(path)),
-        ("grep", Some(path), Some(pattern)) => Some(Cow::Owned(format!("{pattern} in {path}"))),
-        ("grep" | "find", _, Some(pattern)) => Some(Cow::Borrowed(pattern)),
-        _ => None,
+    let args = args?;
+    let path = args.path.as_deref();
+    let subject = match name {
+        // File subjects are also open targets; only presentation may shorten them.
+        "read" | "write" | "edit" => return path.filter(|p| !p.is_empty()).map(str::to_owned),
+        "bash" => args.command.as_deref()?,
+        "ls" => path?,
+        "grep" if let Some(path) = path => &format!("{} in {path}", args.pattern.as_deref()?),
+        "grep" | "find" => args.pattern.as_deref()?,
+        _ => return None,
     };
-    subject.and_then(|s| clipped(&s, TOOL_CHARS))
+    clipped(subject, TOOL_CHARS)
 }

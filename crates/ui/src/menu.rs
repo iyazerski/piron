@@ -94,7 +94,6 @@ fn go_back(s: &mut State, _: &mut Tx) {
     }
 }
 
-/// Opens the other window: the main one from the quick window, and back.
 fn open_peer(s: &mut State, _: &mut Tx) {
     s.api.peer().update(|s, _| s.open());
 }
@@ -115,10 +114,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menus_build_for_both_windows() {
-        for window in [Window::Main, Window::Quick] {
-            assert!(!items(window, "ctrl+alt+space".parse().ok()).is_empty());
-            assert!(!items(window, None).is_empty());
+    fn menu_shortcuts_defer_to_the_window() {
+        let shortcut: Shortcut = "ctrl+alt+space".parse().unwrap();
+        let main = items(Window::Main, Some(shortcut.clone()));
+        assert!(
+            main.iter()
+                .any(|item| item.key_equivalent_shortcut() == Some(&shortcut))
+        );
+        for menu in [main, items(Window::Main, None), items(Window::Quick, None)] {
+            assert!(!menu.is_empty());
+            for item in menu {
+                if item.key_equivalent_shortcut().is_some() {
+                    assert!(item.is_keys_first(), "{} takes the shortcut", item.title());
+                }
+            }
         }
     }
 }

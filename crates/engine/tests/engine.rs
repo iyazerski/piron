@@ -9,6 +9,7 @@ use piron_engine::engine::{
 use piron_engine::seal::{Keys, Purpose};
 use piron_engine::server;
 use piron_engine::settings::{Notify, Settings};
+use piron_engine::sign_in::Target;
 use piron_engine::tools::{self, Tool};
 use piron_engine::transcript::{Part, Role, ToolState, Window};
 use serde_json::{Value, json};
@@ -55,9 +56,7 @@ esac
         secrets: SecretStore::File,
         gh,
     };
-    Engine::start(config)
-        .await
-        .unwrap_or_else(|e| panic!("{e:?}"))
+    Engine::start(config).await.unwrap()
 }
 
 async fn until(engine: &Engine, check: impl Fn(&[ChatInfo]) -> bool) -> Vec<ChatInfo> {
@@ -688,7 +687,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
         .iter()
         .find(|message| message.text == "steer this now")
         .unwrap();
-    let steer_id = steering.id.clone();
+    let steer_id = &steering.id;
     tool(
         &engine,
         "steer_queued_message",
@@ -724,8 +723,8 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
     let queued = frame["queued"].as_array().unwrap();
     assert_eq!(queued.len(), 3);
     assert_eq!(queued[0]["images"], 1);
-    let first = queued[0]["id"].clone();
-    let removed = queued[1]["id"].clone();
+    let first = &queued[0]["id"];
+    let removed = &queued[1]["id"];
     tool(
         &engine,
         "edit_queued_message",
@@ -903,26 +902,16 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
             .0,
         Delivery::Queued
     );
-    let mut changes = engine.subscribe_chat(&id).unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            let view = engine.view(&id, Window::Latest(40)).await.unwrap();
-            if view
-                .run
-                .as_ref()
-                .is_some_and(|run| run.steering == ["change direction"])
-            {
-                assert!(
-                    view.queued.is_empty(),
-                    "steering goes to pi, not the waiting queue"
-                );
-                break;
-            }
-            changes.changed().await.unwrap();
-        }
+    let view = view_until(&engine, &id, |view| {
+        view.run
+            .as_ref()
+            .is_some_and(|run| run.steering == ["change direction"])
     })
-    .await
-    .unwrap();
+    .await;
+    assert!(
+        view.queued.is_empty(),
+        "steering goes to pi, not the waiting queue"
+    );
     engine.interrupt(&id).await.unwrap();
     engine.shutdown().await.unwrap();
 }
@@ -1005,7 +994,7 @@ async fn chats_list_by_project_until_deleted() {
     assert!(!folder.join("b.jsonl").exists() && !copy.join("b.jsonl").exists());
     let index =
         piron_engine::index::Index::load(&engine.config().state_dir.join("index.json")).unwrap();
-    let moved = index.find("b").unwrap().0.to_owned();
+    let moved = index.find("b").unwrap().0;
     assert!(moved.exists());
     let moved_groups = groups(&engine, json!({})).await;
     assert_eq!(moved_groups.len(), 3);
@@ -1071,24 +1060,25 @@ async fn moving_a_chat_preserves_its_session_and_resumes_in_the_destination() {
     )
     .await
     .unwrap();
-    changed.changed().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), changed.changed())
+        .await
+        .expect("moving the chat must notify subscribers")
+        .unwrap();
     let listed = tool(&engine, "list_chats", json!({})).await.unwrap();
-    let cwd = destination.clone();
     assert_eq!(listed["total"], 1);
     assert_eq!(listed["chats"][0]["id"], id);
-    assert_eq!(listed["chats"][0]["cwd"], json!(cwd));
+    assert_eq!(listed["chats"][0]["cwd"], json!(destination));
     assert_eq!(listed["chats"][0]["title"], "Keep this title");
     assert!(!source.exists());
 
     let index =
         piron_engine::index::Index::load(&engine.config().state_dir.join("index.json")).unwrap();
     let (moved, _) = index.find(&id).unwrap();
-    let moved = moved.to_owned();
-    let contents = std::fs::read_to_string(&moved).unwrap();
+    let contents = std::fs::read_to_string(moved).unwrap();
     let (header, history) = contents.split_once('\n').unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(header).unwrap()["cwd"],
-        json!(cwd)
+        json!(destination)
     );
     assert_eq!(history, before.split_once('\n').unwrap().1);
     assert_eq!(
@@ -1104,11 +1094,11 @@ async fn moving_a_chat_preserves_its_session_and_resumes_in_the_destination() {
     )
     .await
     .unwrap();
-    assert_eq!(std::fs::read_to_string(&moved).unwrap(), contents);
+    assert_eq!(std::fs::read_to_string(moved).unwrap(), contents);
     engine.shutdown().await.unwrap();
 
     let restarted = self::engine(dir.path(), Duration::from_secs(60)).await;
-    assert_eq!(restarted.chats()[0].cwd, cwd);
+    assert_eq!(restarted.chats()[0].cwd, destination);
     restarted.send(&id, "edit", Vec::new()).await.unwrap();
     until(&restarted, |c| {
         c[0].status == Status::Idle && last_prompt(&c[0]) == Some("edit")
@@ -1117,7 +1107,7 @@ async fn moving_a_chat_preserves_its_session_and_resumes_in_the_destination() {
     assert!(destination.join("new.txt").exists());
     assert!(!original.join("new.txt").exists());
     assert!(
-        std::fs::read_to_string(&moved)
+        std::fs::read_to_string(moved)
             .unwrap()
             .starts_with(&contents)
     );
@@ -1139,6 +1129,18 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+fn committed_repo(dir: &Path) -> PathBuf {
+    let repo = dir.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    std::fs::write(repo.join("b.txt"), "one\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "secret.env\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "start"]);
+    repo
+}
+
 async fn turn_changes(engine: &Engine, id: &str, runs: usize) -> (Vec<Value>, Vec<Value>) {
     for _ in 0..250 {
         // Wait for both the removed snapshot and saved diff before reading the view.
@@ -1148,12 +1150,12 @@ async fn turn_changes(engine: &Engine, id: &str, runs: usize) -> (Vec<Value>, Ve
             .await
             .unwrap();
         let read = &view["read"];
-        let messages = read["messages"].as_array().unwrap().clone();
+        let messages = read["messages"].as_array().unwrap();
         let settled = view["chat"]["status"] == "idle";
-        let changes = read["turnChanges"].as_array().unwrap().clone();
+        let changes = read["turnChanges"].as_array().unwrap();
         let users = messages.iter().filter(|m| m["role"] == "user").count();
         if stored && settled && users == runs && !changes.is_empty() {
-            return (changes, messages);
+            return (changes.clone(), messages.clone());
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -1206,14 +1208,7 @@ async fn chat_changes_leave_out_what_the_chat_didnt_change() {
 #[tokio::test(flavor = "multi_thread")]
 async fn each_run_keeps_what_it_changed_without_touching_the_repo() {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("repo");
-    std::fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
-    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
-    std::fs::write(repo.join("b.txt"), "one\n").unwrap();
-    std::fs::write(repo.join(".gitignore"), "secret.env\n").unwrap();
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-qm", "start"]);
+    let repo = committed_repo(dir.path());
     std::fs::write(repo.join("b.txt"), "two\n").unwrap();
     git(&repo, &["add", "b.txt"]);
     let status = git(&repo, &["status", "--porcelain"]);
@@ -1343,14 +1338,7 @@ async fn each_run_keeps_what_it_changed_without_touching_the_repo() {
 #[tokio::test(flavor = "multi_thread")]
 async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("repo");
-    std::fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "-q"]);
-    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
-    std::fs::write(repo.join("b.txt"), "one\n").unwrap();
-    std::fs::write(repo.join(".gitignore"), "secret.env\n").unwrap();
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-qm", "start"]);
+    let repo = committed_repo(dir.path());
     std::fs::write(repo.join("b.txt"), "preexisting\n").unwrap();
     let objects = git(&repo, &["count-objects"]);
 
@@ -1718,7 +1706,10 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     let mut changes = engine.subscribe_models();
     let picked = json!({"chatModels": ["fake/quick"]});
     tool(&engine, "set_settings", picked).await.unwrap();
-    changes.changed().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .expect("changing the model picker must notify subscribers")
+        .unwrap();
     let models = tool(&engine, "list_models", json!({})).await.unwrap();
     assert_eq!(
         models["models"][0]["hidden"], true,
@@ -1885,20 +1876,12 @@ async fn switching_provider_unblocks_compaction_before_prompt_acceptance() {
         let (engine, id) = (engine.clone(), id.clone());
         tokio::spawn(async move { engine.send(&id, "compact-before-prompt", Vec::new()).await })
     };
-    let wait = async {
-        let mut changes = engine.subscribe_chat(&id).unwrap();
-        loop {
-            let log = std::fs::read_to_string(dir.path().join("pi.log")).unwrap();
-            if log.lines().any(|line| line == "compacting") {
-                break;
-            }
-            changes.changed().await.unwrap();
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(5), wait)
-        .await
-        .unwrap();
-    let compacting = engine.view(&id, Window::Latest(40)).await.unwrap();
+    let compacting = view_until(&engine, &id, |view| {
+        view.run
+            .as_ref()
+            .is_some_and(|run| run.compacting.is_some())
+    })
+    .await;
     assert_eq!(compacting.chat.status, Status::Working);
     assert_eq!(
         compacting.run.unwrap().compacting.as_deref(),
@@ -2426,7 +2409,7 @@ async fn the_socket_answers_calls_and_pushes_list_changes() {
     refused.clear();
     assert_eq!(huge_read.read_line(&mut refused).await.unwrap(), 0);
     let _ = writing.await;
-    let created = seen.iter().find(|r| r["id"] == 2).unwrap().clone();
+    let created = seen.iter().find(|r| r["id"] == 2).unwrap();
     assert_eq!(created["ok"]["delivery"], "run", "{created}");
     assert_eq!(created["ok"]["project"]["name"], "project");
 
@@ -2491,12 +2474,12 @@ async fn the_socket_answers_calls_and_pushes_list_changes() {
     let page = tool(&engine, "chat_view", json!({"chat": chat}))
         .await
         .unwrap();
-    let page = page["read"]["messages"].as_array().unwrap().clone();
+    let page = page["read"]["messages"].as_array().unwrap();
     let seen = read_until(&mut reader, |seen| {
-        replay(frames.iter().chain(seen)) == page
+        replay(frames.iter().chain(seen)).eq(page)
     })
     .await;
-    frames.extend(seen);
+    frames.extend(seen.into_iter().filter(|r| r["event"] == "chat"));
     assert!(
         frames.iter().any(|f| f["reset"] == false
             && f["messages"].as_array().unwrap().len() < f["ids"].as_array().unwrap().len()),
@@ -2526,21 +2509,19 @@ async fn the_socket_answers_calls_and_pushes_list_changes() {
     engine.shutdown().await.unwrap();
 }
 
-fn replay<'a>(frames: impl IntoIterator<Item = &'a Value>) -> Vec<Value> {
+fn replay<'a>(frames: impl IntoIterator<Item = &'a Value>) -> impl Iterator<Item = &'a Value> {
     let mut have = std::collections::HashMap::new();
-    let mut ids = Vec::new();
+    let mut ids: &[Value] = &[];
     for frame in frames.into_iter().filter(|r| r["event"] == "chat") {
         if frame["reset"] == true {
             have.clear();
         }
         for message in frame["messages"].as_array().unwrap() {
-            have.insert(message["id"].as_str().unwrap().to_owned(), message.clone());
+            have.insert(message["id"].as_str().unwrap(), message);
         }
-        ids = frame["ids"].as_array().unwrap().clone();
+        ids = frame["ids"].as_array().unwrap();
     }
-    ids.iter()
-        .map(|id| have[id.as_str().unwrap()].clone())
-        .collect()
+    ids.iter().map(move |id| have[id.as_str().unwrap()])
 }
 
 struct Handshake<'a>(&'a mut (String, Option<String>));
@@ -2561,12 +2542,16 @@ impl Callback for Handshake<'_> {
 type MacSocket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
 async fn accept_mac(listener: &TcpListener) -> (MacSocket, String, Option<String>) {
-    let (tcp, _) = listener.accept().await.unwrap();
-    let mut handshake = (String::new(), None);
-    let socket = tokio_tungstenite::accept_hdr_async(tcp, Handshake(&mut handshake))
-        .await
-        .unwrap();
-    (socket, handshake.0, handshake.1)
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut handshake = (String::new(), None);
+        let socket = tokio_tungstenite::accept_hdr_async(tcp, Handshake(&mut handshake))
+            .await
+            .unwrap();
+        (socket, handshake.0, handshake.1)
+    })
+    .await
+    .expect("the engine never connected to the relay")
 }
 
 async fn phone_link_until(engine: &Engine, wanted: impl Fn(&Value) -> bool) -> Value {
@@ -2589,12 +2574,8 @@ async fn to_mac(socket: &mut MacSocket, message: Value) {
     socket.send(Message::Text(text.into())).await.unwrap();
 }
 
-async fn from_mac(socket: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>) -> Value {
-    loop {
-        if let Message::Text(body) = socket.next().await.unwrap().unwrap() {
-            return serde_json::from_str(&body).unwrap();
-        }
-    }
+async fn from_mac(socket: &mut MacSocket) -> Value {
+    until_from_mac(socket, |_| true).await
 }
 
 fn sealed_call(phone: &Keys, id: u64, tool: &str, args: Value) -> (Value, [u8; 12]) {
@@ -2625,13 +2606,13 @@ fn opened_notice(phone: &Keys, notify: &Value) -> Value {
     serde_json::from_str(&opened.text).unwrap()
 }
 
-async fn until_from_mac(
-    socket: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
-    wanted: impl Fn(&Value) -> bool,
-) -> Value {
+async fn until_from_mac(socket: &mut MacSocket, wanted: impl Fn(&Value) -> bool) -> Value {
     let wait = async {
         loop {
-            let message = from_mac(socket).await;
+            let Message::Text(body) = socket.next().await.unwrap().unwrap() else {
+                continue;
+            };
+            let message = serde_json::from_str(&body).unwrap();
             if wanted(&message) {
                 return message;
             }
@@ -2762,10 +2743,17 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         .send(Message::Text(create.to_string().into()))
         .await
         .unwrap();
-    let made = until_from_mac(&mut socket, |m| m["id"] == 9).await;
+    // The relay sends the call reply and the input alert from independent tasks.
+    let reply = |m: &Value| m["id"] == 9;
+    let notice = |m: &Value| m["type"] == "notify";
+    let first = until_from_mac(&mut socket, |m| reply(m) || notice(m)).await;
+    let (made, asked) = if reply(&first) {
+        (first, until_from_mac(&mut socket, notice).await)
+    } else {
+        (until_from_mac(&mut socket, reply).await, first)
+    };
     let made = opened_reply(&phone, create_nonce, &made);
     let chat = made["ok"]["chatId"].as_str().unwrap().to_owned();
-    let asked = until_from_mac(&mut socket, |m| m["type"] == "notify").await;
     let asked = opened_notice(&phone, &asked);
     assert_eq!(
         (&asked["kind"], &asked["chat"]),
@@ -2774,10 +2762,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
     assert_eq!(asked["body"], "Needs your answer: Pick one");
     let args = json!({"chat": chat, "id": "d1", "value": "red"});
     let (answer, _) = sealed_call(&phone, 10, "respond_to_input", args);
-    socket
-        .send(Message::Text(answer.to_string().into()))
-        .await
-        .unwrap();
+    to_mac(&mut socket, answer).await;
     let finished = until_from_mac(&mut socket, |m| m["type"] == "notify").await;
     let finished = opened_notice(&phone, &finished);
     assert_eq!(
@@ -2786,10 +2771,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
     );
     let args = json!({"chat": chat, "request": {"action": "list"}});
     let (list_jobs, nonce) = sealed_call(&phone, 11, "background_job", args);
-    socket
-        .send(Message::Text(list_jobs.to_string().into()))
-        .await
-        .unwrap();
+    to_mac(&mut socket, list_jobs).await;
     let rejected = until_from_mac(&mut socket, |m| m["id"] == 11).await;
     assert_eq!(
         opened_reply(&phone, nonce, &rejected),
@@ -2816,10 +2798,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
 
     let again = json!({"tool": "create_chat", "args": project, "op": "op-1"});
     let (again, again_nonce) = sealed(&phone, 19, &again);
-    socket
-        .send(Message::Text(again.to_string().into()))
-        .await
-        .unwrap();
+    to_mac(&mut socket, again).await;
     let again = until_from_mac(&mut socket, |m| m["id"] == 19).await;
     assert_eq!(opened_reply(&phone, again_nonce, &again), made);
     let mut nonces = std::collections::BTreeMap::new();
@@ -2829,10 +2808,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         nonces.insert(id, nonce);
         let watch =
             json!({"type": "watch", "id": id, "sealed": {"phone": phone.phone, "data": data}});
-        socket
-            .send(Message::Text(watch.to_string().into()))
-            .await
-            .unwrap();
+        to_mac(&mut socket, watch).await;
     }
     let mut frames = std::collections::BTreeMap::new();
     while frames.len() < 2 {
@@ -2851,11 +2827,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         frames[&20]
     );
     assert_eq!(frames[&21], json!({"error": "no chat nope"}));
-    let unwatch = json!({"type": "unwatch", "id": 20});
-    socket
-        .send(Message::Text(unwatch.to_string().into()))
-        .await
-        .unwrap();
+    to_mac(&mut socket, json!({"type": "unwatch", "id": 20})).await;
 
     let (crash, _) = sealed_call(
         &phone,
@@ -2863,10 +2835,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         "send_message",
         json!({"chat": chat, "text": "crash"}),
     );
-    socket
-        .send(Message::Text(crash.to_string().into()))
-        .await
-        .unwrap();
+    to_mac(&mut socket, crash).await;
     let cut = until_from_mac(&mut socket, |m| m["type"] == "notify").await;
     let cut = opened_notice(&phone, &cut);
     assert_eq!(
@@ -2900,10 +2869,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
     phone_link_until(&engine, pairing("linked")).await;
     for (id, keys) in [(12, &second), (13, &phone)] {
         let (call, nonce) = sealed_call(keys, id, "list_chats", json!({}));
-        socket
-            .send(Message::Text(call.to_string().into()))
-            .await
-            .unwrap();
+        to_mac(&mut socket, call).await;
         let reply = until_from_mac(&mut socket, |m| m["id"] == id).await;
         assert_eq!(opened_reply(keys, nonce, &reply)["ok"]["total"], 1);
     }
@@ -2937,7 +2903,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
     let saved_replays = std::fs::read(&replay_path).unwrap();
     std::fs::remove_file(&replay_path).unwrap();
     std::fs::create_dir(&replay_path).unwrap();
-    let (blocked, _) = sealed_call(&phone, 23, "create_chat", project.clone());
+    let (blocked, _) = sealed_call(&phone, 23, "create_chat", project);
     to_mac(&mut socket, blocked).await;
     let blocked = until_from_mac(&mut socket, |m| m["id"] == 23).await;
     assert!(blocked["result"]["Err"].is_string(), "{blocked}");
@@ -3047,45 +3013,43 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
     engine.shutdown().await.unwrap();
 }
 
+async fn sign_in_until(engine: &Engine, target: Target, field: &str) -> Value {
+    let mut changes = engine.sign_in(target).subscribe();
+    let wait = async {
+        loop {
+            let args = match target {
+                Target::Accounts => json!({}),
+                Target::Mcp => json!({"target": "mcp"}),
+            };
+            let state = tool(engine, "sign_in_state", args).await.unwrap();
+            if !state[field].is_null() {
+                return state;
+            }
+            changes.changed().await.unwrap();
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .unwrap_or_else(|_| panic!("{target:?} sign-in never returned {field}"))
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let state_until = |check: fn(&Value) -> bool| {
-        let engine = engine.clone();
-        async move {
-            let mut changes = engine
-                .sign_in(piron_engine::sign_in::Target::Accounts)
-                .subscribe();
-            let wait = async {
-                loop {
-                    let state = tool(&engine, "sign_in_state", json!({})).await.unwrap();
-                    if check(&state) {
-                        return state;
-                    }
-                    changes.changed().await.unwrap();
-                }
-            };
-            tokio::time::timeout(Duration::from_secs(10), wait)
-                .await
-                .expect("the sign-in never got there")
-        }
-    };
-
-    let asked = |s: &Value| !s["prompt"].is_null();
-    let ended = |s: &Value| !s["result"].is_null();
+    let state_until = |field| sign_in_until(&engine, Target::Accounts, field);
     let answer =
         |state: &Value, value: &str| json!({"prompt": state["prompt"]["id"], "value": value});
 
     let args = json!({"provider": "fake", "apiKey": true});
     tool(&engine, "sign_in", args).await.unwrap();
-    let asking = state_until(asked).await;
+    let asking = state_until("prompt").await;
     assert_eq!(asking["prompt"]["kind"], "secret");
     assert_eq!(asking["prompt"]["message"], "Enter Fake API key");
     tool(&engine, "answer_sign_in", answer(&asking, "bad-key"))
         .await
         .unwrap();
-    let failed = state_until(ended).await;
+    let failed = state_until("result").await;
     assert_eq!(
         failed["result"],
         json!({"signedIn": false, "error": "that key is wrong"})
@@ -3094,7 +3058,7 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     tool(&engine, "sign_in", json!({"provider": "fake"}))
         .await
         .unwrap();
-    let asking = state_until(asked).await;
+    let asking = state_until("prompt").await;
     let code = json!({"code": "ABCD-1234", "url": "https://example.com/device", "open": false});
     assert_eq!(asking["deviceCode"], code);
     assert_eq!(asking["note"], "Requests follow Unpaid Services terms.");
@@ -3105,7 +3069,7 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     tool(&engine, "answer_sign_in", answer(&asking, "good-key"))
         .await
         .unwrap();
-    let done = state_until(ended).await;
+    let done = state_until("result").await;
     assert_eq!(done["result"]["signedIn"], true, "{done}");
     let accounts = tool(&engine, "list_accounts", json!({})).await.unwrap();
     assert_eq!(accounts[0]["provider"], "fake", "{accounts}");
@@ -3120,7 +3084,7 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     let new = tool(&engine, "sign_in", json!({"provider": "fake"}))
         .await
         .unwrap();
-    let asking = state_until(asked).await;
+    let asking = state_until("prompt").await;
     // A late cancel for a replaced sign-in leaves the new one alone.
     let late = json!({"attempt": old["attempt"]});
     let still = tool(&engine, "cancel_sign_in", late).await.unwrap();
@@ -3199,35 +3163,12 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     assert_eq!(enabled["servers"][0]["state"], "connected");
     assert_eq!(enabled["servers"][0]["tools"].as_array().unwrap().len(), 3);
 
-    let state_until = |check: fn(&Value) -> bool| {
-        let engine = engine.clone();
-        async move {
-            let mut changes = engine
-                .sign_in(piron_engine::sign_in::Target::Mcp)
-                .subscribe();
-            let wait = async {
-                loop {
-                    let state = tool(&engine, "sign_in_state", json!({"target": "mcp"}))
-                        .await
-                        .unwrap();
-                    if check(&state) {
-                        return state;
-                    }
-                    changes.changed().await.unwrap();
-                }
-            };
-            tokio::time::timeout(Duration::from_secs(10), wait)
-                .await
-                .expect("MCP sign-in never reached expected state")
-        }
-    };
-    let asked = |s: &Value| !s["prompt"].is_null();
-    let ended = |s: &Value| !s["result"].is_null();
+    let state_until = |field| sign_in_until(&engine, Target::Mcp, field);
 
     tool(&engine, "mcp_sign_in", json!({"server": "sentry"}))
         .await
         .unwrap();
-    let asking = state_until(asked).await;
+    let asking = state_until("prompt").await;
     assert_eq!(
         asking["browser"],
         "https://auth.example.com/authorize?server=sentry"
@@ -3240,7 +3181,7 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     )
     .await
     .unwrap();
-    let done = state_until(ended).await;
+    let done = state_until("result").await;
     assert_eq!(done["result"]["signedIn"], true, "{done}");
     assert!(done["revision"].as_u64().unwrap() > asking["revision"].as_u64().unwrap());
 
@@ -3259,7 +3200,7 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     )
     .await
     .unwrap();
-    let reauth = state_until(asked).await;
+    let reauth = state_until("prompt").await;
     tool(
         &engine,
         "answer_sign_in",
@@ -3267,7 +3208,7 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     )
     .await
     .unwrap();
-    let reauth_done = state_until(ended).await;
+    let reauth_done = state_until("result").await;
     assert_eq!(reauth_done["result"]["signedIn"], true, "{reauth_done}");
 
     let after_out = tool(&engine, "mcp_sign_out", json!({"server": "sentry"}))
@@ -3280,7 +3221,7 @@ async fn mcp_servers_toggle_sign_in_reauth_and_sign_out() {
     let started = tool(&engine, "mcp_sign_in", json!({"server": "sentry"}))
         .await
         .unwrap();
-    state_until(asked).await;
+    state_until("prompt").await;
     let cleared = tool(
         &engine,
         "cancel_sign_in",
@@ -3402,53 +3343,26 @@ async fn packages_install_and_remove_and_one_without_resources_is_taken_back() {
     engine.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn delete_racing_with_send_does_not_poison_engine() {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("repo");
-    std::fs::create_dir(&repo).unwrap();
-    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-pi.py");
-    let sessions = dir.path().join("sessions");
-    let wrapper = dir.path().join("pi");
-    let script = format!(
-        "#!/bin/sh\nFAKE_PI_STUBBORN=1 FAKE_PI_SESSIONS='{}' exec '{}' \"$@\"\n",
-        sessions.display(),
-        fake.display()
-    );
-    std::fs::write(&wrapper, script).unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let engine = Engine::start(Config {
-        pi: wrapper,
-        sessions_dir: sessions,
-        state_dir: dir.path().join("state"),
-        idle: Duration::from_secs(60),
-        grace: Duration::from_millis(200),
-        home: dir.path().to_owned(),
-        app: Some(dir.path().join("Piron.app")),
-        extensions: dir.path().join("extensions"),
-        secrets: SecretStore::File,
-        gh: dir.path().join("gh"),
-    })
-    .await
-    .unwrap();
-    let doomed = engine.create(&repo).await.unwrap();
-    let survivor = engine.create(&repo).await.unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let doomed = engine.create(dir.path()).await.unwrap();
+    let survivor = engine.create(dir.path()).await.unwrap();
 
-    // Hold ops in delete while stubborn pi waits out grace; send queues on the same ops mutex.
-    let deleting = {
-        let engine = engine.clone();
-        let id = doomed.clone();
-        tokio::spawn(async move { engine.delete(&id).await })
-    };
-    tokio::time::sleep(Duration::from_millis(40)).await;
-    let send_result = engine.send(&doomed, "too late", Vec::new()).await;
-    deleting.await.unwrap().unwrap();
+    // Poll delete first. On this single-thread runtime, send queues on the chat lock
+    // before the reaper can report pi's exit and let delete finish.
+    let (deleted, send_result) = tokio::join!(
+        biased;
+        engine.delete(&doomed),
+        engine.send(&doomed, "too late", Vec::new()),
+    );
+    deleted.unwrap();
     assert!(
         send_result.is_err(),
         "send to deleted chat should fail cleanly"
     );
 
-    // Global state mutex must stay healthy for other chats.
     assert!(engine.chats().iter().any(|c| c.id == survivor));
     engine
         .send(&survivor, "still works", Vec::new())

@@ -2,11 +2,12 @@
 
 importScripts("/seal.js");
 
-const SHELL = "piron-shell-v5";
-const FILES = ["/", "/app.css", "/app.js", "/seal.js", "/hljs.js", "/file-icons.js", "/provider-marks.js", "/icon.svg", "/icon-192.png", "/badge.png"];
+const SHELL = "piron-shell-v6";
+const FILES = ["/", "/app.css", "/icon.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(FILES)));
+  // The relay appends SCRIPTS from its embedded JavaScript routes.
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll([...FILES, ...SCRIPTS])));
   self.skipWaiting();
 });
 

@@ -81,7 +81,7 @@ impl Hub {
         }
     }
 
-    /// The phone's retry policy depends on these exact error strings (app.js RETRY).
+    /// The phone's retry policy depends on these exact error strings (transport.js RETRY).
     pub async fn call(&self, machine: &str, sealed: Sealed) -> Answer {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (calls, pending) = {

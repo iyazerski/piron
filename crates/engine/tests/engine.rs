@@ -2357,6 +2357,20 @@ async fn read_until(
     seen
 }
 
+#[tokio::test]
+async fn binding_replaces_only_a_stale_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("engine.sock");
+    std::fs::write(&path, b"keep").unwrap();
+    assert!(server::bind(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"keep");
+
+    std::fs::remove_file(&path).unwrap();
+    drop(server::bind(&path).unwrap());
+    let _listener = server::bind(&path).unwrap();
+    UnixStream::connect(&path).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_socket_answers_calls_and_pushes_list_changes() {
     let dir = tempfile::tempdir().unwrap();

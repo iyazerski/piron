@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-use super::{Chat, Engine, Prompt};
+use super::{Chat, Delivery, Engine, Prompt};
 use crate::attachments::Attachment;
 use crate::skills;
 
@@ -117,7 +117,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Keep a rejected draft available for retry.
     pub async fn steer_queued(&self, id: &str, message: &str) -> Result<()> {
         let stops = self.stops(id);
         let ops = self.ops(id)?;
@@ -132,14 +131,9 @@ impl Engine {
                 .cloned()
                 .context("this message has already started or was removed")?
         };
-        let result = self
-            .send_locked(id, Prompt::User(&draft.text, draft.images), stops)
-            .await;
-        self.finish_queued(id, message, &result);
-        result.map(|_| ())
+        self.send_queued(id, draft, stops).await.map(|_| ())
     }
 
-    /// Keep a rejected draft available for retry.
     pub async fn resume_queue(&self, id: &str) -> Result<()> {
         let stops = self.stops(id);
         let ops = self.ops(id)?;
@@ -182,27 +176,26 @@ impl Engine {
                 }
                 return Ok(());
             };
-            let result = self
-                .send_locked(id, Prompt::User(&draft.text, draft.images), stops)
-                .await;
-            self.finish_queued(id, &draft.id, &result);
-            let delivery = result?;
-            if delivery != super::Delivery::Handled {
+            if self.send_queued(id, draft, stops).await? != Delivery::Handled {
                 return Ok(());
             }
         }
     }
 
-    fn finish_queued(&self, id: &str, message: &str, result: &Result<super::Delivery>) {
+    /// Keep a rejected draft available for retry.
+    async fn send_queued(&self, id: &str, draft: Waiting, stops: u64) -> Result<Delivery> {
+        let result = self
+            .send_locked(id, Prompt::User(&draft.text, draft.images), stops)
+            .await;
         let mut state = self.state();
         if let Some(chat) = state.chats.get_mut(id) {
-            match result {
-                Ok(_) => chat.waiting.retain(|waiting| waiting.id != message),
+            match &result {
+                Ok(_) => chat.waiting.retain(|waiting| waiting.id != draft.id),
                 Err(error) => {
                     if let Some(waiting) = chat
                         .waiting
                         .iter_mut()
-                        .find(|waiting| waiting.id == message)
+                        .find(|waiting| waiting.id == draft.id)
                     {
                         waiting.error = Some(format!("{error:#}"));
                     }
@@ -210,6 +203,7 @@ impl Engine {
             }
             chat.changed();
         }
+        result
     }
 
     pub(super) fn resume_job(&self, id: &str, stops: u64, message: String) {
@@ -226,6 +220,10 @@ impl Engine {
                 return;
             }
             chat.job_results.push_back(message);
+            // Only a successful run or an explicit retry should advance user drafts.
+            if !chat.waiting.is_empty() {
+                return;
+            }
         }
         self.queue_soon(id);
     }

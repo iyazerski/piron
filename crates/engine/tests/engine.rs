@@ -841,13 +841,38 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
         failed.failure.as_deref(),
         Some("Auto-compaction failed: monthly spend limit")
     );
-    assert_eq!(failed.queued.len(), 1);
     assert_eq!(failed.queued[0].text, "after budget failure");
+    let mut alerts = engine.alerts();
+    job(
+        &engine,
+        &id,
+        json!({
+            "action": "start", "title": "Check build", "command": "true", "timeout_seconds": 5,
+            "on_success": {"notify_user": true, "resume_chat": "Review the result."},
+        }),
+    )
+    .await;
+    job_alert(&mut alerts).await;
+    let dispatched = view_until(&engine, &id, |view| view.queued.is_empty());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), dispatched)
+            .await
+            .is_err(),
+        "job completion must not restart a paused queue"
+    );
     tool(&engine, "resume_queue", json!({"chat": id}))
         .await
         .unwrap();
-    until(&engine, |c| {
-        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("after budget failure")
+    view_until(&engine, &id, |view| {
+        view.chat.status == Status::Idle
+            && last_prompt(&view.chat) == Some("after budget failure")
+            && view
+                .page
+                .messages
+                .iter()
+                .rev()
+                .find(|m| matches!(m.role, Role::User | Role::System))
+                .is_some_and(|m| m.role == Role::System)
     })
     .await;
 

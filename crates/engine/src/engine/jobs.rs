@@ -35,6 +35,15 @@ struct Registry {
     stopping: bool,
 }
 
+impl Registry {
+    fn job_mut(&mut self, chat: &str, id: &str) -> Result<&mut Job> {
+        self.jobs
+            .iter_mut()
+            .find(|job| job.chat == chat && job.info.id == id)
+            .context("no retained job with that ID in this chat")
+    }
+}
+
 #[derive(Debug)]
 struct Job {
     chat: String,
@@ -43,6 +52,14 @@ struct Job {
     truncated: bool,
     cancel: Option<oneshot::Sender<()>>,
     settled: watch::Receiver<bool>,
+}
+
+impl Job {
+    fn request_cancel(&mut self) -> bool {
+        self.cancel
+            .take()
+            .is_some_and(|cancel| cancel.send(()).is_ok())
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -146,9 +163,7 @@ impl Jobs {
     pub(super) fn cancel_chat(&self, chat: &str) {
         let mut registry = self.lock();
         for job in registry.jobs.iter_mut().filter(|job| job.chat == chat) {
-            if let Some(cancel) = job.cancel.take() {
-                let _ = cancel.send(());
-            }
+            job.request_cancel();
         }
     }
 
@@ -160,9 +175,7 @@ impl Jobs {
                 .jobs
                 .iter_mut()
                 .filter_map(|job| {
-                    if let Some(cancel) = job.cancel.take() {
-                        let _ = cancel.send(());
-                    }
+                    job.request_cancel();
                     matches!(job.info.outcome, Outcome::Running).then(|| job.settled.clone())
                 })
                 .collect::<Vec<_>>()
@@ -218,11 +231,7 @@ impl Engine {
                 Ok(serde_json::to_value(listed)?)
             }
             Request::Status { id } => {
-                let job = registry
-                    .jobs
-                    .iter_mut()
-                    .find(|job| job.chat == chat && job.info.id == id)
-                    .context("no retained job with that ID in this chat")?;
+                let job = registry.job_mut(chat, &id)?;
                 Ok(serde_json::json!({
                     "job": job.info,
                     "output": String::from_utf8_lossy(job.output.make_contiguous()),
@@ -230,15 +239,8 @@ impl Engine {
                 }))
             }
             Request::Cancel { id } => {
-                let job = registry
-                    .jobs
-                    .iter_mut()
-                    .find(|job| job.chat == chat && job.info.id == id)
-                    .context("no retained job with that ID in this chat")?;
-                let requested = job
-                    .cancel
-                    .take()
-                    .is_some_and(|cancel| cancel.send(()).is_ok());
+                let job = registry.job_mut(chat, &id)?;
+                let requested = job.request_cancel();
                 Ok(serde_json::json!({"job": job.info, "cancelRequested": requested}))
             }
             Request::Start {

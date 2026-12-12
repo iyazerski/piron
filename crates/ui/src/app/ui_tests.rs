@@ -1620,6 +1620,26 @@ fn pages_swap_without_showing_through_or_sliding() {
 }
 
 #[test]
+fn phone_settings_stop_showing_progress_when_loading_fails() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings();
+        s.show_settings_section(Section::Phone);
+        s.settings_page_mut().unwrap().settings = Some(test_settings());
+    });
+    settle(&mut ui);
+    assert!(ui.elements().iter().any(|e| e.role == "progressbar"));
+
+    ui.update(|s, _| {
+        s.settings_page_mut().unwrap().phone.error = Some("Engine offline".into());
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(has_text(&elements, "Engine offline"));
+    assert!(!elements.iter().any(|e| e.role == "progressbar"));
+}
+
+#[test]
 fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {

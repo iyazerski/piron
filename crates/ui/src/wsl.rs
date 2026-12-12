@@ -129,9 +129,10 @@ pub async fn inspect_pi() -> Result<Option<PiInfo>> {
         "set -eu\n{FIND_PI_SNIPPET}\n{}",
         r#"
 printf '%s\n' "$WSL_DISTRO_NAME"
-if pi_bin=$(find_pi); then
-    printf '%s\n' "$pi_bin"
-    "$pi_bin" --version 2>/dev/null || "${SHELL:-/bin/sh}" -ilc '"$1" --version' _ "$pi_bin" </dev/null
+if PIRON_PI=$(find_pi); then
+    printf '%s\n' "$PIRON_PI"
+    export PIRON_PI
+    "$PIRON_PI" --version 2>/dev/null || "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" --version' </dev/null
 fi
 "#
     );
@@ -148,13 +149,15 @@ fi
         bail!("couldn't check pi in WSL: {}", detail(&output));
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut lines = text.lines();
+    let mut lines = text.splitn(3, '\n');
     let distribution = lines.next().unwrap_or("").trim();
     let Some(path) = lines.next().map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    let rest: String = lines.collect::<Vec<_>>().join("\n");
-    let version = parse_version(&rest).context("pi --version printed no version")?;
+    let version = lines
+        .next()
+        .and_then(parse_version)
+        .context("pi --version printed no version")?;
     let location = if distribution.is_empty() {
         path.to_owned()
     } else {
@@ -228,7 +231,6 @@ exec "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" update --self' </dev/null
     run_pi_setup(None, script.as_bytes(), "pi update").await
 }
 
-/// Runs `script` in WSL to install or update pi, then checks the pi it left.
 async fn run_pi_setup(
     distribution: Option<&str>,
     script: &[u8],

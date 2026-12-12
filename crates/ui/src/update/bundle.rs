@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{REPO, curl};
+use super::{curl, release_base};
 
 const ASSET: &str = "Piron.zip";
 /// Keep this release-certificate requirement in sync with CI signing.
@@ -19,18 +19,14 @@ const SIGNER: &str = concat!(
 );
 
 pub fn install(version: &str) -> Result<PathBuf> {
-    ensure!(
-        super::newer(version, crate::VERSION)?,
-        "the requested update isn't newer than this app"
-    );
+    let base = release_base(version)?;
     let app = running_app()?;
     let parent = app.parent().context("the app has no folder")?;
     // Beside the app, so the swap is a rename on one volume.
-    let work = parent.join(format!(".piron-update-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
+    let work = parent.join(format!(".piron-update-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&work)
         .with_context(|| format!("Piron can't write to {}", parent.display()))?;
-    let result = unpack_and_swap(&app, &work, version);
+    let result = unpack_and_swap(&app, &work, &base);
     let _ = std::fs::remove_dir_all(&work);
     result.map(|()| app)
 }
@@ -57,8 +53,8 @@ fn running_app() -> Result<PathBuf> {
         .context("Piron isn't running from Piron.app, so it can't update itself")
 }
 
-fn unpack_and_swap(app: &Path, work: &Path, version: &str) -> Result<()> {
-    let url = format!("https://github.com/{REPO}/releases/download/v{version}/{ASSET}");
+fn unpack_and_swap(app: &Path, work: &Path, base: &str) -> Result<()> {
+    let url = format!("{base}/{ASSET}");
     let zip = curl(&["--max-filesize", "268435456", &url])?;
     let sum = curl(&["--max-filesize", "4096", &format!("{url}.sha256")])?;
     let expected = String::from_utf8_lossy(&sum);

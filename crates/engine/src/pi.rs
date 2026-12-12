@@ -197,7 +197,8 @@ impl Pi {
             env: Vec::new(),
             no_mcp: false,
         };
-        let (pi, _events) = Self::start(&options)?;
+        // Drop the receiver so queued events can't block stdout before a reply.
+        let (pi, _) = Self::start(&options)?;
         let calls = async {
             let mut answers = Vec::with_capacity(commands.len());
             for command in commands {

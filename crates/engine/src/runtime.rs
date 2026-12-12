@@ -13,7 +13,7 @@ pub struct Runtime {
     processes: BTreeMap<String, Process>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct Process {
     pid: u32,
     /// The process's start time, in the system's own unit; a reused pid is not the same process.
@@ -21,42 +21,43 @@ struct Process {
     running: bool,
 }
 
+impl Process {
+    fn is_alive(&self) -> bool {
+        start_time(self.pid) == Some(self.started)
+    }
+}
+
 impl Runtime {
     /// Reap a crashed engine's processes before reopening their sessions.
     pub async fn reap(path: &Path, grace: Duration) -> Result<(Self, Vec<String>)> {
         let leftovers: BTreeMap<String, Process> = piron_json_file::load(path)?.unwrap_or_default();
-        let alive: Vec<&Process> = leftovers
-            .values()
-            .filter(|process| start_time(process.pid) == Some(process.started))
-            .collect();
-        for process in &alive {
-            signal(process.pid, libc::SIGTERM);
+        let mut interrupted = Vec::new();
+        let mut alive = Vec::new();
+        for (session, process) in leftovers {
+            if process.running {
+                interrupted.push(session);
+            }
+            if process.is_alive() {
+                signal(process.pid, libc::SIGTERM);
+                alive.push(process);
+            }
         }
         let deadline = Instant::now() + grace;
-        while alive
-            .iter()
-            .any(|process| start_time(process.pid) == Some(process.started))
-            && Instant::now() < deadline
-        {
+        while Instant::now() < deadline && alive.iter().any(Process::is_alive) {
             tokio::time::sleep(POLL).await;
         }
-        for process in &alive {
-            if start_time(process.pid) == Some(process.started) {
+        for process in alive {
+            if process.is_alive() {
                 kill_group(process.pid);
             }
         }
-        let interrupted = leftovers
-            .iter()
-            .filter(|(_, process)| process.running)
-            .map(|(session, _)| session.clone())
-            .collect();
         Ok((Self::reset(path)?, interrupted))
     }
 
     pub(crate) fn recover_jobs(path: &Path) -> Result<Self> {
         let leftovers: BTreeMap<String, Process> = piron_json_file::load(path)?.unwrap_or_default();
         for process in leftovers.into_values() {
-            if start_time(process.pid) == Some(process.started) {
+            if process.is_alive() {
                 // Stop the whole job at once: ending only its shell could orphan the command.
                 kill_group(process.pid);
             }

@@ -23,13 +23,13 @@ const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron 
 const USAGE: &str = "usage: piron [--hidden]";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+    let mut args = std::env::args_os().skip(1);
+    let result = match (args.next().as_deref(), args.next()) {
         #[cfg(feature = "desktop")]
-        [] => app(false),
+        (None, None) => app(false),
         #[cfg(feature = "desktop")]
-        ["--hidden"] => app(true),
-        ["--version"] => {
+        (Some(arg), None) if arg == "--hidden" => app(true),
+        (Some(arg), None) if arg == "--version" => {
             println!(
                 "{}",
                 option_env!("PIRON_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
@@ -39,15 +39,15 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         // The state folder comes first, so the login shell can't move it away from
         // where `piron connect` looks.
-        ["engine"] => state_dir().and_then(|dir| {
+        (Some(arg), None) if arg == "engine" => state_dir().and_then(|dir| {
             // SAFETY: the engine's runtime, and so its threads, start after.
             unsafe { shell::adopt_login_env() };
             engine::run(dir)
         }),
         #[cfg(target_os = "linux")]
-        ["connect"] => state_dir().and_then(|dir| connect::run(&dir)),
+        (Some(arg), None) if arg == "connect" => state_dir().and_then(|dir| connect::run(&dir)),
         #[cfg(target_os = "macos")]
-        ["uninstall"] => uninstall(),
+        (Some(arg), None) if arg == "uninstall" => uninstall(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

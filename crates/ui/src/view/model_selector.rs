@@ -280,7 +280,7 @@ impl<'a> ModelSelector<'a> {
                     .hover(k.c.hover)
                     .press(k.c.pressed)
                     .focus_ring(2.0, 1.0, k.c.border_focus)
-                    .on_press_tx(toggle)
+                    .on_press(toggle)
             }
         };
 
@@ -390,7 +390,7 @@ impl<'a> ModelSelector<'a> {
         if self.mark_model.is_some() {
             header = header.child(el().size(13.0, 13.0).a11y_hidden());
         }
-        let header = header.on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        let header = header.on_press(move |s: &mut State, tx: &mut Tx| {
             if let Some(st) = access_models(s) {
                 st.show_models(current.as_deref());
             }
@@ -738,7 +738,7 @@ impl<'a> ModelSelector<'a> {
                                         st.highlight = Some(id_hover.clone());
                                     }
                                 })
-                                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                                .on_press(move |s: &mut State, tx: &mut Tx| {
                                     choose_model_option(
                                         s,
                                         &access_press,

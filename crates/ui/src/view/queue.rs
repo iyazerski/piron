@@ -1,4 +1,4 @@
-use rune::{Color, El, col, icon, row, text};
+use rune::{Color, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use super::icons;
@@ -110,7 +110,9 @@ pub fn view(page: &ChatPage, k: &Kit) -> Option<El> {
                             IconButton::new(&icons::EDIT)
                                 .variant(IconButtonVariant::GhostMuted)
                                 .label("Edit queued message")
-                                .on_press_tx(move |s: &mut State, tx| s.edit_queued(&edit_id, tx))
+                                .on_press(move |s: &mut State, tx: &mut Tx| {
+                                    s.edit_queued(&edit_id, tx)
+                                })
                                 .build(k),
                         )
                         .child(

@@ -1,22 +1,15 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use pulldown_cmark::Options;
 use rune::color::hex;
 use rune::{Color, Direction, El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::markdown::{MarkdownStyle, Syntax, TableShrink};
-use rune_kit::syntax::{self, SyntaxTheme};
+use rune_kit::markdown::{CodeFrame, MarkdownStyle, Syntax, TableShrink};
+use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown};
 
 use super::icons;
 use crate::app::{Existing, FileLinks, State};
 use crate::paths::expand_home;
-
-/// The Markdown options Rune's Markdown parses with, so source ranges found
-/// here match its own.
-pub const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
-    .union(Options::ENABLE_TABLES)
-    .union(Options::ENABLE_TASKLISTS);
 
 const PALETTE: [(Syntax, &str); 10] = [
     (Syntax::Keyword, "#c678dd"),
@@ -72,15 +65,16 @@ pub fn frames(md: Markdown, page: &Existing, k: &Kit, key: &str) -> Markdown {
             card(
                 &k,
                 &key,
-                frame.language,
-                frame.source,
+                frame,
                 wrapped.binary_search(&key).is_ok(),
                 copied.as_deref() == Some(&key),
             )
         })
 }
 
-fn card(k: &Kit, key: &str, language: Option<&str>, source: &str, wrap: bool, copied: bool) -> El {
+fn card(k: &Kit, key: &str, frame: &CodeFrame<'_>, wrap: bool, copied: bool) -> El {
+    let language = frame.language;
+    let source = frame.source;
     let toggle = key.to_owned();
     let copy_key = key.to_owned();
     let shown = source.strip_suffix('\n').unwrap_or(source);
@@ -121,7 +115,7 @@ fn card(k: &Kit, key: &str, language: Option<&str>, source: &str, wrap: bool, co
                 .control_size(ControlSize::Small)
                 .label(if copied { "Copied" } else { "Copy code" })
                 .help(if copied { "Copied" } else { "Copy code" })
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.copy_text(&copy_key, &copy, tx))
+                .on_press(move |s: &mut State, tx: &mut Tx| s.copy_text(&copy_key, &copy, tx))
                 .build(k)
                 .help_open(copied),
         );
@@ -130,14 +124,19 @@ fn card(k: &Kit, key: &str, language: Option<&str>, source: &str, wrap: bool, co
         .fold(SyntaxTheme::from_kit(k), |theme, &(kind, color)| {
             theme.with(kind, color)
         });
-    let spans = theme.spans(&syntax::highlight(language, shown), 0);
+    let highlighter = Highlighter::builtin();
+    let spans = if frame.open {
+        highlighter.certified_spans_streaming(language, shown, &theme, 0)
+    } else {
+        highlighter.certified_spans(language, shown, &theme, 0)
+    };
     // Keep wrapping flags and the scroll -> pad -> body path in both states so toggling wrap
     // rebreaks already-shaped lines in place and keeps the body's NodeId (preserving selection).
     let body = text(shown)
         .by_line()
         .wrap_anywhere()
         .wrap_greedy()
-        .spans(spans)
+        .spans_certified(spans)
         .font(TextStyle {
             size: 13.0,
             line_height: 20.0,

@@ -1,4 +1,4 @@
-// Run: bun make_provider_marks.ts <rune checkout>/themes/opencode/src/provider_icons.rs
+// Run: bun make_provider_marks.ts <rune checkout>/themes/opencode/src/provider_icons/catalog.rs
 
 const PROVIDERS = [
   "anthropic", "openai", "google", "xai", "mistral", "deepseek", "groq", "openrouter", "amazon-bedrock",
@@ -8,9 +8,11 @@ const PROVIDERS = [
 ];
 
 const src = await Bun.file(process.argv[2]).text();
+const bodies = new Map([...src.matchAll(/const (BODY_\w+): &str = r##"([\s\S]*?)"##/g)].map(m => [m[1], m[2]]));
 const marks: Record<string, [number, string]> = {};
-for (const m of src.matchAll(/static \w+: Icon = Icon \{\s*name: "([^"]*)",\s*view: ([\d.]+),\s*body: r##"([\s\S]*?)"##/g)) {
-  if (PROVIDERS.includes(m[1])) marks[m[1]] = [Number(m[2]), m[3]];
+for (const m of src.matchAll(/static \w+: Icon =\s*Icon \{\s*name: "([^"]*)",\s*view: ([\d.]+),\s*body: (?:r##"([\s\S]*?)"##|(BODY_\w+))/g)) {
+  const body = m[3] ?? bodies.get(m[4]);
+  if (body && PROVIDERS.includes(m[1])) marks[m[1]] = [Number(m[2]), body];
 }
 const missing = PROVIDERS.filter(p => !marks[p]);
 if (missing.length) throw new Error(`no marks for ${missing.join(", ")}`);

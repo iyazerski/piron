@@ -180,7 +180,7 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         let jump = IconButton::new(&icons::CHEV_DOWN)
             .variant(IconButtonVariant::Neutral)
             .label("Scroll to bottom")
-            .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            .on_press(|s: &mut State, tx: &mut Tx| {
                 if let Some(chat) = s.chat_mut().and_then(ChatPage::existing_mut) {
                     chat.top = None;
                 }
@@ -1037,11 +1037,12 @@ fn prose(
     let mut md = Markdown::new(shown.into_owned())
         .style(style.clone())
         .streaming(streaming)
+        .streaming_motion(false)
         .wrap_anywhere(true)
         .hard_breaks(hard_breaks)
         .selectable(true)
-        // Use Rune's source copy when unmodified; otherwise map selections back to the original
-        // Markdown so synthetic list-exit blank lines never leak to the clipboard.
+        // Even with InputTransform, Rune copies whole blocks across a list exit,
+        // including earlier unselected items. Map these selections ourselves.
         .copy_source(!modified)
         .link_style({
             let color = k.c.text_accent;
@@ -1156,7 +1157,7 @@ fn thinking(page: &Existing, k: &Kit, key: &str, text_in: &str, live: bool) -> E
         .radius(6.0)
         .shrink()
         .hover_group()
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(anchor.clone());
             toggle_group(s, &toggle, open);
         });
@@ -1233,7 +1234,7 @@ fn footer(page: &Existing, k: &Kit, m: &Message) -> El {
                 } else {
                     "Copy the answer"
                 })
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| s.copy_message(&id, tx))
+                .on_press(move |s: &mut State, tx: &mut Tx| s.copy_message(&id, tx))
                 .build(k)
                 .help_open(copied),
         );
@@ -1502,7 +1503,7 @@ fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bo
     )
     .key("head")
     .hover_group()
-    .on_press_tx({
+    .on_press({
         let anchor = anchor.clone();
         move |s: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(anchor.clone());
@@ -1567,7 +1568,7 @@ fn thought_row(k: &Kit, key: &str, text_in: &str, live: bool, open: bool, last: 
     )
     .key("head")
     .hover_group()
-    .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+    .on_press(move |s: &mut State, tx: &mut Tx| {
         tx.keep_on_screen(anchor.clone());
         toggle_group(s, &toggle, open);
     });
@@ -1660,7 +1661,7 @@ fn file_badge(k: &Kit, path: &str, failed: bool) -> El {
         .role("link")
         .label(format!("Open {name}"))
         .help(path)
-        .on_press_tx(move |s: &mut State, tx| s.open_chat_file(&open, tx))
+        .on_press(move |s: &mut State, tx: &mut Tx| s.open_chat_file(&open, tx))
         .child(
             rune::el()
                 .size(20.0, 20.0)

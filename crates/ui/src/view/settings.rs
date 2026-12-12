@@ -344,7 +344,7 @@ fn sign_in_button(
 ) -> El {
     Button::new(label)
         .variant(variant)
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+        .on_press(move |s: &mut State, tx: &mut Tx| {
             if let Some(id) = &choose {
                 s.choose_provider(id);
             }
@@ -917,7 +917,7 @@ fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
+                    .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(&code))
                     .build(k),
             );
         rows.push(inline_row(info, buttons));
@@ -1042,7 +1042,7 @@ fn resources(page: &SettingsPage, k: &Kit) -> El {
                 .icon(&icons::PLUS)
                 .variant(ButtonVariant::Ghost)
                 .disabled(page.resource_saving)
-                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     s.open_add_package(kind);
                     tx.scroll_into_view("package-add-form");
                 })
@@ -1364,7 +1364,7 @@ fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
             .icon(&icons::PLUS)
             .variant(ButtonVariant::Ghost)
             .disabled(busy_all)
-            .on_press_tx(|s: &mut State, tx: &mut Tx| {
+            .on_press(|s: &mut State, tx: &mut Tx| {
                 s.open_add_mcp_server();
                 tx.scroll_into_view("mcp-add-form");
             })
@@ -2243,7 +2243,7 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
             .child(
                 Button::new("Copy code")
                     .variant(ButtonVariant::Neutral)
-                    .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&code_copy))
+                    .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(&code_copy))
                     .build(k),
             );
         let info = col()
@@ -2539,7 +2539,7 @@ fn pairing_block(page: &SettingsPage, pairing: &Pairing, k: &Kit) -> El {
             let copy = Button::new("Copy link")
                 .variant(ButtonVariant::Neutral)
                 .help("Copy the pairing link to paste into Piron on your phone")
-                .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&link))
+                .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(&link))
                 .build(k);
             col()
                 .items_center()
@@ -2693,7 +2693,7 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> Option<El> {
                     .child(
                         Button::new("Update now")
                             .variant(ButtonVariant::Contrast)
-                            .on_press_tx(State::install_update)
+                            .on_press(State::install_update)
                             .build(k),
                     ),
                 accent,

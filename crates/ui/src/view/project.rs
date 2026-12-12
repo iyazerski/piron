@@ -258,7 +258,7 @@ fn action(
     )
     .key(id)
     .label(label)
-    .on_press_tx(move |s: &mut State, tx| choose(s, id, tx))
+    .on_press(move |s: &mut State, tx: &mut Tx| choose(s, id, tx))
 }
 
 fn search_field(s: &mut State) -> &mut TextEdit {

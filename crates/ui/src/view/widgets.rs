@@ -3,10 +3,10 @@ use std::sync::LazyLock;
 
 use rune::color::hex;
 use rune::{
-    Color, Cycle, El, ScrollSpec, Span, Spring, SpringPair, TextStyle, Transition, col, el, icon,
-    rich, row, text, tok,
+    Color, El, ScrollSpec, Span, Spring, SpringPair, TextStyle, Transition, col, el, icon, rich,
+    row, text, tok,
 };
-use rune_kit::{IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle};
+use rune_kit::{IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle, Spinner};
 
 use super::icons;
 use crate::app::State;
@@ -37,7 +37,7 @@ pub fn swap() -> Transition {
 
 /// Keys a whole page so Rune swaps it rather than springing its unkeyed parts from the last
 /// page's layout.
-pub fn page(el: El, key: impl Into<String>) -> El {
+pub fn page(el: El, key: impl rune::IntoMemoKey) -> El {
     el.key(key).transition(swap())
 }
 
@@ -160,33 +160,9 @@ pub fn dot(color: Color) -> El {
     el().size(7.0, 7.0).radius(3.5).fill(color)
 }
 
-const BUSY_STEP: f32 = 0.4;
-const BUSY_STOPS: &[(f32, f32)] = &[(0.0, 1.0), (0.333, 1.0), (0.334, 0.3), (1.0, 0.3)];
-
-/// Stepped dots avoid the kit spinner's 60 Hz redraw loop.
 pub fn busy(size: f32, k: &Kit) -> El {
-    let side = size / 3.6;
-    let dots = (0..3).map(|i| {
-        el().key(format!("busy{i}"))
-            .size(side, side)
-            .radius(side / 2.0)
-            .fill(k.c.std_text)
-            .a11y_hidden()
-            .cycle(Cycle {
-                period: 3.0 * BUSY_STEP,
-                phase: i as f32 / 3.0,
-                stops: BUSY_STOPS,
-                still: 0.6,
-                fps: 2.0 / BUSY_STEP,
-            })
-    });
-    row()
-        .role("progressbar")
-        .label("Loading")
-        .size(size, size)
-        .gap(side * 0.3)
-        .center_y()
-        .children(dots)
+    // Cap redraws when Rune can't offload the spinner to Core Animation.
+    Spinner::new().size(size).fps(5.0).build(k)
 }
 
 pub fn diff_stats(k: &Kit, additions: u64, deletions: u64) -> El {
@@ -205,7 +181,7 @@ pub fn diff_stats(k: &Kit, additions: u64, deletions: u64) -> El {
     })
 }
 
-pub fn faint(k: &Kit, s: impl Into<String>) -> El {
+pub fn faint(k: &Kit, s: impl rune::IntoTextStr) -> El {
     text(s)
         .font(k.ty.text_small)
         .color(k.c.text_muted)

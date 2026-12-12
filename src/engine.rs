@@ -57,14 +57,14 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     tokio::spawn(piron_engine::agent_tools::ensure_search_tools(agent_dir));
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
-    tokio::select! {
-        result = server::serve(engine.clone(), listener) => result?,
-        _ = term.recv() => {}
-        _ = int.recv() => {}
-    }
+    let served = tokio::select! {
+        result = server::serve(engine.clone(), listener) => result,
+        _ = term.recv() => Ok(()),
+        _ = int.recv() => Ok(()),
+    };
     // New clients get refused at once, rather than wait on a stopping engine.
     drop(std::fs::remove_file(&socket));
-    engine.shutdown().await
+    served.and(engine.shutdown().await)
 }
 
 pub fn bundle_of(exe: &Path) -> Option<&Path> {

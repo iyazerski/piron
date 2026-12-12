@@ -1,5 +1,4 @@
-//! pi emits no entry ids and may report messages before their file writes.
-//! Match the live tail to persisted messages by role and timestamp.
+//! pi can report messages before writing them to the session file.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -48,10 +47,6 @@ pub struct Run {
 impl Live {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn apply(&mut self, event: Event) -> bool {
-        self.fold(event)
     }
 
     pub fn clear_messages(&mut self) {
@@ -118,7 +113,7 @@ impl Live {
         self.failure.as_deref()
     }
 
-    fn fold(&mut self, event: Event) -> bool {
+    pub fn apply(&mut self, event: Event) -> bool {
         match event {
             Event::AgentStart => {
                 self.working = true;
@@ -190,7 +185,11 @@ impl Live {
                 }
                 self.tools.insert(
                     tool_call_id,
-                    json!({"toolName": tool_name, "args": args, "partialResult": null}),
+                    Value::from_iter([
+                        ("toolName", Value::String(tool_name)),
+                        ("args", args),
+                        ("partialResult", Value::Null),
+                    ]),
                 );
             }
             Event::ToolExecutionUpdate {
@@ -313,9 +312,15 @@ fn update_block(message: &mut Value, mut update: Value) -> bool {
         "text_delta" => append(block, "text", &update),
         "thinking_delta" => append(block, "thinking", &update),
         "toolcall_delta" => append(block, "partialArguments", &update),
-        "text_end" => *block = json!({"type": "text", "text": update["content"].take()}),
+        "text_end" => {
+            *block =
+                Value::from_iter([("type", "text".into()), ("text", update["content"].take())]);
+        }
         "thinking_end" => {
-            *block = json!({"type": "thinking", "thinking": update["content"].take()})
+            *block = Value::from_iter([
+                ("type", "thinking".into()),
+                ("thinking", update["content"].take()),
+            ]);
         }
         "toolcall_end" => *block = update["toolCall"].take(),
         _ => return false,

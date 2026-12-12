@@ -18,12 +18,13 @@ test("stages explicit GUI inputs privately, exports outputs, and cleans staging"
 			expect(await readFile(artifacts.inputs[0].staged, "utf8")).toBe("upload");
 			expect((await stat(artifacts.directory)).mode & 0o777).toBe(0o700);
 			expect((await stat(artifacts.inputs[0].staged)).mode & 0o777).toBe(0o600);
-			const screenshot = join(artifacts.directory, "outputs", "screen.png");
+			const screenshot = join(artifacts.directory, "outputs", "price-$$.png");
 			await writeFile(screenshot, "image");
 			const report = await artifacts.exportReport("Status: done\nEvidence: " + screenshot);
 			exported = report.split("Artifacts:\n")[1].trim();
 			expect(exported.startsWith(join("/tmp", "pi-gui-"))).toBe(true);
 			expect(await readFile(exported, "utf8")).toBe("image");
+			expect(report).toContain(`Evidence: ${exported}\n`);
 			expect(report).not.toContain(artifacts.directory);
 		} finally {
 			await artifacts.dispose();

@@ -60,6 +60,33 @@ pub struct SetupState {
     pub dismissed: bool,
 }
 
+impl SetupState {
+    pub(super) fn pi_update_finished(&mut self, result: Result<PiInfo, setup::InstallError>) {
+        let Some(Update::Installing(version)) = &self.pi_update else {
+            return;
+        };
+        self.pi_update = Some(match result {
+            Ok(info) => {
+                // A custom command can succeed without updating the pi Piron finds.
+                let outcome = match update::newer(version, &info.version) {
+                    Ok(false) => Update::Latest,
+                    Ok(true) => Update::failed(format!(
+                        "pi update finished, but {} is still version {}.",
+                        info.location, info.version
+                    )),
+                    Err(e) => Update::failed(format!("Couldn't verify the pi update: {e:#}")),
+                };
+                self.pi = PiState::Installed(info);
+                outcome
+            }
+            Err(e) => Update::Failed {
+                message: e.message,
+                log: e.log,
+            },
+        });
+    }
+}
+
 impl State {
     pub fn shows_setup(&self) -> bool {
         if self.window != Window::Main || matches!(self.page, Page::Settings(_)) {
@@ -152,7 +179,7 @@ impl State {
             }
             Some(Status::Ready) => {
                 if !self.engine_up {
-                    self.kickstart_engine();
+                    self.api.kickstart_engine();
                 }
                 self.advance_tour_to_accounts(true);
             }
@@ -194,20 +221,20 @@ impl State {
                 self.check_pi_update();
                 self.setup.status = Some(Status::Ready);
                 self.setup.dismissed = false;
-                self.kickstart_engine();
+                self.api.kickstart_engine();
                 self.advance_tour_to_accounts(on_setup_screen);
             }
             Err(error) => {
-                self.setup.pi = PiState::Failed {
-                    message: error.message.clone(),
-                    log: error.log.clone(),
-                };
                 if on_setup_screen {
                     self.setup.status = Some(Status::Failed {
-                        message: error.message,
-                        log: error.log,
+                        message: error.message.clone(),
+                        log: error.log.clone(),
                     });
                 }
+                self.setup.pi = PiState::Failed {
+                    message: error.message,
+                    log: error.log,
+                };
             }
         }
     }
@@ -229,7 +256,7 @@ impl State {
                         s.setup.status = Some(Status::Ready);
                     }
                     if !s.engine_up {
-                        s.kickstart_engine();
+                        s.api.kickstart_engine();
                     }
                     s.check_pi_update();
                 }
@@ -274,34 +301,13 @@ impl State {
     }
 
     pub fn update_pi(&mut self) {
-        let Some(Update::Available(version)) = &self.setup.pi_update else {
+        let Some(Update::Available(version)) = &mut self.setup.pi_update else {
             return;
         };
-        let version = version.clone();
-        self.setup.pi_update = Some(Update::Installing(version.clone()));
+        self.setup.pi_update = Some(Update::Installing(std::mem::take(version)));
         self.api.run(
             |_| async { setup::update_pi().await },
-            move |s, result, _| {
-                s.setup.pi_update = Some(match result {
-                    // A custom update command can succeed without changing the pi Piron finds.
-                    Ok(info) if update::newer(&version, &info.version).unwrap_or(false) => {
-                        let message = format!(
-                            "pi update finished, but {} is still version {}.",
-                            info.location, info.version
-                        );
-                        s.setup.pi = PiState::Installed(info);
-                        Update::failed(message)
-                    }
-                    Ok(info) => {
-                        s.setup.pi = PiState::Installed(info);
-                        Update::Latest
-                    }
-                    Err(e) => Update::Failed {
-                        message: e.message,
-                        log: e.log,
-                    },
-                });
-            },
+            |s, result, _| s.setup.pi_update_finished(result),
         );
     }
 
@@ -358,8 +364,7 @@ impl State {
             return;
         };
         match step {
-            TourStep::Pi if self.pi_ready() => self.tour_step(TourStep::Accounts),
-            TourStep::Pi => {}
+            TourStep::Pi => self.tour_step(TourStep::Accounts),
             TourStep::Accounts => self.tour_step(TourStep::AgentTools),
             TourStep::AgentTools => self.finish_setup(),
         }
@@ -380,7 +385,7 @@ impl State {
         self.close_sign_in();
         self.setup.tour = None;
         self.setup.dismissed = true;
-        if self.prefs.borrow().onboarding_done != Some(true) {
+        if self.prefs.borrow().needs_onboarding() {
             self.prefs.borrow_mut().onboarding_done = Some(true);
             self.save_prefs();
         }
@@ -463,10 +468,6 @@ impl State {
         if accounts {
             self.load_accounts();
         }
-    }
-
-    fn kickstart_engine(&self) {
-        self.api.kickstart_engine();
     }
 
     #[cfg(windows)]

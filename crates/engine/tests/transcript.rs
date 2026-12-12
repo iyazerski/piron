@@ -248,7 +248,8 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         "nestedCalls": {"calls": [
             {"id": "c1/1", "name": "bash", "arguments": {"command": "cargo test"}, "status": "ok", "durationMs": 10},
             {"id": "c1/2", "name": "mcp__check", "arguments": {"query": "diagnostics"}, "status": "error", "error": "permission denied"},
-            {"id": "c1/3", "name": "read", "arguments": {"path": read_path}, "status": "unfinished"}
+            {"id": "c1/3", "name": "read", "arguments": {"path": read_path}, "status": "unfinished"},
+            {"id": "c1/4", "name": "bash", "arguments": {"command": "cargo check"}, "status": "ok"}
         ]},
         "details": {"calls": [
             {"id": "c1/1", "name": "bash", "args": "{truncated", "status": "ok"},
@@ -265,6 +266,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     let saved = transcripts
         .page(Some(&path), Tail::default(), &Window::Latest(40))
         .unwrap();
+    assert_eq!(saved.messages[1].ended_at, 3);
     let Part::Tool { calls, state, .. } = &saved.messages[1].parts[0] else {
         panic!("expected a tool")
     };
@@ -275,7 +277,8 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
             ToolState::Done,
             ToolState::Failed,
             ToolState::Done,
-            ToolState::Cancelled
+            ToolState::Cancelled,
+            ToolState::Done,
         ]
     );
     assert_eq!(
@@ -290,6 +293,8 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         "preserve helper launch order"
     );
     assert_eq!(calls[2].subject.as_deref(), Some("{truncated"));
+    assert_eq!(calls[0].duration_ms, Some(10.0));
+    assert_eq!(calls[4].subject.as_deref(), Some("cargo check"));
     let reopened = Transcripts::default()
         .page(Some(&path), Tail::default(), &Window::Latest(40))
         .unwrap();
@@ -749,6 +754,33 @@ fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching
             ),
         ]
     );
+}
+
+#[test]
+fn extension_arguments_do_not_hide_the_assistant_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.jsonl");
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let reply = json!({"role":"assistant", "timestamp":2, "content":[
+        {"type":"text", "text":"Checking."},
+        {"type":"toolCall", "id":"c1", "name":"run", "arguments":{"command":["cargo", "test"]}}
+    ]});
+    let mut transcripts = Transcripts::default();
+    let tail = Tail {
+        streaming: Some(&reply),
+        ..Tail::default()
+    };
+    let live = transcripts.page(None, tail, &Window::Latest(1)).unwrap();
+    append(&path, &[message("a1", None, reply)]);
+    let saved = transcripts
+        .page(Some(&path), Tail::default(), &Window::Latest(1))
+        .unwrap();
+    for page in [live, saved] {
+        assert_eq!(page.messages[0].parts[0], text("Checking."));
+        assert!(
+            matches!(&page.messages[0].parts[1], Part::Tool { name, subject: None, .. } if name == "run")
+        );
+    }
 }
 
 #[test]

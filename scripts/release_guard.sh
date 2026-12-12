@@ -17,14 +17,18 @@ Requires NAMESPACE and a configured kubectl.
 EOF
 }
 
+revision() {
+  kubectl -n "${NAMESPACE}" get "$@" \
+    -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}'
+}
+
 record() {
   : >"${STATE_FILE}"
   local ref value
   for ref in "$@"; do
     case "${ref%%/*}" in
       deployment)
-        value="$(kubectl -n "${NAMESPACE}" get "${ref}" --ignore-not-found \
-          -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')"
+        value="$(revision "${ref}" --ignore-not-found)"
         ;;
       cronjob)
         value="$(kubectl -n "${NAMESPACE}" get "${ref}" --ignore-not-found \
@@ -48,7 +52,7 @@ smoke() {
     url="$2"
     shift 2
     for attempt in 1 2 3 4 5 6; do
-      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${url}" || true)"
+      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "${url}")" || code="curl error $?"
       [ "${code}" = "${expected}" ] && break
       [ "${attempt}" -lt 6 ] && sleep 10
     done
@@ -75,8 +79,7 @@ restore() {
     fi
     case "${ref%%/*}" in
       deployment)
-        current="$(kubectl -n "${NAMESPACE}" get "${ref}" \
-          -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')"
+        current="$(revision "${ref}")"
         if [ "${current}" = "${value}" ]; then
           echo "Skip ${ref}: still on revision ${value}."
           continue

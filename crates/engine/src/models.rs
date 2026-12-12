@@ -96,7 +96,7 @@ impl Catalog {
         let mut observed = self.observed.lock().expect("lock poisoned");
         if *observed != sources {
             *observed = sources.clone();
-            self.changes.send_modify(|revision| *revision += 1);
+            self.changed();
         }
         Ok(sources)
     }

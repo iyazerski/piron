@@ -723,9 +723,8 @@ async fn watch(
 ) {
     let mut revoked = phone.revoked.subscribe();
     let ended = out.clone();
-    let watch_nonce = request.nonce;
     let mut sent = 0;
-    let mut send = move |payload: Result<feed::Frame, String>| {
+    let mut send = async move |payload: Result<feed::Frame, String>| {
         let n = sent;
         sent += 1;
         let encoded = match payload {
@@ -734,11 +733,11 @@ async fn watch(
         };
         let frame = phone
             .keys
-            .seal(Purpose::Frame(watch_nonce, n), &encoded)
+            .seal(Purpose::Frame(request.nonce, n), &encoded)
             .map(|(data, _)| data)
             .map_err(|e| format!("{e:#}"));
-        let out = out.clone();
-        async move { out.send(Up::Frame { id, frame }).await.is_ok() }
+        drop(encoded); // Don't retain the plaintext while the frame queue is full.
+        out.send(Up::Frame { id, frame }).await.is_ok()
     };
     let chat = match serde_json::from_str::<WatchRequest>(&request.text) {
         Ok(request) => request.chat,
@@ -775,7 +774,7 @@ async fn change(changes: &mut Option<Changes>) -> Result<()> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Serialize)]
 struct Notice {
     kind: NoticeKind,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -785,7 +784,7 @@ struct Notice {
     body: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 enum NoticeKind {
     Job,
@@ -932,16 +931,15 @@ fn hello() -> Up {
 
 pub fn socket_url(relay: &str, path: &str) -> Result<String> {
     let base = relay.trim_end_matches('/');
-    let rest = if let Some(rest) = base.strip_prefix("https://") {
-        format!("wss://{rest}")
+    if let Some(rest) = base.strip_prefix("https://") {
+        Ok(format!("wss://{rest}{path}"))
     } else if let Some(rest) = base.strip_prefix("http://")
         && on_this_mac(base)
     {
-        format!("ws://{rest}")
+        Ok(format!("ws://{rest}{path}"))
     } else {
         bail!("the relay address must start with https:// (got {relay})")
-    };
-    Ok(format!("{rest}{path}"))
+    }
 }
 
 /// Permit plaintext tokens only on loopback.

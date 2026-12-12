@@ -85,10 +85,7 @@ pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
         Ok(list) => list,
         Err(parse_err) => {
             if !output.status.success() {
-                bail!(
-                    "{}",
-                    command_error(&output.stderr, &output.stdout, output.status)
-                );
+                return Err(command_error(&output));
             }
             return Err(parse_err).context("parsing `pi mcp list --json` output");
         }
@@ -262,10 +259,7 @@ pub async fn sign_out(program: &Path, agent_dir: &Path, server: &str) -> Result<
     )
     .await?;
     if !output.status.success() {
-        bail!(
-            "{}",
-            command_error(&output.stderr, &output.stdout, output.status)
-        );
+        return Err(command_error(&output));
     }
     Ok(())
 }
@@ -292,16 +286,15 @@ async fn run(
         .with_context(|| format!("running {}", program.display()))
 }
 
-fn command_error(stderr: &[u8], stdout: &[u8], status: std::process::ExitStatus) -> String {
-    let stderr = String::from_utf8_lossy(stderr).trim().to_owned();
-    if !stderr.is_empty() {
-        return stderr;
+fn command_error(output: &std::process::Output) -> anyhow::Error {
+    for bytes in [&output.stderr, &output.stdout] {
+        let message = String::from_utf8_lossy(bytes);
+        let message = message.trim();
+        if !message.is_empty() {
+            return anyhow!("{message}");
+        }
     }
-    let stdout = String::from_utf8_lossy(stdout).trim().to_owned();
-    if !stdout.is_empty() {
-        return stdout;
-    }
-    format!("pi mcp exited with {status}")
+    anyhow!("pi mcp exited with {}", output.status)
 }
 
 fn read_auth_info(agent_dir: &Path) -> HashMap<String, (bool, bool)> {
@@ -473,58 +466,21 @@ mod tests {
             "${FS_KEY}"
         );
 
-        // Reject duplicates, namespace collisions, invalid names, and invalid URLs.
-        assert!(
-            add(
-                dir.path(),
-                AddMcpServer {
-                    name: "my-sentry".into(),
-                    transport: AddMcpTransport::Http {
-                        url: "https://example.com/mcp".into(),
-                        headers: BTreeMap::new(),
-                    },
+        for (name, url) in [
+            ("my-sentry", "https://example.com/mcp"),
+            ("my_sentry", "https://example.com/mcp"),
+            ("bad name", "https://example.com/mcp"),
+            ("bad-url", "ftp://example.com/mcp"),
+        ] {
+            let spec = AddMcpServer {
+                name: name.into(),
+                transport: AddMcpTransport::Http {
+                    url: url.into(),
+                    headers: BTreeMap::new(),
                 },
-            )
-            .is_err()
-        );
-        assert!(
-            add(
-                dir.path(),
-                AddMcpServer {
-                    name: "my_sentry".into(),
-                    transport: AddMcpTransport::Http {
-                        url: "https://example.com/mcp".into(),
-                        headers: BTreeMap::new(),
-                    },
-                },
-            )
-            .is_err()
-        );
-        assert!(
-            add(
-                dir.path(),
-                AddMcpServer {
-                    name: "bad name".into(),
-                    transport: AddMcpTransport::Http {
-                        url: "https://example.com/mcp".into(),
-                        headers: BTreeMap::new(),
-                    },
-                },
-            )
-            .is_err()
-        );
-        assert!(
-            add(
-                dir.path(),
-                AddMcpServer {
-                    name: "bad-url".into(),
-                    transport: AddMcpTransport::Http {
-                        url: "ftp://example.com/mcp".into(),
-                        headers: BTreeMap::new(),
-                    },
-                },
-            )
-            .is_err()
-        );
+            };
+            assert!(add(dir.path(), spec).is_err(), "accepted {name} at {url}");
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), raw);
     }
 }

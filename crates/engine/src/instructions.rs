@@ -49,6 +49,15 @@ fn others(home: &Path) -> impl Iterator<Item = (&'static str, PathBuf)> {
         .filter(|(_, path)| path.is_file())
 }
 
+fn read_content(path: &Path) -> Result<String> {
+    let mut content =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    if content.starts_with('\u{feff}') {
+        content.remove(0);
+    }
+    Ok(content)
+}
+
 pub fn read(agent_dir: &Path, home: &Path) -> Result<Instructions> {
     let shown = |path: &Path| match path.strip_prefix(home) {
         Ok(rest) => format!("~/{}", rest.display()),
@@ -67,8 +76,7 @@ pub fn read(agent_dir: &Path, home: &Path) -> Result<Instructions> {
                 .collect(),
         });
     };
-    let raw =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let content = read_content(&path)?;
     let target = if path.symlink_metadata()?.is_symlink() {
         Some(shown(&std::fs::canonicalize(&path)?))
     } else {
@@ -77,7 +85,7 @@ pub fn read(agent_dir: &Path, home: &Path) -> Result<Instructions> {
     Ok(Instructions {
         path: shown(&path),
         target,
-        content: Some(raw.strip_prefix('\u{feff}').unwrap_or(&raw).to_owned()),
+        content: Some(content),
         others: Vec::new(),
     })
 }
@@ -90,14 +98,23 @@ pub fn save(
     content: &str,
     expected: Option<&str>,
 ) -> Result<Instructions> {
-    if read(agent_dir, home)?.content.as_deref() != expected {
+    let current = find(agent_dir).map(std::fs::canonicalize).transpose()?;
+    let previous = current.as_deref().map(read_content).transpose()?;
+    if previous.as_deref() != expected {
         bail!("The instructions changed outside Piron. Discard your edits to load them.");
     }
-    let file = match find(agent_dir) {
-        Some(path) => std::fs::canonicalize(path)?,
+    let file = match current {
+        Some(path) => path,
         None => {
+            let path = agent_dir.join("AGENTS.md");
+            // find follows links, but the atomic rename would replace a dangling one.
+            match path.symlink_metadata() {
+                Ok(_) => bail!("{} already exists, but pi can't read it.", path.display()),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
             std::fs::create_dir_all(agent_dir)?;
-            agent_dir.join("AGENTS.md")
+            path
         }
     };
     piron_json_file::save_bytes(&file, content.as_bytes())?;
@@ -166,6 +183,19 @@ mod tests {
     }
 
     #[test]
+    fn saving_does_not_replace_a_dangling_link() {
+        let home = tempfile::tempdir().unwrap();
+        let agent = home.path().join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        let path = agent.join("AGENTS.md");
+        let target = home.path().join(".agents/AGENTS.md");
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        assert!(save(&agent, home.path(), "New.", None).is_err());
+        assert_eq!(std::fs::read_link(path).unwrap(), target);
+    }
+
+    #[test]
     fn saving_creates_pis_file_and_prefers_its_override() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
@@ -179,5 +209,11 @@ mod tests {
         let read = read(&agent, home).unwrap();
         assert_eq!(read.path, "~/.pi/agent/AGENTS.override.md");
         assert_eq!(read.content.as_deref(), Some("Override.\n"));
+        let saved = save(&agent, home, "New.", read.content.as_deref()).unwrap();
+        assert_eq!(saved.content.as_deref(), Some("New."));
+        assert_eq!(
+            std::fs::read_to_string(agent.join("AGENTS.md")).unwrap(),
+            "Use uv.\n"
+        );
     }
 }

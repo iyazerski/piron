@@ -141,7 +141,6 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
         );
     } else {
         let links = details.pull_requests.iter().map(|pr| {
-            let label = pr.label.clone();
             row()
                 .w_full()
                 .gap(8.0)
@@ -149,12 +148,12 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
                 .child(icon(icons::pr_host(&pr.url), 14.0).color(k.c.icon_faint))
                 .children(pr.state.map(pr_state))
                 .child(
-                    rich(label.clone(), Vec::new())
+                    rich(&pr.label, Vec::new())
                         .font(k.ty.small)
                         .color(k.c.text_base)
                         .truncate()
                         .min_w(0.0)
-                        .link(Link::new(0..label.len(), pr.url.clone()))
+                        .link(Link::new(0..pr.label.len(), pr.url.clone()))
                         .on_link(|s: &mut State, url: &str, tx: &mut Tx| s.open_link(url, tx)),
                 )
         });

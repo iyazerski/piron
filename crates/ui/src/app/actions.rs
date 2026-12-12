@@ -27,11 +27,6 @@ impl ChatPage {
     }
 }
 
-enum ChatAction {
-    Stop,
-    Respond(Answer),
-}
-
 pub enum Answer {
     Value(String),
     Confirmed(bool),
@@ -282,15 +277,23 @@ impl State {
     }
 
     pub fn take_over(&mut self) {
-        let Some(chat) = self.chat().and_then(|page| page.existing()) else {
+        self.chat_command("take_over_chat", "Couldn't continue here");
+    }
+
+    pub fn stop(&mut self) {
+        self.chat_command("interrupt_chat", "Couldn't stop");
+    }
+
+    fn chat_command(&self, method: &'static str, failed: &'static str) {
+        let Some(chat) = self.chat().and_then(ChatPage::existing) else {
             return;
         };
         self.api.call(
-            "take_over_chat",
+            method,
             json!({"chat": chat.id}),
-            |s, result: Result<Value, String>, _| {
+            move |s, result: Result<Value, String>, _| {
                 if let Err(error) = result {
-                    s.fail("Couldn't continue here", error);
+                    s.fail(failed, error);
                 }
             },
         );
@@ -576,7 +579,7 @@ impl State {
                         chat.top = None;
                     }
                     chat.pending.retain_mut(|p| {
-                        if p.text == typed {
+                        if p.at == at && p.text == typed {
                             if gone {
                                 return false;
                             }
@@ -599,45 +602,6 @@ impl State {
         );
     }
 
-    fn chat_action(&mut self, action: ChatAction) {
-        let Some(page) = self.chat_mut() else { return };
-        let nav = page.nav;
-        let Some(chat) = page.existing() else { return };
-        let (tool, failed) = match &action {
-            ChatAction::Stop => ("interrupt_chat", "Couldn't stop"),
-            ChatAction::Respond(_) => ("respond_to_input", "Not sent"),
-        };
-        let args = match action {
-            ChatAction::Stop => json!({ "chat": chat.id }),
-            ChatAction::Respond(answer) => {
-                let id = chat.question.as_ref().map(|q| q.dialog.id.as_str());
-                match answer {
-                    Answer::Value(value) => json!({ "chat": chat.id, "id": id, "value": value }),
-                    Answer::Confirmed(yes) => {
-                        json!({ "chat": chat.id, "id": id, "confirmed": yes })
-                    }
-                }
-            }
-        };
-        self.api.call(
-            tool,
-            args,
-            move |s, result: Result<Value, String>, _| match result {
-                Ok(_) => {}
-                Err(e) => {
-                    if let Some(q) = s.existing_at(nav).and_then(|c| c.question.as_mut()) {
-                        q.sending = false;
-                    }
-                    s.fail(failed, e);
-                }
-            },
-        );
-    }
-
-    pub fn stop(&mut self) {
-        self.chat_action(ChatAction::Stop);
-    }
-
     pub fn dictate(&mut self) {
         let Some(page) = self.chat_mut() else { return };
         page.composer.focused = true;
@@ -647,36 +611,35 @@ impl State {
             Voice::Idle => page.voice = Voice::Authorizing,
         }
         let nav = page.nav;
+        page.next_dictation += 1;
+        let id = page.next_dictation;
         let app = self.api.app().clone();
         dictation::authorize(move |allowed| {
-            app.update(move |s, _| match allowed {
-                Ok(()) => s.listen(nav),
-                Err(why) => {
-                    if let Some(page) = s.page_at(nav) {
-                        page.voice = Voice::Idle;
-                    }
-                    s.fail("Can't dictate", why);
-                }
-            });
+            app.update(move |s, _| s.listen(nav, id, allowed));
         });
     }
 
-    pub fn stop_dictating(&mut self) {
-        if let Some(d) = self.chat_mut().and_then(|p| p.voice.listening()) {
-            d.session.stop();
+    pub(super) fn stop_dictating(&mut self) {
+        let Some(page) = self.chat_mut() else { return };
+        match &page.voice {
+            Voice::Authorizing => page.voice = Voice::Idle,
+            Voice::Listening(d) => d.session.stop(),
+            Voice::Idle | Voice::Polishing => {}
         }
     }
 
-    fn listen(&mut self, nav: u64) {
+    fn listen(&mut self, nav: u64, id: u64, allowed: Result<(), String>) {
         let app = self.api.app().clone();
         let Some(page) = self.page_at(nav) else {
             return;
         };
-        if !matches!(page.voice, Voice::Authorizing) {
+        if page.next_dictation != id || !matches!(page.voice, Voice::Authorizing) {
             return;
         }
-        let id = page.next_dictation;
-        page.next_dictation += 1;
+        if let Err(why) = allowed {
+            page.voice = Voice::Idle;
+            return self.fail("Can't dictate", why);
+        }
         let heard = move |heard: Heard| app.update(move |s, _| s.heard(nav, id, heard));
         match Listening::start(heard) {
             Ok(session) => {
@@ -772,16 +735,34 @@ impl State {
     }
 
     pub fn respond(&mut self, answer: Answer) {
-        let Some(form) = self
-            .chat_mut()
-            .and_then(ChatPage::existing_mut)
-            .and_then(|c| c.question.as_mut())
-            .filter(|q| !q.sending)
-        else {
+        let Some(page) = self.chat_mut() else { return };
+        let nav = page.nav;
+        let Some(chat) = page.existing_mut() else {
+            return;
+        };
+        let Some(form) = chat.question.as_mut().filter(|q| !q.sending) else {
             return;
         };
         form.sending = true;
-        self.chat_action(ChatAction::Respond(answer));
+        let id = form.dialog.id.clone();
+        let args = match answer {
+            Answer::Value(value) => json!({ "chat": chat.id, "id": id, "value": value }),
+            Answer::Confirmed(yes) => json!({ "chat": chat.id, "id": id, "confirmed": yes }),
+        };
+        self.api.call(
+            "respond_to_input",
+            args,
+            move |s, result: Result<Value, String>, _| {
+                if let Err(e) = result {
+                    if let Some(q) = s.existing_at(nav).and_then(|c| c.question.as_mut())
+                        && q.dialog.id == id
+                    {
+                        q.sending = false;
+                    }
+                    s.fail("Not sent", e);
+                }
+            },
+        );
     }
 
     pub fn respond_typed(&mut self) {

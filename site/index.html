@@ -27,7 +27,6 @@
       color-scheme: light dark;
       --bg: #ffffff;
       --surface: #f7f8fa;
-      --surface-elev: #ffffff;
       --text: #14171d;
       --muted: #575f6d;
       --line: #e4e7ec;
@@ -42,7 +41,6 @@
       :root {
         --bg: #0f1115;
         --surface: #151820;
-        --surface-elev: #11141a;
         --text: #eceef2;
         --muted: #98a0ae;
         --line: #232732;
@@ -226,18 +224,14 @@
       max-width: 1120px;
       padding: 0 24px;
     }
-    .shot picture,
-    .shot img {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
     .chart-shot {
       margin-top: 28px;
       border-radius: 10px;
       overflow: hidden;
       border: 1px solid var(--line);
     }
+    .shot picture,
+    .shot img,
     .chart-shot picture,
     .chart-shot img {
       display: block;
@@ -260,13 +254,6 @@
       font-weight: 700;
       line-height: 1.2;
       letter-spacing: -0.02em;
-    }
-
-    h3 {
-      margin: 0 0 6px;
-      font-size: 16.5px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
     }
 
     p { margin: 0; }
@@ -297,9 +284,7 @@
       grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
     }
     .spot-copy h2 {
-      margin: 0 0 12px;
       font-size: clamp(1.45rem, 2.8vw, 1.95rem);
-      font-weight: 700;
       line-height: 1.15;
       letter-spacing: -0.026em;
       text-wrap: balance;
@@ -310,7 +295,6 @@
       line-height: 1.6;
     }
 
-    /* Real-UI captures floating cleanly like the hero poster */
     .spot-stage {
       position: relative;
       display: flex;
@@ -338,7 +322,6 @@
     }
     .tools-stage .spot-capture {
       max-width: 460px;
-      border-radius: 12px;
     }
 
     /* Fundamentals 2-column list */
@@ -393,9 +376,7 @@
     }
     .install-title {
       max-width: 27ch;
-      margin: 0 0 12px;
       font-size: clamp(1.6rem, 3vw, 2.1rem);
-      font-weight: 700;
       line-height: 1.16;
       letter-spacing: -0.03em;
     }
@@ -528,7 +509,7 @@
       color: var(--muted);
       user-select: none;
     }
-    code, pre {
+    code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 13px;
     }
@@ -630,7 +611,6 @@
       font-size: 15.5px;
       line-height: 1.6;
     }
-    .faq-body p + p { margin-top: 10px; }
 
     /* Footer */
     footer {
@@ -683,7 +663,7 @@
       .shot { padding: 0 8px; }
       .section, .install-band { padding-block: 52px; }
       .cta-row { width: 100%; }
-      .download, .secondary-btn { width: 100%; justify-content: center; }
+      .download { width: 100%; justify-content: center; }
     }
   </style>
 </head>
@@ -998,53 +978,38 @@
 
   <script>
     (function () {
-      var base = 'https://github.com/iyazerski/piron/releases/latest/download/';
-      var links = {
-        mac: {
-          name: 'Download for macOS',
-          href: base + 'Piron.dmg',
-          icon: '#os-mac',
-          note: ''
-        },
-        win: {
-          name: 'Download for Windows',
-          href: base + 'Piron-Setup.exe',
-          icon: '#os-win',
-          note: 'Windows 10/11 with WSL · Unsigned installer. <a href="#install-win">First-launch note</a>.'
-        },
-        linux: {
-          name: 'Install on Linux',
-          href: '#install-linux',
-          icon: '#os-linux',
-          note: 'x86_64 &amp; ARM64 · tar.gz archives.'
-        }
-      };
-
       var ua = navigator.userAgent;
-      var mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-      var os = /Windows/i.test(ua) ? 'win' : (!/Android/i.test(ua) && /Linux/i.test(ua)) ? 'linux' : 'mac';
+      var mac = /Macintosh/i.test(ua);
+      var mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (mac && navigator.maxTouchPoints > 1);
+      var dl = document.getElementById('download');
+      var dlNote = document.getElementById('dl-note');
+
+      function showDownload(name, href, icon, note) {
+        dl.href = href;
+        dl.querySelector('use').setAttribute('href', icon);
+        dl.querySelector('span').textContent = name;
+        dlNote.innerHTML = note;
+        dlNote.hidden = false;
+      }
 
       if (mobile) {
         var note = document.getElementById('mobile-note');
         note.innerHTML = 'Install Piron on <a href="#install-mac">macOS</a>, <a href="#install-win">Windows</a>, or <a href="#install-linux">Linux</a> first, then scan the QR code in Settings to open the phone app.';
         note.hidden = false;
         document.getElementById('hero-actions').hidden = true;
-        document.getElementById('dl-note').hidden = true;
-      } else {
-        var dl = document.getElementById('download');
-        dl.href = links[os].href;
-        dl.querySelector('use').setAttribute('href', links[os].icon);
-        dl.querySelector('span').textContent = links[os].name;
-        var dlNote = document.getElementById('dl-note');
-        if (links[os].note) {
-          dlNote.innerHTML = links[os].note;
-          dlNote.hidden = false;
-        }
-        if (os === 'mac') onIntelMac(function () {
+      } else if (/Windows/i.test(ua)) {
+        showDownload('Download for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
+          'Windows 10/11 with WSL · Unsigned installer. <a href="#install-win">First-launch note</a>.');
+      } else if (/Linux/i.test(ua)) {
+        showDownload('Install on Linux', '#install-linux', '#os-linux', 'x86_64 &amp; ARM64 · tar.gz archives.');
+      } else if (mac) {
+        onIntelMac(function () {
           document.getElementById('hero-actions').hidden = true;
-          dlNote.innerHTML = 'This Mac looks like it has an Intel chip, and Piron needs Apple silicon (M1 or later). <a href="' + links.mac.href + '">Download anyway</a>.';
+          dlNote.innerHTML = 'This Mac looks like it has an Intel chip, and Piron needs Apple silicon (M1 or later). <a href="' + dl.href + '">Download anyway</a>.';
           dlNote.hidden = false;
         });
+      } else {
+        dl.hidden = true;
       }
 
       // Browsers report every Mac as Intel in the user agent. Chromium tells the real CPU, and
@@ -1066,17 +1031,22 @@
       }
 
       document.querySelectorAll('.copy').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', async function () {
           var label = btn.querySelector('span');
-          navigator.clipboard.writeText(document.getElementById(btn.dataset.copy).textContent).then(function () {
-            label.textContent = 'Copied';
-            setTimeout(function () { label.textContent = 'Copy'; }, 1500);
-          });
+          var command = document.getElementById(btn.dataset.copy);
+          try {
+            await navigator.clipboard.writeText(command.textContent);
+          } catch (e) {
+            label.textContent = 'Copy';
+            window.getSelection().selectAllChildren(command);
+            return;
+          }
+          label.textContent = 'Copied';
+          setTimeout(function () { label.textContent = 'Copy'; }, 1500);
         });
       });
 
       function showVersion(tag) {
-        if (!tag) return;
         document.getElementById('version').textContent = tag;
         document.getElementById('install-release').textContent = 'The latest release is ' + tag.replace(/^v/, '') + '.';
       }

@@ -35,13 +35,14 @@ pub fn start(home: &Path, state_dir: &Path) -> Result<()> {
     if changed {
         std::fs::create_dir_all(state_dir)
             .with_context(|| format!("creating {}", state_dir.display()))?;
-        std::fs::write(&path, xml).with_context(|| format!("writing {}", path.display()))?;
-    }
-    if loaded() {
-        if !changed {
-            return launchctl(&["kickstart", &target()]);
-        }
-        unload()?;
+        // If bootout fails, the next start must still see the old job as outdated.
+        let pending = state_dir.join("engine.plist.new");
+        std::fs::write(&pending, xml).with_context(|| format!("writing {}", pending.display()))?;
+        stop()?;
+        std::fs::rename(&pending, &path)
+            .with_context(|| format!("replacing {}", path.display()))?;
+    } else if loaded() {
+        return launchctl(&["kickstart", &target()]);
     }
     launchctl(&["bootstrap", &domain(), &path.to_string_lossy()])
 }

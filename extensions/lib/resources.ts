@@ -99,7 +99,7 @@ function switchResource(settings: SettingsManager, agentDir: string, kind: Kind,
 	const { metadata } = item;
 	if (metadata.origin === "top-level") {
 		const pattern = metadata.source === "builtin" ? item.path : relative(metadata.baseDir ?? agentDir, item.path);
-		const paths = [...withoutPattern(global[kind] ?? [], pattern), `${enabled ? "+" : "-"}${pattern}`];
+		const paths = togglePattern(global[kind], pattern, enabled);
 		if (kind === "extensions") settings.setExtensionPaths(paths);
 		else settings.setSkillPaths(paths);
 		return;
@@ -110,14 +110,15 @@ function switchResource(settings: SettingsManager, agentDir: string, kind: Kind,
 	const source = sources[at];
 	const pkg = typeof source === "string" ? { source } : { ...source };
 	const pattern = relative(metadata.baseDir ?? dirname(item.path), item.path);
-	const filters = [...withoutPattern(pkg[kind] ?? [], pattern), `${enabled ? "+" : "-"}${pattern}`];
-	pkg[kind] = filters;
+	pkg[kind] = togglePattern(pkg[kind], pattern, enabled);
 	sources[at] = pkg;
 	settings.setPackages(sources);
 }
 
-function withoutPattern(patterns: string[], pattern: string): string[] {
-	return patterns.filter(p => (/^[!+-]/.test(p) ? p.slice(1) : p) !== pattern);
+function togglePattern(patterns: string[] = [], pattern: string, enabled: boolean): string[] {
+	const updated = patterns.filter(p => (/^[!+-]/.test(p) ? p.slice(1) : p) !== pattern);
+	updated.push(`${enabled ? "+" : "-"}${pattern}`);
+	return updated;
 }
 
 // The names pi config shows, except that a package's index file takes the package's name.

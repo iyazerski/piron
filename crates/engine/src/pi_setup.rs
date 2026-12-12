@@ -83,14 +83,18 @@ pub async fn ask(
     request: Value,
 ) -> Result<Value> {
     let (pi, mut events) = start(program, extensions)?;
-    let answer = async {
-        pi.call(command(&request)).await?;
+    // Notifications precede the RPC reply. Drain them while the call is pending.
+    let notification = async move {
         while let Some(event) = events.recv().await {
             if let Some(answer) = answer(&event) {
-                return answer;
+                return Ok(answer);
             }
         }
         bail!("pi exited before answering about its setup")
+    };
+    let answer = async {
+        let (_, reply) = tokio::try_join!(pi.call(command(&request)), notification)?;
+        reply
     };
     let answer = tokio::time::timeout(TIMEOUT, answer).await;
     if let Err(e) = pi.stop(grace).await {

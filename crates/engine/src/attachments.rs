@@ -149,28 +149,25 @@ pub(crate) fn cleanup(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    let mut candidates = Vec::new();
+    let mut candidates = HashSet::new();
     for entry in entries {
         let entry = entry?;
         let id = entry.file_name().to_string_lossy().into_owned();
         if entry.file_type()?.is_dir() && Uuid::parse_str(&id).is_ok() {
-            candidates.push((id, entry.path()));
+            candidates.insert(id);
         }
     }
     if candidates.is_empty() {
         return Ok(());
     }
-    let mut protected = protected();
-    candidates.retain(|(id, _)| !protected.contains(id));
+    let protected = protected();
+    candidates.retain(|id| !protected.contains(id));
     if candidates.is_empty() {
         return Ok(());
     }
     let prefix = format!("{}/", root.display());
     let mut buf = Vec::new();
     for path in index::session_files(sessions)? {
-        if candidates.iter().all(|(id, _)| protected.contains(id)) {
-            break;
-        }
         let mut reader = BufReader::with_capacity(
             64 << 10,
             File::open(&path).with_context(|| format!("reading {}", path.display()))?,
@@ -186,7 +183,7 @@ pub(crate) fn cleanup(
             }
             let mut references = References {
                 prefix: &prefix,
-                protected: &mut protected,
+                candidates: &mut candidates,
             };
             if (&mut references)
                 .deserialize(&mut serde_json::Deserializer::from_slice(&buf))
@@ -199,13 +196,14 @@ pub(crate) fn cleanup(
                         format!("checking attachment references in {}", path.display())
                     })?;
             }
+            if candidates.is_empty() {
+                return Ok(());
+            }
         }
     }
-    for (id, path) in candidates {
-        if !protected.contains(&id) {
-            std::fs::remove_dir_all(&path)
-                .with_context(|| format!("removing {}", path.display()))?;
-        }
+    for id in candidates {
+        let path = root.join(id);
+        std::fs::remove_dir_all(&path).with_context(|| format!("removing {}", path.display()))?;
     }
     Ok(())
 }
@@ -214,7 +212,7 @@ pub(crate) fn cleanup(
 // decodes escaped paths, including those written by terminal extensions and forks.
 struct References<'a> {
     prefix: &'a str,
-    protected: &'a mut HashSet<String>,
+    candidates: &'a mut HashSet<String>,
 }
 
 impl<'de> DeserializeSeed<'de> for &mut References<'_> {
@@ -239,7 +237,7 @@ impl<'de> Visitor<'de> for &mut References<'_> {
                 .get(..36)
                 .filter(|_| rest.as_bytes().get(36) == Some(&b'/'))
             {
-                self.protected.insert(id.to_owned());
+                self.candidates.remove(id);
             }
         }
         Ok(())

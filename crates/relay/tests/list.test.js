@@ -4,6 +4,7 @@ import { mountPhone } from "./harness.js";
 for (const slow of ["hangs", "fails"]) {
   test(`a Mac that ${slow} doesn't hide the other Mac`, async () => {
     const online = { online: true, version: "1" };
+    const workRequested = Promise.withResolvers();
     const phone = await mountPhone({
       setup: ({ window }) => window.localStorage.setItem("piron.mac", "vpn"),
       fetch: async (path, options, { reply }) => {
@@ -11,6 +12,7 @@ for (const slow of ["hangs", "fails"]) {
           return Response.json({ machines: [{ id: "vpn", name: "Work", status: online }, { id: "home", name: "Home", status: online }] });
         }
         if (path === "/api/call/vpn") {
+          workRequested.resolve();
           return slow === "hangs" ? new Promise(() => {}) : Response.json({ error: "this Mac didn't answer in time" }, { status: 400 });
         }
         expect(path).toBe("/api/call/home");
@@ -21,16 +23,16 @@ for (const slow of ["hangs", "fails"]) {
     });
     try {
       phone.run("links.set('vpn', link); links.set('home', link); route()");
-      const settle = () => new Promise(resolve => phone.window.setTimeout(resolve, 20));
-      await settle();
+      await workRequested.promise;
+      if (slow === "fails") await phone.waitFor(() => phone.document.querySelector(".offline-note"));
       const tabs = [...phone.document.querySelectorAll(".mac-tab")];
       expect(tabs.map(t => t.textContent)).toEqual(["Work", "Home"]);
       const note = phone.document.querySelector(".offline-note")?.textContent;
       expect(note).toBe(slow === "fails" ? "Work isn't answering. Retrying…" : undefined);
 
       tabs[1].click();
-      await settle();
-      expect(phone.document.querySelector(".row .title")?.textContent).toBe("Build a clock");
+      await phone.waitFor(() => phone.document.querySelector(".row .title"));
+      expect(phone.document.querySelector(".row .title").textContent).toBe("Build a clock");
     } finally {
       await phone.close();
     }
@@ -39,6 +41,7 @@ for (const slow of ["hangs", "fails"]) {
 
 test("a notice settles its chat in the list before the next poll", async () => {
   let worker;
+  const refreshed = Promise.withResolvers();
   let lists = 0;
   const phone = await mountPhone({
     setup: ({ window, context }) => {
@@ -51,23 +54,26 @@ test("a notice settles its chat in the list before the next poll", async () => {
       const { data, request } = await openCall(options);
       expect(request.tool).toBe("list_chats");
       // Later polls never answer, so only the notice can change the row.
-      if (lists++) return new Promise(() => {});
+      if (lists++) {
+        refreshed.resolve();
+        return new Promise(() => {});
+      }
       const chats = [{ id: "chat", title: "Build a clock", status: "working", lastMessageAt: "2026-01-01T00:00:00Z" }];
       return reply(data, { ok: { chats } });
     },
   });
   try {
     phone.run("links.set('mac', link); route()");
-    const corner = async () => {
-      await new Promise(resolve => phone.window.setTimeout(resolve, 20));
-      return phone.document.querySelector(".row .corner")?.textContent;
-    };
-    expect(await corner()).toBe("Working");
+    const corner = () => phone.document.querySelector(".row .corner");
+    await phone.waitFor(corner);
+    expect(corner().textContent).toBe("Working");
 
     const notice = { kind: "finished", machine: "mac", chat: "chat", title: "Build a clock", body: "Done" };
     worker.dispatchEvent(new phone.window.MessageEvent("message", { data: { type: "notice", notice, shown: true } }));
 
-    expect(await corner()).not.toBe("Working");
+    await refreshed.promise;
+    expect(corner().textContent).not.toBe("Working");
+    expect(phone.document.querySelector(".row.live")).toBeNull();
     expect(lists).toBe(2);
     expect(phone.document.querySelector(".toast")).toBeNull();
   } finally {
@@ -93,13 +99,40 @@ test("beforeinstallprompt shows a one-tap install banner and hides once accepted
     expect(event.defaultPrevented).toBe(true);
     expect(banner?.classList.contains("hide")).toBe(false);
     banner.querySelector(".btn").click();
-    await new Promise(resolve => phone.window.setTimeout(resolve, 10));
+    await new Promise(resolve => setImmediate(resolve));
     expect(prompted).toBe(true);
     expect(banner.classList.contains("hide")).toBe(true);
     expect(phone.window.localStorage.getItem("piron.installDismissed")).toBe("1");
+  } finally {
+    await phone.close();
+  }
+});
 
-    expect(phone.run("parsePairLink('https://relay.example/#/pair/abc/xyz')")).toEqual({ code: "abc", secret: "xyz" });
-    expect(() => phone.run("parsePairLink('https://other.example/#/pair/abc/xyz')")).toThrow("other.example");
+test("Settings keeps the pairing form open and rejects links from another relay", async () => {
+  const phone = await mountPhone({
+    setup: ({ window }) => {
+      // Browsers deliver Back asynchronously, unlike happy-dom.
+      const back = window.history.back.bind(window.history);
+      window.history.back = () => queueMicrotask(back);
+    },
+    fetch: async path => path === "/api/machines" ? Response.json({ machines: [] }) : new Promise(() => {}),
+  });
+  try {
+    const { document, window } = phone;
+    phone.run("route()");
+    document.querySelector('[aria-label="Settings"]').click();
+    [...document.querySelectorAll(".item-row")].find(row => row.textContent.startsWith("Link a computer")).click();
+    await Promise.resolve();
+    const form = document.querySelector(".sheet:not(.out)");
+    const input = form.querySelector("input");
+    input.value = "https://other.example/#/pair/abc/xyz";
+    form.querySelector("button").click();
+    expect(document.querySelector(".toast").textContent).toContain("other.example");
+    input.value = "https://relay.example/#/pair/abc/xyz";
+    form.querySelector("button").click();
+    await Promise.resolve();
+    expect(window.location.hash).toBe("#/pair/abc/xyz");
+    expect(document.querySelector(".signin h1").textContent).toBe("Link this phone");
   } finally {
     await phone.close();
   }

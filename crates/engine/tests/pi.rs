@@ -41,6 +41,19 @@ async fn gone(pid: u64) -> bool {
 }
 
 #[tokio::test]
+async fn one_shot_calls_keep_reading_replies_through_a_burst_of_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = options(dir.path(), &[]).program;
+    let mut commands = vec![json!({"type": "prompt", "message": "hello"}); 32];
+    commands.push(json!({"type": "get_state"}));
+    let answers = tokio::time::timeout(GRACE, Pi::ask_all(&program, dir.path(), GRACE, commands))
+        .await
+        .expect("events blocked the next reply")
+        .unwrap();
+    assert!(answers.last().unwrap()["model"].is_object());
+}
+
+#[tokio::test]
 async fn stop_kills_a_pi_that_wont_exit_with_its_tools() {
     let dir = tempfile::tempdir().unwrap();
     let (pi, _events) = Pi::start(&options(dir.path(), &[("FAKE_PI_STUBBORN", "1")])).unwrap();

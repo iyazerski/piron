@@ -5,19 +5,13 @@ const app = await Bun.file(new URL("../assets/app.js", import.meta.url)).text();
 const sealing = await Bun.file(new URL("../assets/seal.js", import.meta.url)).text();
 const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
-export async function mountPhone({
-  url = "https://relay.example/#/",
-  html = '<div id="app"></div><div id="toasts"></div>',
-  navigator,
-  fetch,
-  setup,
-} = {}) {
+export async function mountPhone({ url = "https://relay.example/#/", fetch, setup }) {
   const window = new Window({ url });
   const { document } = window;
-  document.body.innerHTML = html;
+  document.body.innerHTML = '<div id="app"></div><div id="toasts"></div><div id="sheet-root"></div>';
   const context = createContext({
     window, document, location: window.location, history: window.history,
-    navigator: navigator ?? window.navigator, localStorage: window.localStorage,
+    navigator: window.navigator, localStorage: window.localStorage,
     Event: window.Event, ResizeObserver: window.ResizeObserver,
     matchMedia: window.matchMedia.bind(window),
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
@@ -28,6 +22,7 @@ export async function mountPhone({
   runInContext(sealing, context);
   const seal = runInContext("Seal", context);
   const link = await seal.derive(SECRET);
+  // Pause startup before it loads real links or routes the page.
   seal.links = () => new Promise(() => {});
   const nonceOf = data => seal.b64.decode(data).slice(1, 13);
   const openCall = async options => {
@@ -48,13 +43,12 @@ export async function mountPhone({
       },
     }));
   };
-  const helpers = { window, document, context, seal, link, openCall, reply, watch };
-  if (setup) await setup(helpers);
-  context.fetch = (path, options) => fetch(path, options, helpers);
+  if (setup) await setup({ window, context });
+  context.fetch = (path, options) => fetch(path, options, { openCall, reply, watch });
   runInContext(app, context);
   context.link = link;
   return {
-    ...helpers,
+    window, document,
     run: code => runInContext(code, context),
     waitFor: check => new Promise(resolve => {
       if (check()) return resolve();

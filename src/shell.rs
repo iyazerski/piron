@@ -5,8 +5,8 @@ use std::ffi::{CStr, OsStr, OsString};
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -46,45 +46,46 @@ pub unsafe fn adopt_login_env() {
 }
 
 fn augmented_path(
-    current: Option<&std::ffi::OsStr>,
-    xdg_bin: Option<&std::ffi::OsStr>,
-    xdg_data: Option<&std::ffi::OsStr>,
-    pi_agent_dir: Option<&std::ffi::OsStr>,
-    home: Option<&std::ffi::OsStr>,
-) -> Option<std::ffi::OsString> {
-    let mut dirs: Vec<PathBuf> = current
-        .map(std::env::split_paths)
+    current: Option<&OsStr>,
+    xdg_bin: Option<&OsStr>,
+    xdg_data: Option<&OsStr>,
+    pi_agent_dir: Option<&OsStr>,
+    home: Option<&OsStr>,
+) -> Option<OsString> {
+    let mut dirs: Vec<_> = current
         .into_iter()
-        .flatten()
+        .flat_map(std::env::split_paths)
         .collect();
-    let mut extras = Vec::new();
+    let original_len = dirs.len();
+    let mut append = |dir| {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    let home = home.filter(|h| !h.is_empty()).map(Path::new);
     if let Some(dir) = xdg_bin.filter(|d| !d.is_empty()) {
-        extras.push(PathBuf::from(dir));
+        append(PathBuf::from(dir));
     }
-    if let Some(home) = home.filter(|h| !h.is_empty()) {
-        extras.push(PathBuf::from(home).join(".local/bin"));
+    if let Some(home) = home {
+        append(home.join(".local/bin"));
     }
     // Managed search tools (rg, fd) live in pi's bin dir; keep it on PATH for engine-run jobs too.
     if let Some(dir) = pi_agent_dir.filter(|d| !d.is_empty()) {
-        extras.push(PathBuf::from(dir).join("bin"));
-    } else if let Some(home) = home.filter(|h| !h.is_empty()) {
-        extras.push(PathBuf::from(home).join(".pi/agent/bin"));
+        append(Path::new(dir).join("bin"));
+    } else if let Some(home) = home {
+        append(home.join(".pi/agent/bin"));
     }
     // Piron's pi installer puts a standalone Node.js here when none was installed; keep it as a
     // fallback so `pi install` / `pi update` can run npm without a shell profile edit.
     if let Some(dir) = xdg_data.filter(|d| !d.is_empty()) {
-        extras.push(PathBuf::from(dir).join("pi-node/current/bin"));
-    } else if let Some(home) = home.filter(|h| !h.is_empty()) {
-        extras.push(PathBuf::from(home).join(".local/share/pi-node/current/bin"));
+        append(Path::new(dir).join("pi-node/current/bin"));
+    } else if let Some(home) = home {
+        append(home.join(".local/share/pi-node/current/bin"));
     }
-    let mut changed = false;
-    for extra in extras {
-        if !dirs.iter().any(|d| d == &extra) {
-            dirs.push(extra);
-            changed = true;
-        }
+    if dirs.len() == original_len {
+        return None;
     }
-    changed.then(|| std::env::join_paths(dirs).ok()).flatten()
+    std::env::join_paths(dirs).ok()
 }
 
 fn login_env() -> Result<Vec<(OsString, OsString)>> {
@@ -103,6 +104,18 @@ fn login_env() -> Result<Vec<(OsString, OsString)>> {
         .stderr(Stdio::null())
         .spawn()
         .with_context(|| format!("running {}", shell.display()))?;
+    let out = read_shell(&mut child, &shell).inspect_err(|_| {
+        drop(child.kill());
+        drop(child.wait());
+    })?;
+    let vars = parse_env_block(&out);
+    if !vars.iter().any(|(name, _)| name == "PATH") {
+        bail!("{} printed no environment", shell.display());
+    }
+    Ok(vars)
+}
+
+fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
     let mut stdout = child.stdout.take().context("the shell has no stdout")?;
     // Poll on this thread rather than spawning a reader thread so no background
     // thread can still be alive when `adopt_login_env` calls `set_var`.
@@ -110,23 +123,24 @@ fn login_env() -> Result<Vec<(OsString, OsString)>> {
     let mut chunk = [0u8; 8192];
     let fd = stdout.as_raw_fd();
     let deadline = Instant::now() + TIMEOUT;
+    let remaining = || {
+        deadline
+            .checked_duration_since(Instant::now())
+            .with_context(|| {
+                format!(
+                    "{} didn't answer in {}s",
+                    shell.display(),
+                    TIMEOUT.as_secs()
+                )
+            })
+    };
     loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            drop(child.kill());
-            drop(child.wait());
-            bail!(
-                "{} didn't answer in {}s",
-                shell.display(),
-                TIMEOUT.as_secs()
-            );
-        }
         let mut pfd = libc::pollfd {
             fd,
             events: libc::POLLIN,
             revents: 0,
         };
-        let ms = remaining.as_millis().min(i32::MAX as u128) as i32;
+        let ms = remaining()?.as_millis().min(i32::MAX as u128) as i32;
         // SAFETY: `pfd` points to one initialized `pollfd` for the duration of the call.
         let ready = unsafe { libc::poll(&mut pfd, 1, ms) };
         if ready < 0 {
@@ -134,8 +148,6 @@ fn login_env() -> Result<Vec<(OsString, OsString)>> {
             if err.kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
-            drop(child.kill());
-            drop(child.wait());
             return Err(err).context("reading shell environment");
         }
         if ready == 0 {
@@ -145,30 +157,13 @@ fn login_env() -> Result<Vec<(OsString, OsString)>> {
             Ok(0) => break,
             Ok(n) => out.extend_from_slice(&chunk[..n]),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                drop(child.kill());
-                drop(child.wait());
-                return Err(e).context("reading shell environment");
-            }
+            Err(e) => return Err(e).context("reading shell environment"),
         }
     }
     while child.try_wait()?.is_none() {
-        if Instant::now() > deadline {
-            drop(child.kill());
-            drop(child.wait());
-            bail!(
-                "{} didn't answer in {}s",
-                shell.display(),
-                TIMEOUT.as_secs()
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(remaining()?.min(Duration::from_millis(20)));
     }
-    let vars = parse_env_block(&out);
-    if !vars.iter().any(|(name, _)| name == "PATH") {
-        bail!("{} printed no environment", shell.display());
-    }
-    Ok(vars)
+    Ok(out)
 }
 
 fn parse_env_block(out: &[u8]) -> Vec<(OsString, OsString)> {

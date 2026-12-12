@@ -156,32 +156,35 @@ pub fn run(opts: Opts) -> Result<()> {
     let hotkey = Rc::new(Cell::new(None));
     let expand_tools = Rc::new(Cell::new(false));
     let main_window = Rc::new(OnceCell::new());
-    // The writer runs on the runtime, which may not get to the last save as the app quits.
     let last_prefs = prefs.clone();
 
-    let spec = |size, min_size| AppSpec {
-        min_size: Some(min_size),
-        fonts: rune_theme_opencode::FONTS,
-        families: rune_theme_opencode::FAMILIES,
-        on_key: Some(on_key),
-        setup: Some(|s, waker| s.images = Some(rune::ImageCache::new(waker))),
-        ..AppSpec::new(
-            "Piron",
-            size,
-            || unreachable!("init() below builds the state"),
-            view,
-        )
-    };
-    let quick = App::new(spec(SIZE, MIN_SIZE))
+    let app = |size, min_size| {
+        App::new(AppSpec {
+            min_size: Some(min_size),
+            fonts: rune_theme_opencode::FONTS,
+            families: rune_theme_opencode::FAMILIES,
+            on_key: Some(on_key),
+            setup: Some(|s, waker| s.images = Some(rune::ImageCache::new(waker))),
+            ..AppSpec::new(
+                "Piron",
+                size,
+                || unreachable!("init() below builds the state"),
+                view,
+            )
+        })
         .windowless()
         .color_scheme(ColorScheme::Dark)
         .unfocused_fps(30.0)
-        // Keeps it out of screenshots and screen sharing, so it can stay open during a call.
-        .exclude_from_capture(true);
-    let main = App::new(spec(MAIN_SIZE, MAIN_MIN_SIZE))
-        .windowless()
-        .color_scheme(ColorScheme::Dark)
-        .unfocused_fps(30.0);
+        .on_focus(|s, focused, _| {
+            if !focused {
+                s.popup_menu = None;
+            }
+        })
+        .on_popup_menu(|s, req, _| s.popup_menu = Some(req))
+    };
+    // Keep the quick window out of screenshots and screen sharing during calls.
+    let quick = app(SIZE, MIN_SIZE).exclude_from_capture(true);
+    let main = app(MAIN_SIZE, MAIN_MIN_SIZE);
     // The menu bar shows the items of the app whose window last took focus.
     #[cfg(target_os = "macos")]
     let (quick, main) = {
@@ -229,12 +232,6 @@ pub fn run(opts: Opts) -> Result<()> {
                 state
             })
             .on_visibility(|s, shown, _| s.visibility_changed(shown))
-            .on_focus(|s, focused, _| {
-                if !focused {
-                    s.popup_menu = None;
-                }
-            })
-            .on_popup_menu(|s, req, _| s.popup_menu = Some(req))
     };
     let main = {
         let (peer, handle, prefs) = (quick.handle(), main_window.clone(), prefs.clone());
@@ -262,12 +259,6 @@ pub fn run(opts: Opts) -> Result<()> {
             s.open();
             true
         })
-        .on_focus(|s, focused, _| {
-            if !focused {
-                s.popup_menu = None;
-            }
-        })
-        .on_popup_menu(|s, req, _| s.popup_menu = Some(req))
     };
     rune::run_windows_with_args(RunOptions { accessory: true }, [], move |displays| {
         let mut options = WindowOptions::default()
@@ -315,11 +306,12 @@ pub fn run(opts: Opts) -> Result<()> {
                 }),
         ]
     });
+    // Let pending writes finish so an older snapshot can't replace the final save.
+    drop(rt);
     let prefs_path = opts.state_dir.join("ui.json");
     if let Err(e) = piron_json_file::save_compact(&prefs_path, &*last_prefs.borrow()) {
         eprintln!("{e:#}");
     }
-    drop(rt);
     #[cfg(not(windows))]
     drop(lock);
     #[cfg(windows)]

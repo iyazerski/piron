@@ -185,14 +185,13 @@ impl Prefs {
         }
     }
 
-    /// Marks pre-existing `ui.json` files from earlier versions as already set up so upgrades
-    /// don't interrupt returning users with the first-run guide.
     pub fn note_onboarding_default(&mut self, existed: bool) -> bool {
-        if existed && self.onboarding_done.is_none() {
-            self.onboarding_done = Some(true);
-            return true;
+        if self.onboarding_done.is_some() {
+            return false;
         }
-        false
+        // Save false on first launch so an interrupted setup isn't mistaken for a legacy install.
+        self.onboarding_done = Some(existed);
+        true
     }
 
     pub fn needs_onboarding(&self) -> bool {
@@ -279,20 +278,18 @@ mod tests {
     }
 
     #[test]
-    fn onboarding_default_only_skips_existing_installs() {
+    fn onboarding_survives_relaunch_until_finished_or_skipped() {
         let mut fresh = Prefs::default();
-        assert!(!fresh.note_onboarding_default(false));
+        assert!(fresh.note_onboarding_default(false));
         assert!(fresh.needs_onboarding());
 
-        let mut existing = Prefs::default();
-        assert!(existing.note_onboarding_default(true));
-        assert!(!existing.needs_onboarding());
+        let saved = serde_json::to_vec(&fresh).unwrap();
+        let mut reopened: Prefs = serde_json::from_slice(&saved).unwrap();
+        assert!(!reopened.note_onboarding_default(true));
+        assert!(reopened.needs_onboarding());
 
-        let mut explicit = Prefs {
-            onboarding_done: Some(false),
-            ..Prefs::default()
-        };
-        assert!(!explicit.note_onboarding_default(true));
-        assert!(explicit.needs_onboarding());
+        let mut legacy: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(legacy.note_onboarding_default(true));
+        assert!(!legacy.needs_onboarding());
     }
 }

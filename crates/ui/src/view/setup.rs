@@ -17,16 +17,16 @@ pub fn view(s: &State, theme: &'static Theme, layer: &mut Vec<El>) -> El {
     let k = &theme.base;
     match (&s.setup.status, &s.setup.tour) {
         #[cfg(target_os = "macos")]
-        (Some(status @ Status::NeedsApplications), _) => standalone(status, false, k),
+        (Some(status @ Status::NeedsApplications), _) => standalone(status, k),
         #[cfg(windows)]
         (
             Some(
                 status @ (Status::NeedsWsl(_) | Status::NeedsEngine(_) | Status::InstallingEngine),
             ),
             _,
-        ) => standalone(status, false, k),
+        ) => standalone(status, k),
         (_, Some(tour)) => tour_view(s, tour, theme, layer),
-        (Some(status), None) => standalone(status, true, k),
+        (Some(status), None) => standalone(status, k),
         (None, None) => unreachable!("setup view isn't shown without status or tour"),
     }
 }
@@ -39,21 +39,6 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
         TourStep::Accounts => accounts_stage(s, tour, theme, layer),
         TourStep::AgentTools => agent_tools_stage(s, tour, theme),
     };
-
-    let top_bar = row()
-        .w_full()
-        .h(TOP_BAR_HEIGHT)
-        .px(16.0)
-        .center_y()
-        .window_drag()
-        .child(el().grow(1.0))
-        .child(
-            Button::new("Skip")
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .on_press(State::skip_setup)
-                .build(k),
-        );
 
     let back = match tour.step {
         TourStep::Pi => el(),
@@ -103,51 +88,42 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
         .w_full()
         .h_full()
         .fill(k.c.bg_base)
-        .child(top_bar)
+        .child(top_bar(None, k))
         .child(centered_stage(format!("tour-{:?}", tour.step), stage))
         .child(footer)
 }
 
-fn standalone(status: &Status, can_skip: bool, k: &Kit) -> El {
-    let hide_action = {
+fn top_bar(standalone: Option<&Status>, k: &Kit) -> El {
+    let action = match standalone {
         #[cfg(target_os = "macos")]
-        {
-            matches!(status, Status::NeedsApplications)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
-    };
-    let top_action = if hide_action {
-        el()
-    } else if can_skip && matches!(status, Status::NeedsPi(_) | Status::Failed { .. }) {
-        Button::new("Skip")
+        Some(Status::NeedsApplications) => el(),
+        None | Some(Status::NeedsPi(_) | Status::Failed { .. }) => Button::new("Skip")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .on_press(State::skip_setup)
-            .build(k)
-    } else {
-        Button::new("Settings")
+            .build(k),
+        Some(_) => Button::new("Settings")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .on_press(State::open_settings)
-            .build(k)
+            .build(k),
     };
-    let top_bar = row()
+    row()
         .w_full()
         .h(TOP_BAR_HEIGHT)
         .px(16.0)
         .center_y()
         .window_drag()
         .child(el().grow(1.0))
-        .child(top_action);
+        .child(action)
+}
 
+fn standalone(status: &Status, k: &Kit) -> El {
     col()
         .w_full()
         .h_full()
         .fill(k.c.bg_base)
-        .child(top_bar)
+        .child(top_bar(Some(status), k))
         .child(centered_stage(
             "setup-standalone".to_owned(),
             status_stage(status, false, k),

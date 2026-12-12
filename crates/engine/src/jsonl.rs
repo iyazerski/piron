@@ -19,7 +19,6 @@ pub(crate) fn open(path: &Path) -> Result<(BufReader<File>, u64, SystemTime)> {
     ))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Mark<'a> {
     pub id: &'a str,
     pub version: u32,
@@ -48,7 +47,9 @@ pub(crate) fn reopen(path: &Path, mark: &Mark) -> Result<Reopen> {
     if len == mark.len && modified == mark.modified {
         return Ok(Reopen::Unchanged);
     }
-    if len < mark.offset {
+    // A changed file that didn't grow cannot be an append. Reads can also
+    // run past the previous metadata snapshot if pi writes during a scan.
+    if len <= mark.len || len < mark.offset {
         return Ok(Reopen::Rewritten);
     }
     match read_header(&mut reader, &mut Vec::new(), path)? {

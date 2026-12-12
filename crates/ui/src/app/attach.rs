@@ -1,4 +1,3 @@
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -115,7 +114,6 @@ impl State {
                 }
                 Err(e) => {
                     if let Some(attached) = s.attachment_mut(id) {
-                        attached.thumb = None;
                         attached.image = Prep::Failed(e.clone());
                         s.fail("Couldn't attach the image", e);
                     }
@@ -272,31 +270,26 @@ fn prepare(source: Source) -> Result<(Payload, RgbaImage), String> {
 fn prepare_image(bytes: &[u8]) -> Result<(Payload, RgbaImage), String> {
     let format = image::guess_format(bytes).map_err(|_| "that isn't an image".to_owned())?;
     let decoded = image::load_from_memory_with_format(bytes, format).map_err(|e| match format {
-        // Only PNG and JPEG decode here; the others go as they are when small.
         ImageFormat::Gif | ImageFormat::WebP => "this image is too large to send".to_owned(),
         _ => e.to_string(),
     });
-    let mime = match format {
-        ImageFormat::Png => Some("image/png"),
-        ImageFormat::Jpeg => Some("image/jpeg"),
-        ImageFormat::Gif => Some("image/gif"),
-        ImageFormat::WebP => Some("image/webp"),
-        _ => None,
-    };
     let small = |image: &DynamicImage| image.width().max(image.height()) <= MAX_EDGE;
-    if let Some(mime) = mime
-        && bytes.len() <= KEEP_BYTES
+    if bytes.len() <= KEEP_BYTES
+        && matches!(
+            format,
+            ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP
+        )
+        && decoded.as_ref().map_or(true, small)
     {
         let keep = Payload {
-            mime_type: mime.to_owned(),
+            mime_type: format.to_mime_type().to_owned(),
             data: BASE64.encode(bytes),
             file: None,
         };
-        match decoded {
-            Ok(image) if small(&image) => return Ok((keep, thumbnail(&image))),
-            Ok(_) => {}
-            Err(_) => return Ok((keep, RgbaImage::new(1, 1))),
-        }
+        let thumb = decoded
+            .as_ref()
+            .map_or_else(|_| RgbaImage::new(1, 1), thumbnail);
+        return Ok((keep, thumb));
     }
     let image = decoded?;
     let fitted = if small(&image) {
@@ -306,9 +299,9 @@ fn prepare_image(bytes: &[u8]) -> Result<(Payload, RgbaImage), String> {
     };
     let thumb = thumbnail(&fitted);
     let mut white = RgbaImage::from_pixel(fitted.width(), fitted.height(), [255; 4].into());
-    image::imageops::overlay(&mut white, &fitted.to_rgba8(), 0, 0);
+    image::imageops::overlay(&mut white, &fitted.into_rgba8(), 0, 0);
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(Cursor::new(&mut jpeg), 85)
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
         .encode_image(&DynamicImage::ImageRgba8(white).to_rgb8())
         .map_err(|e| e.to_string())?;
     Ok((

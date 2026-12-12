@@ -67,13 +67,13 @@ impl From<&Run> for Counts {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct Change {
     before: Option<Entry>,
     after: Option<Entry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Entry {
     mode: String,
     oid: String,
@@ -136,7 +136,7 @@ enum LiveTrees {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Repo {
     top: PathBuf,
     index: PathBuf,
@@ -148,8 +148,8 @@ struct Cache {
     /// By session id, so a chat view doesn't parse every run.
     runs: HashMap<String, BTreeMap<i64, Counts>>,
     chats: HashMap<String, Counts>,
-    /// Bumped by every save, so counts read meanwhile aren't cached.
-    saves: u64,
+    /// Don't cache counts if a run was saved or removed during the read.
+    revision: u64,
 }
 
 #[derive(Debug)]
@@ -192,14 +192,8 @@ impl Turns {
         let before_objects = before.0.store.0.join("objects");
         let alternates = alternate_dirs(&[&before_objects, &before.0.repo.objects]);
         let git = |args: &[&str]| git_in(&before.0.repo, &scratch, &alternates, args);
-        let raw = run(
-            git(&["diff-tree", "-r", "-z", "--no-renames", "--raw"]),
-            &[&before.0.tree, &after],
-            None,
-        )
-        .await?;
-        let changes = changes(&raw)?;
-        let (_, additions, deletions) = numstat(&git, &before.0.tree, &after).await?;
+        let changes = changes(&git, &before.0.tree, &after).await?;
+        let counts = numstat(&git, &before.0.tree, &after, None).await?;
         if !changes.is_empty() {
             let store = self.store(session)?;
             if !store.join("HEAD").exists() {
@@ -226,8 +220,8 @@ impl Turns {
         }
         Ok(Run {
             changes,
-            additions,
-            deletions,
+            additions: counts.additions,
+            deletions: counts.deletions,
         })
     }
 
@@ -240,7 +234,7 @@ impl Turns {
         piron_json_file::save_compact(&path, run)?;
         {
             let mut cache = self.lock();
-            cache.saves += 1;
+            cache.revision += 1;
             cache.chats.remove(session);
             // Unloaded counts stay unloaded, so the next read finds every run.
             if let Some(runs) = cache.runs.get_mut(session) {
@@ -262,34 +256,35 @@ impl Turns {
 
     /// Every run's changes in one diff: each path from before its first run to after its last.
     pub async fn chat(&self, session: &str, live: Option<&Live>) -> Result<Diff> {
-        let saved = match live {
-            Some(live) => {
-                let saved = self.runs_with_keys(session)?;
-                match self.live_trees(session, saved, live).await? {
-                    LiveTrees::SavedOnly(saved) => saved,
-                    LiveTrees::Empty => return Ok(Diff::default()),
-                    LiveTrees::Ready {
-                        scratch,
-                        alternates,
-                        before,
-                        after,
-                    } => {
-                        return compare(
-                            |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
-                            &before,
-                            &after,
-                        )
-                        .await;
-                    }
+        let mut saved = self.runs_with_keys(session)?;
+        if let Some(live) = live {
+            match self.live_trees(session, saved, live).await? {
+                LiveTrees::SavedOnly(runs) => saved = runs,
+                LiveTrees::Empty => return Ok(Diff::default()),
+                LiveTrees::Ready {
+                    scratch,
+                    alternates,
+                    before,
+                    after,
+                } => {
+                    return compare(
+                        |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
+                        &before,
+                        &after,
+                    )
+                    .await;
                 }
             }
-            None => self.runs_with_keys(session)?,
-        };
+        }
         let changes = net(saved.into_iter().map(|(_, run)| run.changes));
         self.diff(session, &changes).await
     }
 
     pub async fn chat_counts(&self, session: &str, live: Option<&Live>) -> Result<Counts> {
+        let (revision, cached) = {
+            let cache = self.lock();
+            (cache.revision, cache.chats.get(session).copied())
+        };
         let saved = if let Some(live) = live {
             let saved = self.runs_with_keys(session)?;
             match self.live_trees(session, saved, live).await? {
@@ -301,29 +296,21 @@ impl Turns {
                     before,
                     after,
                 } => {
-                    let (files, additions, deletions) = numstat(
+                    return numstat(
                         |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
                         &before,
                         &after,
+                        None,
                     )
-                    .await?;
-                    return Ok(Counts {
-                        files: files.len(),
-                        additions,
-                        deletions,
-                    });
+                    .await;
                 }
             }
         } else {
             None
         };
-        let saves = {
-            let cache = self.lock();
-            if let Some(counts) = cache.chats.get(session) {
-                return Ok(*counts);
-            }
-            cache.saves
-        };
+        if let Some(counts) = cached {
+            return Ok(counts);
+        }
         let saved = match saved {
             Some(saved) => saved,
             None => self.runs_with_keys(session)?,
@@ -334,28 +321,22 @@ impl Turns {
         } else {
             let (scratch, before, after) = self.trees(session, &changes).await?;
             let store = self.store(session)?;
-            let (files, additions, deletions) =
-                numstat(|args| stored(&store, &scratch, args), &before, &after).await?;
-            Counts {
-                files: files.len(),
-                additions,
-                deletions,
-            }
+            numstat(|args| stored(&store, &scratch, args), &before, &after, None).await?
         };
         let mut cache = self.lock();
-        if cache.saves == saves {
+        if cache.revision == revision {
             cache.chats.insert(session.to_owned(), counts);
         }
         Ok(counts)
     }
 
     pub fn counts(&self, session: &str) -> Result<BTreeMap<i64, Counts>> {
-        let saves = {
+        let revision = {
             let cache = self.lock();
             if let Some(counts) = cache.runs.get(session) {
                 return Ok(counts.clone());
             }
-            cache.saves
+            cache.revision
         };
         let mut counts = BTreeMap::new();
         for (key, path) in runs(&self.dir.join(checked(session)?))? {
@@ -364,7 +345,7 @@ impl Turns {
             }
         }
         let mut cache = self.lock();
-        if cache.saves == saves {
+        if cache.revision == revision {
             cache.runs.insert(session.to_owned(), counts.clone());
         }
         Ok(counts)
@@ -372,8 +353,9 @@ impl Turns {
 
     pub fn forget(&self, session: &str) -> Result<()> {
         let dir = self.dir.join(checked(session)?);
+        let removed = std::fs::remove_dir_all(&dir);
         self.uncache(session);
-        match std::fs::remove_dir_all(&dir) {
+        match removed {
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 Err(e).with_context(|| format!("removing {}", dir.display()))
             }
@@ -463,13 +445,7 @@ impl Turns {
         }
         let alternates = alternate_dirs(&alt_paths);
         let git = |args: &[&str]| git_in(&live.before.0.repo, &scratch, &alternates, args);
-        let raw = run(
-            git(&["diff-tree", "-r", "-z", "--no-renames", "--raw"]),
-            &[&live.before.0.tree, &current],
-            None,
-        )
-        .await?;
-        let live_changes = changes(&raw)?;
+        let live_changes = changes(&git, &live.before.0.tree, &current).await?;
         let folded = net(saved
             .into_iter()
             .map(|(_, run)| run.changes)
@@ -518,6 +494,7 @@ impl Turns {
 
     fn uncache(&self, session: &str) {
         let mut cache = self.lock();
+        cache.revision += 1;
         cache.runs.remove(session);
         cache.chats.remove(session);
     }
@@ -575,7 +552,10 @@ fn stored(store: &Path, scratch: &Scratch, args: &[&str]) -> Command {
         .current_dir(store)
         .env("GIT_DIR", store)
         .env("GIT_OBJECT_DIRECTORY", scratch.0.join("objects"))
-        .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", store.join("objects"))
+        .env(
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            alternate_dirs(&[&store.join("objects")]),
+        )
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE");
     command
@@ -586,36 +566,27 @@ async fn write_pair(
     scratch: &Scratch,
     changes: &BTreeMap<String, Change>,
 ) -> Result<(String, String)> {
-    let before = changes
-        .iter()
-        .filter_map(|(p, c)| Some((p, c.before.as_ref()?)));
-    let before = write_tree(&git, scratch, "before", before).await?;
-    let after = changes
-        .iter()
-        .filter_map(|(p, c)| Some((p, c.after.as_ref()?)));
-    let after = write_tree(&git, scratch, "after", after).await?;
+    let before = write_tree(&git, scratch, "before", changes, |c| c.before.as_ref()).await?;
+    let after = write_tree(&git, scratch, "after", changes, |c| c.after.as_ref()).await?;
     Ok((before, after))
 }
 
-async fn write_tree<'a>(
+async fn write_tree(
     git: impl Fn(&[&str]) -> Command,
     scratch: &Scratch,
     index: &str,
-    entries: impl Iterator<Item = (&'a String, &'a Entry)>,
+    changes: &BTreeMap<String, Change>,
+    side: fn(&Change) -> Option<&Entry>,
 ) -> Result<String> {
-    let entries: Vec<_> = entries.collect();
-    let paths: std::collections::HashSet<&str> =
-        entries.iter().map(|(path, _)| path.as_str()).collect();
-    for (path, _) in &entries {
+    let mut info = Vec::new();
+    for (path, change) in changes {
+        let Some(entry) = side(change) else { continue };
         for (at, _) in path.match_indices('/') {
             let parent = &path[..at];
-            if paths.contains(parent) {
+            if changes.get(parent).and_then(side).is_some() {
                 bail!("can't combine changes across turns: `{parent}` is both a file and a folder");
             }
         }
-    }
-    let mut info = Vec::new();
-    for (path, entry) in entries {
         let _ = write!(info, "{} {}\t{path}\0", entry.mode, entry.oid);
     }
     let index = scratch.0.join(index);
@@ -700,7 +671,17 @@ fn usage(dir: &Path) -> Result<(u64, SystemTime)> {
     Ok((len, modified))
 }
 
-fn changes(raw: &str) -> Result<BTreeMap<String, Change>> {
+async fn changes(
+    git: impl Fn(&[&str]) -> Command,
+    before: &str,
+    after: &str,
+) -> Result<BTreeMap<String, Change>> {
+    let raw = run(
+        git(&["diff-tree", "-r", "-z", "--no-renames", "--raw"]),
+        &[before, after],
+        None,
+    )
+    .await?;
     let side = |mode: &str, oid: &str| {
         (mode != ABSENT).then(|| Entry {
             mode: mode.to_owned(),
@@ -727,7 +708,8 @@ fn changes(raw: &str) -> Result<BTreeMap<String, Change>> {
 }
 
 async fn compare(git: impl Fn(&[&str]) -> Command, before: &str, after: &str) -> Result<Diff> {
-    let (files, additions, deletions) = numstat(&git, before, after).await?;
+    let mut files = Vec::new();
+    let counts = numstat(&git, before, after, Some(&mut files)).await?;
     let patch_args = [
         "diff-tree",
         "-r",
@@ -748,8 +730,8 @@ async fn compare(git: impl Fn(&[&str]) -> Command, before: &str, after: &str) ->
     Ok(Diff {
         patch,
         files,
-        additions,
-        deletions,
+        additions: counts.additions,
+        deletions: counts.deletions,
         truncated,
     })
 }
@@ -758,15 +740,15 @@ async fn numstat(
     git: impl Fn(&[&str]) -> Command,
     before: &str,
     after: &str,
-) -> Result<(Vec<File>, u64, u64)> {
+    mut files: Option<&mut Vec<File>>,
+) -> Result<Counts> {
     let numstat = run(
         git(&["diff-tree", "-r", "--no-renames", "--numstat", "-z"]),
         &[before, after],
         None,
     )
     .await?;
-    let mut files = Vec::new();
-    let (mut additions, mut deletions) = (0, 0);
+    let mut counts = Counts::default();
     // Numstat is NUL-separated; binary files report '-' instead of line counts.
     for record in numstat.split('\0').filter(|r| !r.is_empty()) {
         let mut fields = record.splitn(3, '\t');
@@ -775,13 +757,16 @@ async fn numstat(
         else {
             bail!("git diff-tree printed {record:?}");
         };
-        additions += added.parse::<u64>().unwrap_or(0);
-        deletions += deleted.parse::<u64>().unwrap_or(0);
-        files.push(File {
-            path: path.to_owned(),
-        });
+        counts.files += 1;
+        counts.additions += added.parse::<u64>().unwrap_or(0);
+        counts.deletions += deleted.parse::<u64>().unwrap_or(0);
+        if let Some(files) = &mut files {
+            files.push(File {
+                path: path.to_owned(),
+            });
+        }
     }
-    Ok((files, additions, deletions))
+    Ok(counts)
 }
 
 async fn repo(cwd: &Path) -> Option<Repo> {
@@ -798,8 +783,10 @@ async fn repo(cwd: &Path) -> Option<Repo> {
         ])
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
+        .kill_on_drop(true)
         .output()
         .await
         .ok()?;
@@ -1042,7 +1029,8 @@ async fn run(mut command: Command, args: &[&str], input: Option<Vec<u8>>) -> Res
         bail!("git {args:?} failed: {}", stderr.trim());
     }
     written.context("writing to git")?;
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(String::from_utf8(out.stdout)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 #[cfg(test)]
@@ -1077,7 +1065,7 @@ mod tests {
         git_cmd(&repo, &["add", "-A"]);
         git_cmd(&repo, &["commit", "-qm", "init"]);
 
-        let turns = Turns::new(dir.path().join("turns")).unwrap();
+        let turns = Turns::new(dir.path().join("turns:archive")).unwrap();
         let before1 = turns.before(&repo).await.unwrap().unwrap();
         std::fs::write(repo.join("config/default"), "v2\n").unwrap();
         let run1 = turns.after("s1", &before1).await.unwrap();
@@ -1110,7 +1098,6 @@ mod tests {
         git_cmd(&repo, &["commit", "-qm", "init"]);
 
         let turns = Turns::new(dir.path().join("turns")).unwrap();
-        // Clean before snapshot uses HEAD^{tree} directly.
         let before = turns.before(&repo).await.unwrap().unwrap();
         assert!(!before.0.store.0.join("index").exists());
 
@@ -1128,10 +1115,8 @@ mod tests {
         std::fs::write(repo.join("tracked.txt/child.txt"), "child\n").unwrap();
 
         let run = turns.after("s1", &before).await.unwrap();
-        let mut paths: Vec<_> = run.changes.keys().cloned().collect();
-        paths.sort();
         assert_eq!(
-            paths,
+            run.changes.keys().collect::<Vec<_>>(),
             vec![
                 "newdir/keep.txt",
                 "newdir/sub/deep.txt",
@@ -1143,6 +1128,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn live_preview_cannot_cache_counts_from_before_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git_cmd(&repo, &["init", "-q"]);
+        let turns = Turns::new(dir.path().join("turns")).unwrap();
+        let before = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("a.txt"), "new\n").unwrap();
+        let run = turns.after("s1", &before).await.unwrap();
+        std::fs::remove_file(repo.join("a.txt")).unwrap();
+
+        // The preview sees a clean tree while the finished run is being saved.
+        let live = Live {
+            before,
+            key: Some(1),
+        };
+        let (preview, saved) = tokio::join!(biased;
+            turns.chat_counts("s1", Some(&live)),
+            async { turns.save("s1", 1, &run) },
+        );
+        preview.unwrap();
+        saved.unwrap();
+        assert_eq!(
+            turns.chat_counts("s1", None).await.unwrap(),
+            Counts::from(&run)
+        );
+    }
+
+    #[tokio::test]
     async fn snapshot_preserves_staged_deletion_and_unborn_repo() {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
@@ -1150,7 +1164,6 @@ mod tests {
         git_cmd(&repo, &["init", "-q"]);
 
         let turns = Turns::new(dir.path().join("turns")).unwrap();
-        // Unborn repo (no commits yet) falls back cleanly.
         let before_unborn = turns.before(&repo).await.unwrap().unwrap();
         std::fs::write(repo.join("a.txt"), "hello\n").unwrap();
         let run_unborn = turns.after("s1", &before_unborn).await.unwrap();

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{ModelSelectorState, Page, PiState, State, Window};
 use crate::client::Subscription;
 use crate::data::{
-    Account, AgentTool, Instructions, LinkStatus, McpList, McpState, Pairing, PhoneLink,
+    Account, AgentTool, Instructions, LinkStatus, McpList, McpServer, McpState, Pairing, PhoneLink,
     PromptKind, QuotaWindow, RelayLink, Resource, ResourceKind, Settings, Setup, SignIn,
     ToolStatus, ToolStatuses, ToolUpdateCheck, ToolUpdateOutcome,
 };
@@ -67,7 +67,6 @@ pub struct SettingsPage {
     /// settings.
     pub resource_saving: bool,
     pub add_package: Option<AddPackage>,
-    /// The package source being removed.
     pub removing: Option<String>,
     pub instructions: InstructionsEditor,
     pub mcp: Mcp,
@@ -136,7 +135,7 @@ pub enum McpOp {
 }
 
 impl McpOp {
-    pub fn id(&self) -> Option<u64> {
+    fn id(&self) -> Option<u64> {
         match self {
             Self::Idle => None,
             Self::Loading(id)
@@ -472,27 +471,18 @@ impl State {
         };
         page.close_open_picker();
         page.section = section;
-        let (resources, mcp, accounts) = (
-            page.resources.is_none(),
-            page.mcp.list.is_none() && !page.mcp.op.is_busy(),
-            page.accounts.list.is_none(),
-        );
-        let instructions = page.instructions.loaded.is_none();
-        if section == Section::Resources && resources {
-            self.resources_call("list_resources", json!({}));
-        }
-        if section == Section::Instructions && instructions {
-            self.load_instructions();
-        }
-        if section == Section::Mcp && mcp {
-            self.load_mcp_servers();
-        }
-        if section == Section::About {
-            self.check_pi_info();
-            self.check_enabled_agent_tool_updates(false);
-        }
-        if section == Section::Providers && accounts {
-            self.load_accounts();
+        match section {
+            Section::Providers if page.accounts.list.is_none() => self.load_accounts(),
+            Section::Instructions if page.instructions.loaded.is_none() => self.load_instructions(),
+            Section::Resources if page.resources.is_none() => {
+                self.resources_call("list_resources", json!({}));
+            }
+            Section::Mcp if page.mcp.list.is_none() => self.load_mcp_servers(),
+            Section::About => {
+                self.check_pi_info();
+                self.check_enabled_agent_tool_updates(false);
+            }
+            _ => {}
         }
     }
 
@@ -560,12 +550,8 @@ impl State {
         else {
             return;
         };
-        self.start_sign_in_flow(
-            SignInTarget::Accounts,
-            provider.clone(),
-            "sign_in",
-            json!({"provider": provider, "apiKey": api_key}),
-        );
+        let args = json!({"provider": provider, "apiKey": api_key});
+        self.start_sign_in_flow(SignInTarget::Accounts, provider, "sign_in", args);
     }
 
     fn start_sign_in_flow(
@@ -610,29 +596,28 @@ impl State {
         result: Result<SignIn, String>,
         tx: &mut Tx,
     ) {
-        let wanted = self
+        let Some(flow) = self
             .sign_in_flow_mut(target)
-            .is_some_and(|f| matches!(f.phase, SignInPhase::Starting { id } if id == start));
+            .filter(|f| matches!(f.phase, SignInPhase::Starting { id } if id == start))
+        else {
+            // Cancelling names the attempt, so it can't stop a newer sign-in.
+            if let Ok(state) = result {
+                self.cancel_sign_in_flow(target, state.attempt);
+            }
+            return;
+        };
         match result {
-            // Cancelling names the attempt, so it does nothing once a newer start replaced it.
-            Ok(state) if !wanted => self.cancel_sign_in_flow(target, state.attempt),
             Ok(state) => {
-                if let Some(flow) = self.sign_in_flow_mut(target) {
-                    flow.phase = SignInPhase::Following {
-                        attempt: state.attempt,
-                        revision: None,
-                    };
-                }
+                flow.phase = SignInPhase::Following {
+                    attempt: state.attempt,
+                    revision: None,
+                };
                 self.show_sign_in_flow(target, state, tx);
                 // Updates sent before the attempt was known were dropped.
                 self.refresh_sign_in_flow(target);
             }
             Err(e) => {
-                if wanted && let Some(flow) = self.sign_in_flow_mut(target) {
-                    flow.phase = SignInPhase::Idle;
-                    flow.state = SignIn::default();
-                    flow.feed = None;
-                }
+                *flow = SignInFlow::default();
                 let title = match target {
                     SignInTarget::Accounts => "Couldn't start signing in",
                     SignInTarget::Mcp => "Couldn't start MCP sign-in",
@@ -723,7 +708,7 @@ impl State {
         let Some(prompt) = &flow.state.prompt else {
             return;
         };
-        let id = prompt.id.clone();
+        let attempt = flow.state.attempt;
         // A text question may take a blank answer, such as GitHub's "blank for github.com".
         let blank_ok = prompt.kind == PromptKind::Text;
         let value = match choice {
@@ -741,12 +726,19 @@ impl State {
             SignInTarget::Accounts => "Couldn't sign in",
             SignInTarget::Mcp => "Couldn't sign in to MCP server",
         };
+        let args = json!({"target": target.as_str(), "prompt": prompt.id, "value": value});
         self.api.call(
             "answer_sign_in",
-            json!({"target": target.as_str(), "prompt": id, "value": value}),
+            args,
             move |s, result: Result<SignIn, String>, tx| match result {
                 Ok(state) => s.show_sign_in_flow(target, state, tx),
-                Err(e) => s.fail(title, e),
+                Err(e) => {
+                    if s.sign_in_flow_mut(target)
+                        .is_some_and(|f| f.state.attempt == attempt && f.is_running())
+                    {
+                        s.fail(title, e);
+                    }
+                }
             },
         );
     }
@@ -778,10 +770,7 @@ impl State {
             return false;
         };
         let was_running = flow.is_running();
-        let prev = std::mem::take(&mut flow.phase);
-        flow.paste = false;
-        flow.state = SignIn::default();
-        flow.feed = None;
+        let prev = std::mem::take(flow).phase;
         // A start still on its way is cancelled when its reply comes.
         if let SignInPhase::Following { attempt, .. } = prev
             && was_running
@@ -1017,19 +1006,19 @@ impl State {
         result: Result<McpList, String>,
         fail_title: &'static str,
     ) {
-        let mut err = None;
-        if let Some(page) = self.settings_page_mut()
-            && page.mcp.op.id() == Some(id)
-        {
-            page.mcp.op = McpOp::Idle;
-            match result {
-                Ok(list) => page.mcp.list = Some(Ok(list)),
-                Err(e) => err = Some(e),
-            }
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        if page.mcp.op.id() != Some(id) {
+            return;
         }
-        if let Some(e) = err {
-            self.fail(fail_title, e);
-            self.load_mcp_servers();
+        page.mcp.op = McpOp::Idle;
+        match result {
+            Ok(list) => page.mcp.list = Some(Ok(list)),
+            Err(e) => {
+                self.fail(fail_title, e);
+                self.load_mcp_servers();
+            }
         }
     }
 
@@ -1079,17 +1068,14 @@ impl State {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
-        let existing: Vec<String> = page
-            .mcp
-            .list
-            .as_ref()
-            .and_then(|res| res.as_ref().ok())
-            .map(|list| list.servers.iter().map(|s| s.name.clone()).collect())
-            .unwrap_or_default();
+        let existing = match &page.mcp.list {
+            Some(Ok(list)) => list.servers.as_slice(),
+            _ => &[],
+        };
         let Some(form) = page.mcp.add.as_mut() else {
             return;
         };
-        let payload = match build_add_mcp_payload(form, &existing) {
+        let payload = match build_add_mcp_payload(form, existing) {
             Ok(payload) => {
                 form.error = None;
                 payload
@@ -1168,13 +1154,12 @@ impl State {
         };
         item.enabled = !item.enabled;
         let enabled = item.enabled;
+        item.error = None;
         if enabled {
             item.state = McpState::Connecting;
-            item.error = None;
         } else {
             item.state = McpState::Disabled;
             item.tools.clear();
-            item.error = None;
         }
         if page.mcp.sign_in.state.provider.as_deref() == Some(name)
             && page.mcp.sign_in.state.result.is_some()
@@ -2037,7 +2022,7 @@ impl State {
     }
 }
 
-fn build_add_mcp_payload(form: &AddMcpForm, existing: &[String]) -> Result<Value, String> {
+fn build_add_mcp_payload(form: &AddMcpForm, existing: &[McpServer]) -> Result<Value, String> {
     let name = form.name.text.trim();
     if name.is_empty() {
         return Err("Enter a server name.".to_owned());
@@ -2048,11 +2033,15 @@ fn build_add_mcp_payload(form: &AddMcpForm, existing: &[String]) -> Result<Value
     {
         return Err("Server name can only use letters, numbers, `_`, and `-`.".to_owned());
     }
-    if existing.iter().any(|s| s == name) {
+    if existing.iter().any(|s| s.name == name) {
         return Err(format!("MCP server \"{name}\" already exists."));
     }
     let normalized = name.replace('-', "_");
-    if let Some(other) = existing.iter().find(|s| s.replace('-', "_") == normalized) {
+    if let Some(other) = existing
+        .iter()
+        .map(|s| &s.name)
+        .find(|s| s.replace('-', "_") == normalized)
+    {
         return Err(format!(
             "MCP server \"{name}\" conflicts with \"{other}\" (names can't differ only in `-` and `_`)."
         ));

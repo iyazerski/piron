@@ -52,7 +52,13 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_input_key(composer_key)
         .on_input_paste(State::paste)
         .on_input_change(|s: &mut State, _: &mut Tx| {
-            if s.chat().is_some_and(|p| query(p).is_some()) {
+            let Some(page) = s.chat_mut() else { return };
+            if let Some(start) = page.skills.dismissed
+                && page.composer.text.as_bytes().get(start) != Some(&b'$')
+            {
+                page.skills.dismissed = None;
+            }
+            if query(page).is_some() {
                 s.load_skills();
             }
         })
@@ -298,23 +304,28 @@ fn query(page: &ChatPage) -> Option<(usize, String)> {
     skill_query(&edit.text, edit.focus).filter(|(start, _)| page.skills.dismissed != Some(*start))
 }
 
-fn matching<'a>(page: &'a ChatPage, q: &str) -> Option<Result<Vec<&'a Skill>, &'a str>> {
-    match &page.skills.list {
-        SkillList::Loading => Some(Ok(Vec::new())),
-        SkillList::Failed(e) => Some(Err(e)),
-        SkillList::Ready(skills) => {
-            let mut found: Vec<(bool, &Skill)> = skills
-                .iter()
-                .filter_map(|s| {
-                    let name = s.name.to_lowercase();
-                    name.contains(q).then(|| (!name.starts_with(q), s))
-                })
-                .collect();
-            found.sort_by_key(|&(later, _)| later);
-            let found: Vec<&Skill> = found.into_iter().map(|(_, s)| s).collect();
-            (!found.is_empty() || q.is_empty() || skills.is_empty()).then_some(Ok(found))
+fn matching<'a>(list: &'a SkillList, q: &str) -> Option<Vec<&'a Skill>> {
+    let SkillList::Ready(skills) = list else {
+        return Some(Vec::new());
+    };
+    if q.is_empty() || skills.is_empty() {
+        return Some(skills.iter().collect());
+    }
+    let mut found = Vec::new();
+    let mut later = Vec::new();
+    for skill in skills {
+        match skill.name.to_lowercase().find(q) {
+            Some(0) => found.push(skill),
+            Some(_) => later.push(skill),
+            None => {}
         }
     }
+    found.extend(later);
+    (!found.is_empty()).then_some(found)
+}
+
+fn active_skill(active: usize, count: usize) -> Option<usize> {
+    count.checked_sub(1).map(|last| active.min(last))
 }
 
 fn composer_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
@@ -335,35 +346,34 @@ fn composer_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
         });
         return true;
     }
+    if !matches!(
+        key.key,
+        Key::Escape | Key::Down | Key::Up | Key::Tab | Key::Enter
+    ) || matches!(page.skills.list, SkillList::Failed(_))
+    {
+        return false;
+    }
     let Some((start, q)) = query(page) else {
         return false;
     };
-    let Some(Ok(found)) = matching(page, &q) else {
+    let Some(found) = matching(&page.skills.list, &q) else {
         return false;
     };
     let count = found.len();
-    let chosen = found
-        .get(page.skills.active.min(count.saturating_sub(1)))
-        .map(|s| s.name.clone());
-    match key.key {
-        Key::Escape => page.skills.dismissed = Some(start),
-        Key::Down if count > 0 => page.skills.active = (page.skills.active + 1) % count,
-        Key::Up if count > 0 => page.skills.active = (page.skills.active + count - 1) % count,
-        Key::Tab | Key::Enter if !key.mods.shift => match chosen {
-            Some(name) => pick_skill(s, &name),
-            None => return false,
-        },
+    match (&key.key, active_skill(page.skills.active, count)) {
+        (Key::Escape, _) => page.skills.dismissed = Some(start),
+        (Key::Down, Some(i)) => page.skills.active = (i + 1) % count,
+        (Key::Up, Some(i)) => page.skills.active = (i + count - 1) % count,
+        (Key::Tab | Key::Enter, Some(i)) if !key.mods.shift => {
+            insert_skill(&mut page.composer, start, &found[i].name);
+            page.skills.active = 0;
+        }
         _ => return false,
     }
     true
 }
 
-fn pick_skill(s: &mut State, name: &str) {
-    let Some(page) = s.chat_mut() else { return };
-    let Some((start, _)) = query(page) else {
-        return;
-    };
-    let edit = &mut page.composer;
+fn insert_skill(edit: &mut rune::TextEdit, start: usize, name: &str) {
     let end = edit.focus;
     let after = &edit.text[end..];
     let space_len = after
@@ -375,7 +385,6 @@ fn pick_skill(s: &mut State, name: &str) {
     let text = format!("{}{insert}{after}", &edit.text[..start]);
     edit.replace_text(text);
     edit.set_caret(start + insert.len() + space_len);
-    page.skills.active = 0;
 }
 
 fn skill_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
@@ -383,17 +392,15 @@ fn skill_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
     let Some(width) = rune::memo::layout_with("composer-box", |rect| rect[2]) else {
         return;
     };
-    let Some(found) = matching(page, &q) else {
+    let Some(found) = matching(&page.skills.list, &q) else {
         return;
     };
     let empty = match &page.skills.list {
         SkillList::Loading => "Loading skills…".to_owned(),
         SkillList::Failed(e) => format!("Couldn't load the skills: {e}"),
-        SkillList::Ready(all) if all.is_empty() => "No skills available".to_owned(),
-        SkillList::Ready(_) => "No matching skills".to_owned(),
+        SkillList::Ready(_) => "No skills available".to_owned(),
     };
-    let found = found.unwrap_or_default();
-    let active = (!found.is_empty()).then(|| page.skills.active.min(found.len() - 1));
+    let active = active_skill(page.skills.active, found.len());
     let items = found.into_iter().map(|skill| {
         PopupItem::new(skill.name.clone(), skill.name.clone())
             .description(skill.description.clone())
@@ -410,7 +417,14 @@ fn skill_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
                 page.skills.active = i;
             }
         })
-        .on_choose(|s: &mut State, name, _| pick_skill(s, name))
+        .on_choose(|s: &mut State, name, _| {
+            if let Some(page) = s.chat_mut()
+                && let Some((start, _)) = query(page)
+            {
+                insert_skill(&mut page.composer, start, name);
+                page.skills.active = 0;
+            }
+        })
         .build(k, layer);
 }
 

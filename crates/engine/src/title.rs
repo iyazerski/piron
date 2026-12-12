@@ -115,22 +115,18 @@ impl Titler {
             .spawn()
             .with_context(|| format!("running {}", self.program.display()))?;
         let mut stdin = child.stdin.take().context("pi has no stdin")?;
-        let write = async {
-            let res = stdin.write_all(input.as_bytes()).await;
-            drop(stdin);
-            res
-        };
+        // Own stdin so pi gets EOF as soon as the write finishes.
+        let write = async move { stdin.write_all(input.as_bytes()).await };
         let (written, run) = tokio::join!(write, child.wait_with_output());
         let run = run?;
-        if run.status.success() {
-            written?;
-        }
         if !run.status.success() {
             let stderr = String::from_utf8_lossy(&run.stderr);
-            let lines: Vec<&str> = stderr.lines().collect();
-            let tail = lines[lines.len().saturating_sub(STDERR_TAIL)..].join("\n");
+            let mut lines: Vec<_> = stderr.lines().rev().take(STDERR_TAIL).collect();
+            lines.reverse();
+            let tail = lines.join("\n");
             bail!("the model's pi exited with {}:\n{tail}", run.status);
         }
+        written?;
         Ok(String::from_utf8_lossy(&run.stdout).into_owned())
     }
 }

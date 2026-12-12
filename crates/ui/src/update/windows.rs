@@ -5,17 +5,13 @@ use std::process::Command;
 use anyhow::{Context, Result, ensure};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-use super::{REPO, curl, signed};
+use super::{curl, release_base, signed};
 
 const KEY: &[u8] = include_bytes!("../../../../assets/update-public-key.der");
 const ASSET: &str = "Piron-Setup.exe";
 
 pub fn install(version: &str) -> Result<PathBuf> {
-    ensure!(
-        super::newer(version, crate::VERSION)?,
-        "the requested update isn't newer than this app"
-    );
-    let base = format!("https://github.com/{REPO}/releases/download/v{version}");
+    let base = release_base(version)?;
     let body = curl(&[
         "--max-filesize",
         "4096",
@@ -43,7 +39,7 @@ pub fn install(version: &str) -> Result<PathBuf> {
         &format!("{base}/{ASSET}"),
     ])?;
     ensure!(
-        signed::checksum(std::fs::File::open(&temporary)?)? == manifest.sha256.to_ascii_lowercase(),
+        signed::checksum(std::fs::File::open(&temporary)?)?.eq_ignore_ascii_case(&manifest.sha256),
         "the installer doesn't match the signed update"
     );
     let installer = updates.join(ASSET);

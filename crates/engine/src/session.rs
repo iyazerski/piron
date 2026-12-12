@@ -84,7 +84,7 @@ pub struct Spent {
 
 impl Spent {
     fn add(&mut self, usage: &Usage) {
-        self.tokens += usage.input + usage.output + usage.cache_read + usage.cache_write;
+        self.tokens += usage.token_sum();
         self.cost += usage.cost.total;
     }
 }
@@ -174,9 +174,9 @@ impl Summary {
                 modified,
             } => (reader, len, modified),
         };
+        self.read_entries(&mut reader, &mut Vec::new(), path)?;
         self.progress.len = len;
         self.progress.modified = modified;
-        self.read_entries(&mut reader, &mut Vec::new(), path)?;
         Ok(Freshness::Updated)
     }
 
@@ -282,8 +282,7 @@ impl Summary {
             if let (Some(provider), Some(model)) = (message.provider, message.model) {
                 self.set_model(&provider, &model);
             }
-            // pi's estimate skips answers that failed, were stopped, or report no
-            // usage.
+            // pi excludes failed and stopped answers from its context estimate.
             let counted = !matches!(
                 message.stop_reason,
                 Some(StopReason::Error | StopReason::Aborted)
@@ -305,12 +304,10 @@ impl Summary {
         }
         if message.role == Role::User {
             self.last_user_at = message.timestamp;
-        }
-        if message.role == Role::User
-            && let Some(text) = message.content.and_then(|content| preview(content.get()))
-        {
-            self.first_prompt.get_or_insert_with(|| text.clone());
-            self.last_prompt = Some(text);
+            if let Some(text) = message.content.and_then(|content| preview(content.get())) {
+                self.first_prompt.get_or_insert_with(|| text.clone());
+                self.last_prompt = Some(text);
+            }
         }
     }
 }
@@ -374,11 +371,15 @@ struct Cost {
 }
 
 impl Usage {
+    fn token_sum(&self) -> u64 {
+        self.input + self.output + self.cache_read + self.cache_write
+    }
+
     /// Match pi's calculateContextTokens estimate after an answer.
     fn tokens(&self) -> u64 {
         self.total_tokens
             .filter(|&total| total > 0)
-            .unwrap_or(self.input + self.output + self.cache_read + self.cache_write)
+            .unwrap_or_else(|| self.token_sum())
     }
 }
 

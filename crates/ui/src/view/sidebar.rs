@@ -92,19 +92,8 @@ fn build_view(s: &State, k: &Kit, on_new: bool, now: DateTime<Utc>) -> El {
                 .build(k)
                 .key("settings"),
         );
-    let chats = match &s.list.chats {
-        Some(chats) => chats,
-        None => {
-            let waiting = match s.list.error.as_deref().filter(|_| !s.engine_starting) {
-                Some(why) => list::empty(k, why),
-                None => row()
-                    .w_full()
-                    .py(24.0)
-                    .justify_center()
-                    .child(busy(18.0, k)),
-            };
-            return bar.child(waiting).build(k);
-        }
+    let Some(chats) = &s.list.chats else {
+        return bar.child(list::waiting(s, k)).build(k);
     };
     let shown = list::filtered(s, now);
     if let Some(why) = list::none_shown(s, chats, &shown) {

@@ -1,7 +1,9 @@
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use rune::{
-    Color, El, ScrollSpec, SpringPair, TextStyle, Transition, Tx, col, el, icon, memo, row, text,
+    Color, El, ScrollSpec, SpringPair, TextStyle, Transition, Tx, col, el, icon,
+    memo::memo_with_hash, row, text,
 };
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::{
@@ -16,7 +18,8 @@ use super::widgets::{
     busy, dot, engine_note, head, head_titles, hide_button, rise, rise_into_view, tones,
 };
 use crate::app::{
-    Answer, ChatPage, Existing, Overlay, QuestionForm, Section, State, Target, Top, Window,
+    Answer, ChatPage, Existing, Overlay, PreparedText, QuestionForm, Section, State, Target, Top,
+    Window,
 };
 use crate::data::{DialogKind, Message, MessageStatus, Part, Role, Run, ToolState};
 use crate::labels::{self, ToolCall, tool_summary};
@@ -119,7 +122,7 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             rune::el().w_full().grow(1.0).min_h(0.0).child(area)
         }
         Target::Existing(chat) => {
-            let mut body = col().key("transcript").w_full().px(14.0).py(10.0).gap(32.0);
+            let mut body = col().key("messages").w_full().px(14.0).py(10.0).gap(32.0);
             if wide {
                 body = body.max_w(READING_WIDTH);
             }
@@ -169,7 +172,7 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                         std::mem::replace(&mut page.far_from_bottom, far) != far
                     })
                 })
-                .child(body.key("messages"));
+                .child(body);
             if wide {
                 scroll = scroll.items_center();
             }
@@ -271,8 +274,7 @@ fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             .child(super::details::toggle(s, k))
             .child(more_menu(page, k, layer));
     }
-    bar = bar.child(hide_button(k));
-    bar
+    bar.child(hide_button(k))
 }
 
 pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -539,7 +541,7 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
                     Some(held) => rise_held(build(), held),
                     None => {
                         let ver = message_memo_version(page, m, 0, false, memo_ctx);
-                        memo(key.clone(), ver, || build().key(key))
+                        memo_with_hash(key, ver, build)
                     }
                 });
             }
@@ -551,14 +553,14 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
                     out.push(assistant(page, k, &style, m, started, true, expanded).key(key));
                 } else {
                     let ver = message_memo_version(page, m, started, is_last, memo_ctx);
-                    out.push(memo(key.clone(), ver, || {
-                        assistant(page, k, &style, m, started, false, expanded).key(key)
+                    out.push(memo_with_hash(key, ver, || {
+                        assistant(page, k, &style, m, started, false, expanded)
                     }));
                 }
             }
             Role::System => {
                 let ver = message_memo_version(page, m, 0, false, memo_ctx);
-                out.push(memo(key.clone(), ver, || system_note(k, m).key(key)));
+                out.push(memo_with_hash(key, ver, || note(k, &m.text())));
             }
         }
     }
@@ -580,18 +582,11 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
         .iter()
         .flat_map(|r| r.steering.iter().chain(&r.follow_up));
     for (i, text) in queued.enumerate() {
+        let key = format!("queued-{i}");
         out.push(
-            user_bubble(
-                page,
-                k,
-                &style,
-                &format!("queued-{i}"),
-                text,
-                Vec::new(),
-                Shade::Queued,
-            )
-            .transition(rise())
-            .key(format!("queued-{i}")),
+            user_bubble(page, k, &style, &key, text, Vec::new(), Shade::Queued)
+                .transition(rise())
+                .key(key),
         );
     }
     if let Some(note) = run_note(k, page.run.as_ref()) {
@@ -631,7 +626,8 @@ fn transcript(page: &Existing, k: &Kit, expanded: bool, height: f32) -> Vec<El> 
 }
 
 fn belongs_to_message(key: &str, id: &str) -> bool {
-    key == id || (key.len() > id.len() && key.starts_with(id) && key.as_bytes()[id.len()] == b'#')
+    key.strip_prefix(id)
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('#'))
 }
 
 #[derive(Clone, Copy)]
@@ -785,7 +781,7 @@ fn user_bubble(
     shade: Shade,
 ) -> El {
     let opacity = if shade == Shade::Sent { 1.0 } else { 0.6 };
-    let shown = text_in.trim().to_owned();
+    let shown = text_in.trim();
     let mut out = col().w_full().pl(40.0).items_end().gap(4.0);
     if !images.is_empty() {
         out = out.child(row().gap(6.0).children(images.into_iter().enumerate().map(
@@ -810,17 +806,13 @@ fn user_bubble(
             .py(8.0)
             .radius(14.0)
             .fill(super::theme::message_bg(k))
-            .child(prose(page, k, style, key, &shown, false, true));
+            .child(prose(page, k, style, key, shown, false, true));
         out = out.child(row().w_full().justify_end().child(body.opacity(opacity)));
     }
     if shade == Shade::Queued {
         out = out.child(text("Queued").font(k.ty.text_xsmall).color(k.c.text_faint));
     }
     out
-}
-
-fn system_note(k: &Kit, m: &Message) -> El {
-    note(k, &m.text())
 }
 
 fn note(k: &Kit, line: &str) -> El {
@@ -987,54 +979,44 @@ fn prose(
     streaming: bool,
     hard_breaks: bool,
 ) -> El {
-    let (original, shown): (Option<std::rc::Rc<str>>, std::borrow::Cow<'_, str>) =
-        if hard_breaks && text.contains('\n') {
-            let mut cache = page.prepared.borrow_mut();
-            if let Some(entry) = cache.get(key)
-                && entry.source.as_ref() == text
-            {
-                if entry.modified {
-                    (
-                        Some(std::rc::Rc::clone(&entry.source)),
-                        std::borrow::Cow::Owned(entry.shown.as_ref().to_owned()),
-                    )
-                } else {
-                    (None, std::borrow::Cow::Borrowed(text))
-                }
-            } else {
-                let source: std::rc::Rc<str> = std::rc::Rc::from(text);
-                let (shown, modified) = match breaks::list_exits(text) {
-                    Some(s) => (std::rc::Rc::from(s), true),
-                    None => (std::rc::Rc::clone(&source), false),
-                };
-                if cache.len() >= 256 {
-                    cache.clear();
-                }
-                cache.insert(
-                    key.to_owned(),
-                    crate::app::PreparedText {
-                        source: std::rc::Rc::clone(&source),
-                        shown: std::rc::Rc::clone(&shown),
-                        modified,
-                    },
-                );
-                if modified {
-                    (
-                        Some(source),
-                        std::borrow::Cow::Owned(shown.as_ref().to_owned()),
-                    )
-                } else {
-                    (None, std::borrow::Cow::Borrowed(text))
-                }
-            }
+    let (original, shown) = if hard_breaks && text.contains('\n') {
+        let mut cache = page.prepared.borrow_mut();
+        if let Some(entry) = cache.get(key)
+            && entry.source.as_ref() == text
+        {
+            (
+                entry.modified.then(|| Rc::clone(&entry.source)),
+                entry.shown.to_string(),
+            )
         } else {
-            (None, std::borrow::Cow::Borrowed(text))
-        };
-    let modified = original.is_some();
+            let source: Rc<str> = Rc::from(text);
+            let shown = breaks::list_exits(text);
+            let modified = shown.is_some();
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.insert(
+                key.to_owned(),
+                PreparedText {
+                    source: Rc::clone(&source),
+                    shown: shown
+                        .as_deref()
+                        .map_or_else(|| Rc::clone(&source), Rc::from),
+                    modified,
+                },
+            );
+            (
+                modified.then_some(source),
+                shown.unwrap_or_else(|| text.to_owned()),
+            )
+        }
+    } else {
+        (None, text.to_owned())
+    };
     let has_backtick = shown.contains('`');
     let has_fence = shown.contains("```") || shown.contains("~~~");
     let has_dollar = shown.contains('$');
-    let mut md = Markdown::new(shown.into_owned())
+    let mut md = Markdown::new(shown)
         .style(style.clone())
         .streaming(streaming)
         .streaming_motion(false)
@@ -1043,7 +1025,7 @@ fn prose(
         .selectable(true)
         // Even with InputTransform, Rune copies whole blocks across a list exit,
         // including earlier unselected items. Map these selections ourselves.
-        .copy_source(!modified)
+        .copy_source(original.is_none())
         .link_style({
             let color = k.c.text_accent;
             move |url| {
@@ -1438,7 +1420,7 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
                                     .color(k.c.text_faint),
                             );
                         }
-                        if tool.state == ToolState::Running {
+                        if output.running {
                             body = body.child(
                                 text("Live snapshot. Close and reopen to refresh.")
                                     .font(rail_text(k))

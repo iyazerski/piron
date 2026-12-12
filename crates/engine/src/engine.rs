@@ -146,7 +146,7 @@ struct State {
     stopping: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Chat {
     /// Held by commands that start or stop the chat's pi, so they don't overlap.
     ops: Arc<tokio::sync::Mutex<()>>,
@@ -167,27 +167,6 @@ struct Chat {
     latest_turn: Option<i64>,
     turns_revision: u64,
     changes: watch::Sender<u64>,
-}
-
-impl Default for Chat {
-    fn default() -> Self {
-        Self {
-            ops: Arc::default(),
-            draft: None,
-            process: None,
-            stops: 0,
-            sent: VecDeque::new(),
-            waiting: VecDeque::new(),
-            job_results: VecDeque::new(),
-            elsewhere: false,
-            named: None,
-            titling: false,
-            run: None,
-            latest_turn: None,
-            turns_revision: 0,
-            changes: watch::channel(0).0,
-        }
-    }
 }
 
 impl Chat {
@@ -219,7 +198,7 @@ struct Run {
     settled: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Draft {
     cwd: PathBuf,
     path: Option<PathBuf>,
@@ -1024,16 +1003,7 @@ impl Engine {
         {
             return Ok(());
         }
-        pi.call(json!({"type": "set_session_name", "name": title}))
-            .await?;
-        let mut state = self.state();
-        if let Some(chat) = state.chats.get_mut(id) {
-            chat.named = Some(title.to_owned());
-            chat.changed();
-        }
-        drop(state);
-        self.changed();
-        Ok(())
+        self.set_title(id, &pi, title).await
     }
 
     pub async fn rename(&self, id: &str, title: &str) -> Result<()> {
@@ -1045,11 +1015,17 @@ impl Engine {
         let _ops = ops.lock().await;
         self.refuse_elsewhere(id)?;
         let pi = self.process(id)?;
+        self.set_title(id, &pi, title).await
+    }
+
+    async fn set_title(&self, id: &str, pi: &Pi, title: &str) -> Result<()> {
         pi.call(json!({"type": "set_session_name", "name": title}))
             .await?;
         let mut state = self.state();
-        if let Some(chat) = state.chats.get_mut(id) {
-            chat.named = Some(title.to_owned());
+        let State { index, chats, .. } = &mut *state;
+        if let Some(chat) = chats.get_mut(id) {
+            let saved = index.find(id).and_then(|(_, s)| s.title.as_deref());
+            chat.named = (saved != Some(title)).then(|| title.to_owned());
             chat.changed();
         }
         drop(state);
@@ -1208,7 +1184,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Restart pi from the changed session file before allowing sends again.
     pub async fn take_over(&self, id: &str) -> Result<()> {
         let ops = self.ops(id)?;
         let _ops = ops.lock().await;
@@ -2036,8 +2011,9 @@ impl Engine {
                 }
             }
         }
-        if let Err(e) = self.exited(&id, &pi) {
-            eprintln!("chat {id}: {e:#}");
+        match self.detach(&id, &pi) {
+            Ok(()) => self.changed(),
+            Err(e) => eprintln!("chat {id}: {e:#}"),
         }
     }
 
@@ -2157,9 +2133,7 @@ impl Engine {
                     (true, true)
                 }
                 Event::SessionInfoChanged { .. } => {
-                    if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
-                        index.refresh_file(&path)?;
-                    }
+                    refresh_session(index, id, chat.draft.as_ref(), &mut chat.named)?;
                     (true, true)
                 }
                 event => {
@@ -2202,9 +2176,7 @@ impl Engine {
                                 run.settled = true;
                                 finish = true;
                             }
-                            if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
-                                index.refresh_file(&path)?;
-                            }
+                            refresh_session(index, id, chat.draft.as_ref(), &mut chat.named)?;
                             running.live.clear_messages();
                             list_changed = true;
                             view_changed = true;
@@ -2265,12 +2237,6 @@ impl Engine {
         Ok(true)
     }
 
-    fn exited(&self, id: &str, pi: &Arc<Pi>) -> Result<()> {
-        self.detach(id, pi)?;
-        self.changed();
-        Ok(())
-    }
-
     fn detach(&self, id: &str, pi: &Arc<Pi>) -> Result<()> {
         let mut state = self.state();
         let State {
@@ -2289,9 +2255,7 @@ impl Engine {
         };
         // A run that didn't settle has no end to diff against.
         chat.run.take_if(|run| !run.settled);
-        if let Some(path) = file_of(index, id, chat.draft.as_ref()) {
-            index.refresh_file(&path)?;
-        }
+        refresh_session(index, id, chat.draft.as_ref(), &mut chat.named)?;
         if running.live.working() {
             index.set_interrupted(id);
         }
@@ -2373,24 +2337,29 @@ impl Engine {
             let prompt = summary.last_user_at;
             let new_prompt = prompt
                 .filter(|at| previous.get(path).and_then(|(_, previous)| *previous) != Some(*at));
-            match (new_prompt, chats.get_mut(&summary.id)) {
-                (Some(at), Some(chat)) if !chat.sent.contains(&at) => {
+            if let Some(chat) = chats.get_mut(&summary.id) {
+                if chat.named.is_some()
+                    && summary.title.is_some()
+                    && index
+                        .find(&summary.id)
+                        .is_some_and(|(winner, _)| winner == path)
+                {
+                    chat.named = None;
+                }
+                if let Some(at) = new_prompt.filter(|at| !chat.sent.contains(at)) {
                     if chat.process.is_some() {
                         unreported.push((summary.id.clone(), at));
                     } else {
                         chat.elsewhere = true;
                     }
-                    chat.changed();
                 }
-                (_, Some(chat)) => chat.changed(),
-                (Some(_), None) => {
-                    let chat = Chat {
-                        elsewhere: true,
-                        ..Chat::default()
-                    };
-                    chats.insert(summary.id.clone(), chat);
-                }
-                (None, None) => {}
+                chat.changed();
+            } else if new_prompt.is_some() {
+                let chat = Chat {
+                    elsewhere: true,
+                    ..Chat::default()
+                };
+                chats.insert(summary.id.clone(), chat);
             }
         }
         drop(state);
@@ -2541,6 +2510,22 @@ fn file_of(index: &Index, id: &str, draft: Option<&Draft>) -> Option<PathBuf> {
         .find(id)
         .map(|(path, _)| path.to_owned())
         .or_else(|| draft?.path.clone())
+}
+
+fn refresh_session(
+    index: &mut Index,
+    id: &str,
+    draft: Option<&Draft>,
+    named: &mut Option<String>,
+) -> Result<()> {
+    if let Some(path) = file_of(index, id, draft)
+        && index.refresh_file(&path)?
+        && named.is_some()
+        && index.get(&path).is_some_and(|s| s.title.is_some())
+    {
+        *named = None;
+    }
+    Ok(())
 }
 
 fn info(state: &State, summary: &Summary) -> ChatInfo {

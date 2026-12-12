@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::Path;
-use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -18,7 +17,7 @@ use crate::feed::{self, Feed};
 use crate::tools::{self, Tool};
 
 /// Throttle layouts to about seven frames per second while replies stream.
-pub const FRAME: Duration = Duration::from_millis(150);
+const FRAME: Duration = Duration::from_millis(150);
 
 const OUT_QUEUE: usize = 64;
 
@@ -29,9 +28,13 @@ pub fn bind(path: &Path) -> Result<UnixListener> {
     match std::os::unix::net::UnixStream::connect(path) {
         Ok(_) => bail!("an engine is already running at {}", path.display()),
         Err(e) if e.kind() == ErrorKind::NotFound => {}
-        Err(_) => {
-            std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?
+        Err(e)
+            if e.kind() == ErrorKind::ConnectionRefused
+                && path.symlink_metadata()?.file_type().is_socket() =>
+        {
+            std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
         }
+        Err(e) => return Err(e).with_context(|| format!("connecting to {}", path.display())),
     }
     let listener =
         UnixListener::bind(path).with_context(|| format!("listening on {}", path.display()))?;
@@ -119,9 +122,15 @@ async fn connection(engine: Engine, stream: UnixStream) {
                 subscribe: Some(topic),
                 args,
                 unsubscribe: None,
-            }) => match subscription(&engine, &topic, args, id.clone(), out.clone()) {
-                Ok(pushing) => {
-                    let handle = subscriptions.spawn(pushing);
+            }) => match subscribe(
+                &mut subscriptions,
+                &engine,
+                &topic,
+                args,
+                id.clone(),
+                out.clone(),
+            ) {
+                Ok(handle) => {
                     if let Some(old) = handles.insert(id.to_string(), handle) {
                         old.abort();
                     }
@@ -170,15 +179,14 @@ async fn call(engine: Engine, id: Value, name: String, args: Value, out: mpsc::S
     let _ = out.send(encode_line(&record)).await;
 }
 
-type Pushing = Pin<Box<dyn Future<Output = ()> + Send>>;
-
-fn subscription(
+fn subscribe(
+    subscriptions: &mut JoinSet<()>,
     engine: &Engine,
     topic: &str,
     args: Value,
     id: Value,
     out: mpsc::Sender<Vec<u8>>,
-) -> Result<Pushing> {
+) -> Result<AbortHandle> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct ChatArgs {
@@ -186,12 +194,9 @@ fn subscription(
         #[serde(default)]
         thinking: bool,
     }
-    match topic {
-        "models" => Ok(Box::pin(push(
-            engine.subscribe_models(),
-            json!({"event": "models", "subscription": id}),
-            out,
-        ))),
+    let changes = match topic {
+        "models" => engine.subscribe_models(),
+        "chats" => engine.subscribe(),
         "sign_in" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -202,20 +207,11 @@ fn subscription(
             let args: SignInArgs =
                 serde_json::from_value(if args.is_null() { json!({}) } else { args })
                     .context("invalid arguments")?;
-            Ok(Box::pin(push(
-                engine.sign_in(args.target).subscribe(),
-                json!({"event": "sign_in", "subscription": id}),
-                out,
-            )))
+            engine.sign_in(args.target).subscribe()
         }
-        "chats" => Ok(Box::pin(push(
-            engine.subscribe(),
-            json!({"event": "chats", "subscription": id}),
-            out,
-        ))),
         "job_notices" => {
             let mut alerts = engine.alerts();
-            Ok(Box::pin(async move {
+            return Ok(subscriptions.spawn(async move {
                 loop {
                     match alerts.recv().await {
                         Ok(alert) => {
@@ -232,14 +228,14 @@ fn subscription(
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
-            }))
+            }));
         }
         "chat" => {
             let args: ChatArgs = serde_json::from_value(args).context("invalid arguments")?;
             let changes = engine.subscribe_chat(&args.chat)?;
             let feed = Feed::new(engine.clone(), args.chat.clone(), args.thinking);
             let chat = args.chat;
-            Ok(Box::pin(feed::follow(
+            return Ok(subscriptions.spawn(feed::follow(
                 changes,
                 feed,
                 FRAME,
@@ -260,14 +256,15 @@ fn subscription(
                     };
                     out.send(bytes).await.is_ok()
                 },
-            )))
+            )));
         }
         _ => bail!("no subscription {topic}"),
-    }
+    };
+    let notice = json!({"event": topic, "subscription": id});
+    Ok(subscriptions.spawn(push(changes, notice, out)))
 }
 
 async fn push(mut changes: watch::Receiver<u64>, mut notice: Value, out: mpsc::Sender<Vec<u8>>) {
-    changes.mark_unchanged();
     while changes.changed().await.is_ok() {
         notice["revision"] = json!(*changes.borrow_and_update());
         if out.send(encode_line(&notice)).await.is_err() {

@@ -117,7 +117,7 @@ impl State {
         let Some(ChatDialog::Rename { chat, title }) = &self.chat_dialog else {
             return;
         };
-        let title = title.text.trim().to_owned();
+        let title = title.text.trim();
         if title.is_empty() {
             return;
         }
@@ -165,12 +165,8 @@ impl State {
             .and_then(|p| p.existing())
             .filter(|c| c.id == id);
         listed
+            .or_else(|| shown?.chat.as_ref())
             .map(|c| c.title().to_owned())
-            .or_else(|| {
-                shown
-                    .and_then(|c| c.chat.as_ref())
-                    .map(|c| c.title().to_owned())
-            })
             .unwrap_or_default()
     }
 }

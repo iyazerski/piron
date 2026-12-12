@@ -53,7 +53,7 @@ test("lists reasoning models, advertises in tool_routing, and asks the model the
 			const run = review.execute("call", { request: "Review the plan", model, thinking }, AbortSignal.abort(), (u) => {
 				update = u.content.map((part) => part.type === "text" ? part.text : "").join("");
 			}, ctx);
-			await expect(run).rejects.toThrow();
+			await expect(run).rejects.toThrow("second_opinion was aborted");
 			return update;
 		};
 		expect(await asked("gpt-review")).toBe("asking test/gpt-review (high)…");

@@ -9,7 +9,7 @@ const STDERR_TAIL = 2000;
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type Thinking = typeof THINKING_LEVELS[number];
 
-export interface ChildOptions {
+interface ChildOptions {
 	name: string;
 	args: string[];
 	/** Goes through stdin, so pi never reads a leading `-` as an option or `@path` as a file. */
@@ -19,10 +19,10 @@ export interface ChildOptions {
 	signal?: AbortSignal;
 	/** A stuck child keeps paying for tokens: stop it after this long. */
 	timeoutMs: number;
-	onToolStart?: (tool: string, args: unknown) => void;
+	onToolStart?: (tool: string) => void;
 }
 
-export interface ChildResult {
+interface ChildResult {
 	text: string;
 	failed: boolean;
 	usage: Usage;
@@ -43,14 +43,15 @@ export function resolveModel(ctx: ExtensionContext, requested: string): { id: st
 }
 
 export async function runPi(options: ChildOptions): Promise<ChildResult> {
+	const { signal, name } = options;
+	if (signal?.aborted) throw new Error(`${name} was aborted`);
 	const usage = emptyUsage();
-	const messages: Message[] = [];
+	let report = "";
 	let stopReason: string | undefined;
 	let error: string | undefined;
 	let stderr = "";
 	const { command, args } = piInvocation(["--mode", "json", "-p", ...options.args]);
 	const exitCode = await new Promise<number>((resolve, reject) => {
-		const { signal, name } = options;
 		// Keep the sidecar in the parent process group so Piron's kill_group(pi.pid) reaps it on crash or stop.
 		const child = spawn(command, args, {
 			cwd: options.cwd,
@@ -69,6 +70,8 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 		const stop = (): void => {
 			if (stopping) return;
 			stopping = true;
+			// The child may already have exited while a descendant still holds the pipes.
+			if (child.exitCode !== null || child.signalCode !== null) return finish(child.exitCode);
 			child.kill("SIGTERM");
 			killTimer = setTimeout(() => child.kill("SIGKILL"), 5000);
 			killTimer.unref();
@@ -82,6 +85,10 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 			if (settled) return;
 			settled = true;
 			cleanup();
+			if (stopping) {
+				child.stdout.destroy();
+				child.stderr.destroy();
+			}
 			if (parseError) reject(parseError);
 			else if (signal?.aborted) reject(new Error(`${name} was aborted`));
 			else if (timedOut) reject(new Error(`${name} timed out after ${options.timeoutMs / 60_000} minutes`));
@@ -91,20 +98,23 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 			timedOut = true;
 			stop();
 		}, options.timeoutMs);
-		if (signal?.aborted) stop();
-		else signal?.addEventListener("abort", stop, { once: true });
+		signal?.addEventListener("abort", stop, { once: true });
 
 		const handle = (event: { type: string; [key: string]: unknown }): void => {
 			if (event.type === "tool_execution_start") {
-				options.onToolStart?.(event.toolName as string, event.args);
+				options.onToolStart?.(event.toolName as string);
 			} else if (event.type === "message_end") {
 				const message = event.message as Message;
-				messages.push(message);
-				if (message.role === "assistant") {
-					addUsage(usage, message.usage);
-					stopReason = message.stopReason;
-					error = message.errorMessage;
-				}
+				if (message.role !== "assistant") return;
+				addUsage(usage, message.usage);
+				const text = message.content
+					.filter((part) => part.type === "text")
+					.map((part) => part.text)
+					.join("\n")
+					.trim();
+				if (text) report = text;
+				stopReason = message.stopReason;
+				error = message.errorMessage;
 			}
 		};
 		const processLine = (raw: string): void => {
@@ -141,21 +151,14 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 			reject(err);
 		});
 		child.on("exit", (code) => {
-			if (killTimer) clearTimeout(killTimer);
-			// Once stopped, don't wait for descendants that inherited stdout/stderr to close the pipes.
-			if (stopping) {
-				child.stdout.destroy();
-				child.stderr.destroy();
-				finish(code);
-			}
+			if (stopping) finish(code);
 		});
 		child.on("close", finish);
 	});
-	const report = finalText(messages);
 	const failed = exitCode !== 0 || stopReason === "error" || stopReason === "aborted";
 	const text = failed
-		? `${options.name} failed (exit ${exitCode}, ${stopReason ?? "no response"}): ${error ?? (stderr.trim() || report || "no output")}`
-		: report || `(${options.name} returned no report)`;
+		? `${name} failed (exit ${exitCode}, ${stopReason ?? "no response"}): ${error ?? (stderr.trim() || report || "no output")}`
+		: report || `(${name} returned no report)`;
 	return { text, failed, usage };
 }
 
@@ -193,18 +196,4 @@ function addUsage(total: Usage, usage: Usage): void {
 	total.cost.cacheRead += usage.cost.cacheRead;
 	total.cost.cacheWrite += usage.cost.cacheWrite;
 	total.cost.total += usage.cost.total;
-}
-
-function finalText(messages: Message[]): string {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i];
-		if (message.role !== "assistant") continue;
-		const text = message.content
-			.filter((part) => part.type === "text")
-			.map((part) => part.text)
-			.join("\n")
-			.trim();
-		if (text) return text;
-	}
-	return "";
 }

@@ -23,14 +23,6 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(25);
 const MAX_NAME: usize = 60;
 
-struct Waiting {
-    name: String,
-    machine: Option<Machine>,
-    at: Instant,
-    /// Hands the Mac its new token, or `None` if it has one.
-    linked: oneshot::Sender<Option<String>>,
-}
-
 pub struct Code {
     pub name: String,
     pub known: bool,
@@ -46,17 +38,23 @@ pub enum ClaimError {
 pub struct Claim {
     pub name: String,
     pub machine: Option<Machine>,
+    at: Instant,
+    /// Hands the Mac its new token, or `None` if it has one.
     linked: oneshot::Sender<Option<String>>,
 }
 
 impl Claim {
+    fn live(&self) -> bool {
+        self.at.elapsed() < CODE_TTL && !self.linked.is_closed()
+    }
+
     pub fn finish(self, token: Option<String>) -> bool {
         self.linked.send(token).is_ok()
     }
 }
 
 pub struct Pairings {
-    codes: Mutex<HashMap<String, Waiting>>,
+    codes: Mutex<HashMap<String, Claim>>,
     rng: SystemRandom,
 }
 
@@ -72,7 +70,7 @@ impl Default for Pairings {
 impl Pairings {
     pub fn code(&self, code: &str) -> Option<Code> {
         let codes = self.lock();
-        let waiting = codes.get(code).filter(|w| live(w))?;
+        let waiting = codes.get(code).filter(|w| w.live())?;
         Some(Code {
             name: waiting.name.clone(),
             known: waiting.machine.is_some(),
@@ -83,7 +81,7 @@ impl Pairings {
     pub fn claim_for(&self, code: &str, user: Uuid) -> Result<Claim, ClaimError> {
         let mut codes = self.lock();
         match codes.get(code) {
-            Some(waiting) if !live(waiting) => {
+            Some(waiting) if !waiting.live() => {
                 codes.remove(code);
                 return Err(ClaimError::NotFound);
             }
@@ -93,18 +91,13 @@ impl Pairings {
             None => return Err(ClaimError::NotFound),
             Some(_) => {}
         }
-        let waiting = codes.remove(code).expect("checked above");
-        Ok(Claim {
-            name: waiting.name,
-            machine: waiting.machine,
-            linked: waiting.linked,
-        })
+        Ok(codes.remove(code).expect("checked above"))
     }
 
     pub async fn serve(&self, mut socket: WebSocket, machine: Option<Machine>) {
         if let Err(e) = self.serve_inner(&mut socket, machine).await {
             eprintln!("pairing: {e:#}");
-            let _ = socket.send(close(&e.to_string())).await;
+            let _ = send_frame(&mut socket, close(&e.to_string())).await;
         }
     }
 
@@ -123,7 +116,7 @@ impl Pairings {
         if name.is_empty() || name.chars().count() > MAX_NAME {
             return Err(anyhow!("a Mac's name must be 1 to {MAX_NAME} characters"));
         }
-        let (code, linked) = self.start(name, machine)?;
+        let (code, mut linked) = self.start(name, machine)?;
         let sent = Paired::Code {
             code: code.clone(),
             expires_in: CODE_TTL.as_secs(),
@@ -132,16 +125,13 @@ impl Pairings {
             send_frame(socket, text(&sent)?).await?;
             let deadline = Instant::now() + CODE_TTL;
             let mut ping = tokio::time::interval(PING_EVERY);
-            let mut linked = std::pin::pin!(linked);
             loop {
                 tokio::select! {
-                    token = &mut linked => match token {
-                        Ok(token) => {
-                            send_frame(socket, text(&Paired::Linked { token })?).await?;
-                            let _ = send_frame(socket, Message::Close(None)).await;
-                            return Ok(());
-                        }
-                        Err(_) => return Err(anyhow!("the link didn't finish; try again")),
+                    token = &mut linked => {
+                        let token = token.map_err(|_| anyhow!("the link didn't finish; try again"))?;
+                        send_frame(socket, text(&Paired::Linked { token })?).await?;
+                        let _ = send_frame(socket, Message::Close(None)).await;
+                        return Ok(());
                     },
                     () = tokio::time::sleep_until(deadline) => return Err(anyhow!("the code expired")),
                     _ = ping.tick() => send_frame(socket, Message::Ping(Default::default())).await?,
@@ -169,7 +159,7 @@ impl Pairings {
         let code = B64.encode(bytes);
         let (linked, wait) = oneshot::channel();
         let mut codes = self.lock();
-        codes.retain(|_, w| live(w));
+        codes.retain(|_, w| w.live());
         while codes.len() >= MAX_CODES {
             let Some(oldest) = codes
                 .iter()
@@ -180,7 +170,7 @@ impl Pairings {
             };
             codes.remove(&oldest);
         }
-        let waiting = Waiting {
+        let waiting = Claim {
             name: name.to_owned(),
             machine,
             at: Instant::now(),
@@ -190,15 +180,11 @@ impl Pairings {
         Ok((code, wait))
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Waiting>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Claim>> {
         self.codes
             .lock()
             .expect("the pairing codes lock is poisoned")
     }
-}
-
-fn live(waiting: &Waiting) -> bool {
-    waiting.at.elapsed() < CODE_TTL && !waiting.linked.is_closed()
 }
 
 async fn send_frame(socket: &mut WebSocket, message: Message) -> Result<()> {

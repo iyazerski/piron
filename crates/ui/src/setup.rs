@@ -135,7 +135,14 @@ pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInf
     #[cfg(unix)]
     {
         let _ = distribution;
-        install_pi_unix().await
+        let mut command = Command::new("/bin/sh");
+        command.arg("-s").stdin(Stdio::piped());
+        run_pi_setup(
+            command,
+            Some(include_bytes!("../../../scripts/pi-install.sh")),
+            "pi's installer",
+        )
+        .await
     }
 }
 
@@ -156,18 +163,6 @@ pub async fn update_pi() -> std::result::Result<PiInfo, InstallError> {
         command.args(["update", "--self"]).stdin(Stdio::null());
         run_pi_setup(command, None, "pi update").await
     }
-}
-
-#[cfg(unix)]
-async fn install_pi_unix() -> std::result::Result<PiInfo, InstallError> {
-    let mut command = Command::new("/bin/sh");
-    command.arg("-s").stdin(Stdio::piped());
-    run_pi_setup(
-        command,
-        Some(include_bytes!("../../../scripts/pi-install.sh")),
-        "pi's installer",
-    )
-    .await
 }
 
 #[cfg(unix)]
@@ -261,11 +256,8 @@ async fn find_pi() -> Option<PathBuf> {
 #[cfg(unix)]
 fn find_pi_fast() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let agent_dir = std::env::var_os("PI_CODING_AGENT_DIR")
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|h| h.join(".pi/agent")));
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let managed = agent_dir.into_iter().map(|dir| dir.join("bin"));
+    let managed = std::env::var_os("PI_CODING_AGENT_DIR").map(|dir| PathBuf::from(dir).join("bin"));
     let home_dirs = home.into_iter().flat_map(|h| {
         [".pi/agent/bin", ".local/bin", ".bun/bin", ".npm-global/bin"].map(move |dir| h.join(dir))
     });

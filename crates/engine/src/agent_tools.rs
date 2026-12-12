@@ -476,12 +476,13 @@ impl AgentTool {
     async fn try_set_up(self, ctx: &ToolContext) -> Result<Setup> {
         let (command, installer) = match self {
             Self::Web => {
-                if web_status(&ctx.agent_dir) == Status::Missing {
+                let mut status = web_status(&ctx.agent_dir);
+                if status == Status::Missing {
                     run(pi_command(ctx).args(["install", WEB_ACCESS_SOURCE]))
                         .await
                         .context("pi install npm:pi-web-access failed")?;
+                    status = web_status(&ctx.agent_dir);
                 }
-                let status = web_status(&ctx.agent_dir);
                 if status == Status::Missing {
                     bail!(
                         "pi-web-access finished installing, but it wasn't found in pi's settings."
@@ -652,8 +653,7 @@ impl AgentTool {
     async fn try_update(self, ctx: &ToolContext) -> Result<UpdateOutcome> {
         match self {
             Self::Web => {
-                let pkg = find_web_package(&ctx.agent_dir)
-                    .filter(|pkg| pkg.is_present(&ctx.agent_dir))
+                let pkg = installed_web_package(&ctx.agent_dir)
                     .context("pi-web-access isn't installed")?;
                 run(pi_command(ctx).args(["update", &pkg.source]))
                     .await
@@ -678,10 +678,13 @@ impl AgentTool {
     }
 }
 
-fn failure_parts(e: anyhow::Error) -> (String, Option<String>) {
+fn failure_parts(mut e: anyhow::Error) -> (String, Option<String>) {
     // The log has the command's own words, so only the failing step is shown in `error`.
-    match e.downcast_ref::<CommandFailed>() {
-        Some(failed) => (e.to_string(), Some(failed.log.clone())),
+    match e.downcast_mut::<CommandFailed>() {
+        Some(failed) => {
+            let log = std::mem::take(&mut failed.log);
+            (e.to_string(), Some(log))
+        }
         None => (format!("{e:#}"), None),
     }
 }
@@ -727,10 +730,6 @@ impl WebPackage {
         }
     }
 
-    fn is_present(&self, agent_dir: &Path) -> bool {
-        self.package_json(agent_dir).is_file()
-    }
-
     fn version(&self, agent_dir: &Path) -> Option<String> {
         let content = std::fs::read_to_string(self.package_json(agent_dir)).ok()?;
         let json: Value = serde_json::from_str(&content).ok()?;
@@ -738,8 +737,12 @@ impl WebPackage {
     }
 }
 
+fn installed_web_package(agent_dir: &Path) -> Option<WebPackage> {
+    find_web_package(agent_dir).filter(|pkg| pkg.package_json(agent_dir).is_file())
+}
+
 fn web_status(agent_dir: &Path) -> Status {
-    let Some(pkg) = find_web_package(agent_dir).filter(|p| p.is_present(agent_dir)) else {
+    let Some(pkg) = installed_web_package(agent_dir) else {
         return Status::Missing;
     };
     if pkg.enabled {
@@ -750,7 +753,7 @@ fn web_status(agent_dir: &Path) -> Status {
 }
 
 async fn check_web_update(agent_dir: &Path) -> UpdateCheck {
-    let Some(pkg) = find_web_package(agent_dir).filter(|p| p.is_present(agent_dir)) else {
+    let Some(pkg) = installed_web_package(agent_dir) else {
         return UpdateCheck::default();
     };
     let installed = pkg.version(agent_dir);
@@ -833,9 +836,9 @@ fn parse_web_access_source(source: &str) -> Option<WebPackageKind> {
         }
         return None;
     }
+    let source = source.strip_prefix("git:").unwrap_or(source).trim();
     let without_scheme = source
-        .strip_prefix("git:")
-        .or_else(|| source.strip_prefix("https://"))
+        .strip_prefix("https://")
         .or_else(|| source.strip_prefix("http://"))
         .or_else(|| source.strip_prefix("ssh://"))
         .unwrap_or(source);
@@ -976,9 +979,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        Status, ToolErrors, ToolStatuses, WebPackageKind, find_web_package, parse_browse_available,
-        parse_cua_permissions, parse_github_release_tag, parse_version, parse_web_access_source,
-        web_status,
+        AgentTool, Status, ToolContext, ToolErrors, ToolStatuses, WebPackageKind, find_web_package,
+        parse_browse_available, parse_cua_permissions, parse_github_release_tag, parse_version,
+        parse_web_access_source, web_status,
     };
 
     #[test]
@@ -1012,7 +1015,6 @@ mod tests {
         .unwrap();
         assert_eq!(web_status(agent), Status::Missing);
 
-        // Installed on disk and enabled.
         let pkg = agent.join("npm/node_modules/pi-web-access");
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(pkg.join("package.json"), r#"{"version":"0.48.0"}"#).unwrap();
@@ -1024,7 +1026,6 @@ mod tests {
             Some("0.48.0")
         );
 
-        // Disabled via pi config filter.
         std::fs::write(
             agent.join("settings.json"),
             r#"{"packages":[{"source":"npm:pi-web-access","extensions":["-dist/index.js"]}]}"#,
@@ -1032,7 +1033,6 @@ mod tests {
         .unwrap();
         assert_eq!(web_status(agent), Status::Disabled);
 
-        // Re-enabled via + override.
         std::fs::write(
             agent.join("settings.json"),
             r#"{"packages":[{"source":"npm:pi-web-access","extensions":["+dist/index.js"]}]}"#,
@@ -1040,7 +1040,6 @@ mod tests {
         .unwrap();
         assert_eq!(web_status(agent), Status::Ready);
 
-        // Disabled via empty extensions array.
         std::fs::write(
             agent.join("settings.json"),
             r#"{"packages":[{"source":"npm:pi-web-access","extensions":[]}]}"#,
@@ -1065,6 +1064,24 @@ mod tests {
         assert_eq!(parse_web_access_source("npm:other-pkg"), None);
     }
 
+    #[tokio::test]
+    async fn web_status_finds_git_prefixed_https_installs() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ToolContext {
+            pi: PathBuf::new(),
+            agent_dir: dir.path().to_owned(),
+        };
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{"packages":["git:https://github.com/nicobailon/pi-web-access.git@v1"]}"#,
+        )
+        .unwrap();
+        let pkg = dir.path().join("git/github.com/nicobailon/pi-web-access");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(pkg.join("package.json"), r#"{"version":"1.0.0"}"#).unwrap();
+        assert_eq!(AgentTool::Web.status(&ctx).await.unwrap(), Status::Ready);
+    }
+
     #[test]
     fn parses_search_tool_release_tags() {
         assert_eq!(
@@ -1073,11 +1090,8 @@ mod tests {
             Some("16.0.0")
         );
         assert_eq!(
-            parse_github_release_tag(
-                "https://github.com/sharkdp/fd/releases/tag/v10.5.2
-"
-            )
-            .as_deref(),
+            parse_github_release_tag("https://github.com/sharkdp/fd/releases/tag/v10.5.2\n")
+                .as_deref(),
             Some("10.5.2")
         );
         assert_eq!(
@@ -1096,8 +1110,6 @@ mod tests {
             parse_cua_permissions(r#"{"accessibility":true,"screen_recording":false}"#).unwrap(),
             Status::NeedsPermissions
         );
-        // When the daemon is waiting at the permission gate or didn't answer, cua-driver
-        // emits `status: "unknown"` without `accessibility` / `screen_recording`.
         assert_eq!(
             parse_cua_permissions(
                 r#"{

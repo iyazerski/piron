@@ -4,18 +4,9 @@
  *
  *   bun scripts/context-stats.ts [days|session-id|path.jsonl]
  *
- * Reads the sessions changed in the last `days` days (default: all) and classifies every file edit,
- * file read, and search: `edit`, `read`, `rg`, and `fd` follow the rules, while the shell commands
- * tool-hints.ts hints at (Python or sed -i edits, sed -n or cat reads) and grep or find break them.
- * Nested calls come from Pi's execution records, including dynamic Bash commands and failed calls.
- * Scripted read-transform-write patches count as edit drift; missing nested arguments are not guessed.
- * The context size of a call is the prompt size (input + cache read + cache write) of the message
- * that made it.
- *
- * It prints the break rate per context bucket, the same rates within sessions that reach 150k, the
- * rates just before and after the first compaction, and the rates split by whether the previous call
- * of the same kind broke the rule. That split matters: a rule break makes the next one much more
- * likely, so a rise with context alone can be habit, not context.
+ * Defaults to all sessions. Shell classification is heuristic, not a count of every read or edit.
+ * Context is the prompt size of the calling message, including cache reads and writes.
+ * Splitting by the previous same-kind call helps distinguish habit from context drift.
  *
  * Environment:
  *   PI_CODING_AGENT_DIR  pi's agent directory (default: ~/.pi/agent)
@@ -104,21 +95,21 @@ function printWithinSessions(calls: Call[]): void {
 }
 
 function printAroundCompaction(calls: Call[]): void {
-	const compacted = [...new Set(calls.filter((call) => call.afterCompaction).map((call) => call.session))];
-	console.log(`\n${compacted.length} compacted sessions: ${COMPACTION_WINDOW} messages before and after the first compaction`);
-	for (const kind of KINDS) {
-		const before: Call[] = [];
-		const after: Call[] = [];
-		for (const session of compacted) {
-			const own = calls.filter((call) => call.session === session);
-			const first = own.find((call) => call.afterCompaction)?.message ?? 0;
-			for (const call of own) {
-				if (call.kind !== kind) continue;
-				if (!call.afterCompaction && call.message >= first - COMPACTION_WINDOW) before.push(call);
-				else if (call.afterCompaction && call.message < first + COMPACTION_WINDOW) after.push(call);
-			}
+	const before: Call[] = [];
+	const after: Call[] = [];
+	let compacted = 0;
+	for (const own of Map.groupBy(calls, call => call.session).values()) {
+		const first = own.find(call => call.afterCompaction);
+		if (!first) continue;
+		compacted++;
+		for (const call of own) {
+			if (!call.afterCompaction && call.message >= first.message - COMPACTION_WINDOW) before.push(call);
+			else if (call.afterCompaction && call.message < first.message + COMPACTION_WINDOW) after.push(call);
 		}
-		console.log(kind.padEnd(7), "before", rate(before), "after", rate(after));
+	}
+	console.log(`\n${compacted} compacted sessions: ${COMPACTION_WINDOW} messages before and after the first compaction`);
+	for (const kind of KINDS) {
+		console.log(kind.padEnd(7), "before", rate(before.filter(call => call.kind === kind)), "after", rate(after.filter(call => call.kind === kind)));
 	}
 }
 

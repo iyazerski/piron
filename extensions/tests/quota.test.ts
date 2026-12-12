@@ -5,8 +5,8 @@ import { accountQuota } from "../lib/quota.ts";
 import { type ProviderInput, withTestSession } from "./helpers.ts";
 
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-const provider = (baseUrl: string, apiKey: string, id: string): ProviderInput => ({ api: "openai-completions", baseUrl, apiKey,
-	models: [{ id, name: id, input: ["text"], reasoning: true, cost, contextWindow: 10000, maxTokens: 1000 }] });
+const provider = (baseUrl: string, apiKey: string, ...ids: string[]): ProviderInput => ({ api: "openai-completions", baseUrl, apiKey,
+	models: ids.map(id => ({ id, name: id, input: ["text"], reasoning: true, cost, contextWindow: 10000, maxTokens: 1000 })) });
 
 async function reports(providers: Record<string, ProviderInput>, model: [string, string], extra = [] as Parameters<typeof withTestSession>[0]) {
 	const seen: { provider: string; windows: unknown[] }[] = [];
@@ -99,6 +99,30 @@ const groups = [
 const antigravity: Parameters<typeof withTestSession>[0][number] = pi => {
 	pi.events.on("antigravity-acp:quota:request", request => (request as { reply: (r: unknown) => void }).reply({ ok: true, quota: { at: 0, groups } }));
 };
+
+test("a late quota reply cannot overwrite the selected model's limits", async () => {
+	const pending: (() => void)[] = [];
+	const delayed: Parameters<typeof withTestSession>[0][number] = pi => {
+		pi.events.on("antigravity-acp:quota:request", request => {
+			const { reply } = request as { reply: (r: unknown) => void };
+			pending.push(() => reply({ ok: true, quota: { groups } }));
+		});
+	};
+	const acp = provider("http://127.0.0.1:1", "x", "gemini", "gemini-4-argon");
+	await withTestSession([quota, delayed], async session => {
+		const seen: number[] = [];
+		const setStatus = (key: string, text?: string) => {
+			if (key === STATUS_KEY && text) seen.push(JSON.parse(text).windows[1].used);
+		};
+		await session.bindExtensions({ uiContext: { setStatus } as unknown as ExtensionUIContext });
+		for (const id of ["gemini", "gemini-4-argon"]) {
+			await session.setModel(session.modelRuntime.getModel("antigravity-acp", id)!);
+		}
+		for (const reply of pending.reverse()) reply();
+		await Bun.sleep(0);
+		expect(seen).toEqual([0.4]);
+	}, { "antigravity-acp": acp });
+});
 
 test("reports Antigravity account groups and the tightest window for a model", async () => {
 	const resetsAt = Date.parse("2026-11-30T09:08:00.000Z");

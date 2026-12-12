@@ -458,15 +458,14 @@ mod tests {
             images: vec![None],
             at: 10_000,
         });
-        let mut message = Message {
+        let message = Message {
             id: "user".into(),
             role: Role::User,
-            created_at: 10_100,
+            created_at: 1,
             ended_at: 10_100,
             status: MessageStatus::Complete,
             parts: vec![Part::Text { text: typed.into() }, Part::Image { index: 0 }],
         };
-        message.created_at = 1;
         chat.page = Some(vec![message]);
         chat.confirm_pending(None);
         assert_eq!(chat.pending.len(), 1, "an old message is not this send");

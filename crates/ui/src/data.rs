@@ -227,15 +227,7 @@ impl Message {
     }
 
     pub fn text(&self) -> String {
-        let texts: Vec<&str> = self
-            .parts
-            .iter()
-            .filter_map(|p| match p {
-                Part::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        texts.join("\n\n")
+        joined_text(&self.parts).unwrap_or_default()
     }
 
     pub fn images(&self) -> impl Iterator<Item = usize> {
@@ -249,7 +241,7 @@ impl Message {
         matches!(self.parts.last(), Some(Part::Text { .. }))
     }
 
-    /// Copy only prose after the last tool or error; thinking does not split the final answer.
+    /// Thinking does not split the final answer.
     pub fn answer(&self) -> Option<String> {
         let tail = self
             .parts
@@ -261,15 +253,22 @@ impl Message {
                 )
             })
             .map_or(0, |i| i + 1);
-        let texts: Vec<&str> = self.parts[tail..]
-            .iter()
-            .filter_map(|p| match p {
-                Part::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        (!texts.is_empty()).then(|| texts.join("\n\n"))
+        joined_text(&self.parts[tail..])
     }
+}
+
+fn joined_text(parts: &[Part]) -> Option<String> {
+    if let [Part::Text { text }] = parts {
+        return Some(text.clone());
+    }
+    let texts: Vec<_> = parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    (!texts.is_empty()).then(|| texts.join("\n\n"))
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -439,7 +438,6 @@ pub struct Skills {
 #[serde(rename_all = "camelCase")]
 pub struct Created {
     pub chat_id: String,
-    #[serde(default)]
     pub send_error: Option<String>,
 }
 
@@ -707,41 +705,17 @@ pub enum ToolUpdateOutcome {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ToolErrors {
-    #[serde(default)]
     pub web: Option<String>,
-    #[serde(default)]
     pub browser: Option<String>,
-    #[serde(default)]
     pub computer: Option<String>,
-}
-
-impl ToolErrors {
-    pub fn get(&self, tool: AgentTool) -> Option<&str> {
-        match tool {
-            AgentTool::Web => self.web.as_deref(),
-            AgentTool::Browser => self.browser.as_deref(),
-            AgentTool::Computer => self.computer.as_deref(),
-        }
-    }
-
-    pub fn clear(&mut self, tool: AgentTool) {
-        match tool {
-            AgentTool::Web => self.web = None,
-            AgentTool::Browser => self.browser = None,
-            AgentTool::Computer => self.computer = None,
-        }
-    }
 }
 
 /// Only a macOS engine has computer use. A tool's status is `None` when checking it failed,
 /// with the reason in `errors`, so one failing probe doesn't hide the other tools.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {
-    #[serde(default)]
     pub web: Option<ToolStatus>,
-    #[serde(default)]
     pub browser: Option<ToolStatus>,
-    #[serde(default)]
     pub computer: Option<ToolStatus>,
     #[serde(default)]
     pub errors: ToolErrors,
@@ -757,16 +731,21 @@ impl ToolStatuses {
     }
 
     pub fn set(&mut self, tool: AgentTool, status: ToolStatus) {
-        match tool {
-            AgentTool::Web => self.web = Some(status),
-            AgentTool::Browser => self.browser = Some(status),
-            AgentTool::Computer => self.computer = Some(status),
-        }
-        self.errors.clear(tool);
+        let (current, error) = match tool {
+            AgentTool::Web => (&mut self.web, &mut self.errors.web),
+            AgentTool::Browser => (&mut self.browser, &mut self.errors.browser),
+            AgentTool::Computer => (&mut self.computer, &mut self.errors.computer),
+        };
+        *current = Some(status);
+        *error = None;
     }
 
     pub fn error(&self, tool: AgentTool) -> Option<&str> {
-        self.errors.get(tool)
+        match tool {
+            AgentTool::Web => self.errors.web.as_deref(),
+            AgentTool::Browser => self.errors.browser.as_deref(),
+            AgentTool::Computer => self.errors.computer.as_deref(),
+        }
     }
 }
 

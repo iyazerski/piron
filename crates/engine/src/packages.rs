@@ -49,9 +49,7 @@ pub fn source(input: &str, home: &Path) -> Result<String> {
 }
 
 pub fn configured(agent_dir: &Path) -> Vec<String> {
-    let Some(settings) = std::fs::read_to_string(agent_dir.join("settings.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+    let Ok(Some(settings)) = piron_json_file::load::<Value>(&agent_dir.join("settings.json"))
     else {
         return Vec::new();
     };
@@ -86,7 +84,7 @@ fn failure(e: anyhow::Error, what: &str) -> anyhow::Error {
     let reason = e
         .downcast_ref::<CommandFailed>()
         .and_then(|failed| failed.log.lines().rev().find(|l| !l.trim().is_empty()))
-        .map(|line| line.trim().trim_start_matches("Error: ").to_owned());
+        .map(|line| line.trim().trim_start_matches("Error: "));
     match reason {
         Some(reason) => anyhow!("{what}: {reason}"),
         None => anyhow!("{what}: {e:#}"),

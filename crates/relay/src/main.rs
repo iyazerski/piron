@@ -4,7 +4,6 @@ mod pair;
 mod push;
 mod store;
 
-use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,7 +22,7 @@ use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use clap::Parser;
 use piron_relay_proto::{CONNECT_PATH, PAIR_PATH, Sealed};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 use uuid::Uuid;
@@ -432,6 +431,13 @@ async fn remove_machine(
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Reply {
+    Sealed(String),
+    Error(String),
+}
+
 async fn call_tool(
     State(app): State<App>,
     Extension(UserId(user)): Extension<UserId>,
@@ -442,7 +448,7 @@ async fn call_tool(
         return failure(StatusCode::NOT_FOUND, "unknown machine");
     }
     match app.hub.call(&machine, sealed).await {
-        Ok(sealed) => Json(json!({ "sealed": sealed })).into_response(),
+        Ok(sealed) => Json(Reply::Sealed(sealed)).into_response(),
         Err(error) => failure(StatusCode::BAD_REQUEST, error),
     }
 }
@@ -460,13 +466,10 @@ async fn watch_chat(
         Ok(watch) => {
             let frames = futures_util::stream::unfold(watch, |mut watch| async move {
                 let frame = match watch.frames.recv().await? {
-                    Ok(sealed) => json!({ "sealed": sealed }),
-                    Err(error) => json!({ "error": error }),
+                    Ok(sealed) => Reply::Sealed(sealed),
+                    Err(error) => Reply::Error(error),
                 };
-                Some((
-                    Ok::<_, Infallible>(Event::default().data(frame.to_string())),
-                    watch,
-                ))
+                Some((Event::default().json_data(frame), watch))
             });
             // Comments keep proxies and phones from closing a quiet stream.
             Sse::new(frames)
@@ -486,23 +489,19 @@ async fn connect(
     let Some(machine) = token.and_then(|t| app.store.machine_for_token(t)) else {
         return failure(StatusCode::UNAUTHORIZED, "unknown Mac token");
     };
-    let (hub, push, store) = (app.hub.clone(), app.push.clone(), app.store.clone());
+    let App {
+        hub, push, store, ..
+    } = app;
     ws.max_frame_size(MAX_WS_MESSAGE)
         .max_message_size(MAX_WS_MESSAGE)
-        .on_upgrade(move |socket| {
-            let known = {
-                let store = store.clone();
-                move |id: &str| store.has_machine(id)
-            };
-            let forget = {
-                let store = store.clone();
-                move |machine: &Machine| {
-                    if let Err(e) = store.remove_machine(&machine.id) {
-                        eprintln!("{}: forgetting it: {e:#}", machine.name);
-                    }
+        .on_upgrade(move |socket| async move {
+            let known = |id: &str| store.has_machine(id);
+            let forget = |machine: &Machine| {
+                if let Err(e) = store.remove_machine(&machine.id) {
+                    eprintln!("{}: forgetting it: {e:#}", machine.name);
                 }
             };
-            let notify = move |machine: &Machine, notices: Vec<Sealed>| {
+            let notify = |machine: &Machine, notices: Vec<Sealed>| {
                 let several = store.machine_count_for(machine.user) > 1;
                 let machine = machine.clone();
                 let push = push.clone();
@@ -511,7 +510,7 @@ async fn connect(
                         .await
                 });
             };
-            hub.serve(machine, socket, known, notify, forget)
+            hub.serve(machine, socket, known, notify, forget).await
         })
 }
 
@@ -586,7 +585,7 @@ async fn push_test(
     done(app.push.send_to(user, &e.endpoint, &payload).await)
 }
 
-fn respond<T: serde::Serialize>(result: Result<T>) -> Response {
+fn respond<T: Serialize>(result: Result<T>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err(e) => failure(StatusCode::BAD_REQUEST, format!("{e:#}")),
@@ -598,7 +597,7 @@ fn done(result: Result<()>) -> Response {
 }
 
 fn failure(status: StatusCode, error: impl Into<String>) -> Response {
-    (status, Json(json!({ "error": error.into() }))).into_response()
+    (status, Json(Reply::Error(error.into()))).into_response()
 }
 
 #[cfg(test)]

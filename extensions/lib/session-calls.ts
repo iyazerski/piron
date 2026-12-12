@@ -1,19 +1,17 @@
 import { createReadStream, existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Glob } from "bun";
 import type { SessionEntry, SessionHeader } from "@earendil-works/pi-coding-agent";
 
 export interface RecordedCall {
-	id: string;
 	name: string;
 	arguments: Record<string, unknown>;
 	model: string;
 	context: number;
 	message: number;
 	afterCompaction: boolean;
-	line: number;
 	source: "direct" | "nested";
 	failed?: boolean;
 	durationMs?: number;
@@ -30,7 +28,7 @@ export async function sessionFiles(selector: string, sessionsDir = `${process.en
 	if (!byAge && !/^[\w.-]+$/.test(selector)) throw new Error(`Session file does not exist: ${selector}`);
 	const files: string[] = [];
 	for await (const file of new Glob("**/*.jsonl").scan(sessionsDir)) {
-		if (!byAge && !file.split("/").at(-1)?.includes(selector)) continue;
+		if (!byAge && !basename(file).includes(selector)) continue;
 		const path = join(sessionsDir, file);
 		if (byAge && (await stat(path)).mtimeMs < Date.now() - days * 86_400_000) continue;
 		files.push(path);
@@ -62,9 +60,9 @@ export async function* recordedCalls(path: string): AsyncGenerator<RecordedCall>
 			for (const part of value.content) {
 				if (part.type !== "toolCall") continue;
 				pending.set(part.id, {
-					id: part.id, name: part.name, arguments: part.arguments,
+					name: part.name, arguments: part.arguments,
 					model: value.model, context: value.usage.input + value.usage.cacheRead + value.usage.cacheWrite,
-					message, afterCompaction, line, source: "direct",
+					message, afterCompaction, source: "direct",
 				});
 			}
 		} else if (value.role === "toolResult") {
@@ -78,7 +76,7 @@ export async function* recordedCalls(path: string): AsyncGenerator<RecordedCall>
 			};
 			for (const nested of value.nestedCalls?.calls ?? []) {
 				yield {
-					...call, id: nested.id, name: nested.name, arguments: nested.arguments ?? {},
+					...call, name: nested.name, arguments: nested.arguments ?? {},
 					source: "nested", failed: nested.status !== "ok", durationMs: nested.durationMs,
 					output: nested.error, argumentsMissing: nested.arguments === undefined,
 				};

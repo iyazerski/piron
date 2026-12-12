@@ -19,7 +19,7 @@ const TICK: Duration = Duration::from_secs(1);
 pub struct Shared {
     rt: Handle,
     client: Client,
-    prefs: Arc<watch::Sender<Value>>,
+    prefs: watch::Sender<Value>,
 }
 
 impl Shared {
@@ -34,7 +34,7 @@ impl Shared {
             let _entered = rt.enter();
             Client::start(link, start_engine, expect_start)
         };
-        let prefs = Arc::new(write_prefs(&rt, prefs_path));
+        let prefs = write_prefs(&rt, prefs_path);
         Self { rt, client, prefs }
     }
 
@@ -88,7 +88,7 @@ pub struct Api {
     client: Client,
     app: AppHandle<State>,
     peer: AppHandle<State>,
-    prefs: Arc<watch::Sender<Value>>,
+    prefs: watch::Sender<Value>,
     ticking: watch::Sender<bool>,
 }
 

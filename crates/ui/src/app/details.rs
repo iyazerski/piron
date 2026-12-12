@@ -44,11 +44,7 @@ impl State {
 
     /// Live turn edits need periodic polling; idle chat details refresh from feed events.
     pub(super) fn details_polling(&self) -> bool {
-        self.details_visible()
-            && self
-                .chat()
-                .and_then(ChatPage::existing)
-                .is_some_and(|chat| chat.chat.as_ref().is_some_and(|c| c.is_working()))
+        self.details_visible() && self.chat().is_some_and(ChatPage::is_working)
     }
 
     pub(super) fn load_details(&mut self) {
@@ -67,17 +63,17 @@ impl State {
                 && chat
                     .details_at
                     .is_none_or(|at| at.elapsed() >= DETAILS_EVERY));
-        if chat.changes.is_some() || chat.details_loading || !due {
+        if chat.details_loading || !due {
             return;
         }
         chat.details_loading = true;
         chat.details_dirty = false;
         chat.details_req += 1;
         let req = chat.details_req;
-        let id = chat.id.clone();
+        let args = json!({"chat": chat.id});
         self.api.call(
             "chat_details",
-            json!({"chat": id}),
+            args,
             move |s, result: Result<ChatDetails, String>, _| {
                 if s.existing_at(nav)
                     .is_none_or(|chat| chat.details_req != req)
@@ -102,21 +98,16 @@ impl State {
                         s.load_details();
                     })
                 });
-                let reload = if let Some(chat) = s.existing_at(nav) {
-                    chat.details_loading = false;
-                    chat.details = Some(result);
-                    chat.details_reset = timer;
-                    if chat.details_dirty {
-                        true
-                    } else {
-                        chat.details_at = Some(Instant::now());
-                        false
-                    }
-                } else {
-                    false
+                let Some(chat) = s.existing_at(nav) else {
+                    return;
                 };
-                if reload {
+                chat.details_loading = false;
+                chat.details = Some(result);
+                chat.details_reset = timer;
+                if chat.details_dirty {
                     s.load_details();
+                } else {
+                    chat.details_at = Some(Instant::now());
                 }
             },
         );

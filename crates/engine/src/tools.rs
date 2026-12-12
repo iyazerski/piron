@@ -605,18 +605,19 @@ async fn chat_view(engine: &Engine, args: ViewArgs) -> Result<Value> {
         Window::From { id, earlier } => format!("from {id} {earlier}"),
     };
     let mut view = engine.view(&args.chat, window).await?;
-    if !args.thinking {
-        strip_thinking(&mut view.page.messages);
-    }
     let version = format!(
-        "{}|{}|{}|{shape}",
+        "{}|{}|{}|{}|{shape}",
         view.page.leaf.as_deref().unwrap_or_default(),
         view.revision,
         label(view.chat.status),
+        args.thinking,
     );
     let read = if args.known.as_deref() == Some(version.as_str()) {
         None
     } else {
+        if !args.thinking {
+            strip_thinking(&mut view.page.messages);
+        }
         let runs = match engine.run_counts(&args.chat).await {
             Ok(runs) => turn_changes_of(&view.page.messages, &runs, view.latest_turn),
             Err(e) => {
@@ -891,10 +892,11 @@ async fn create_chat(engine: &Engine, args: CreateChatArgs) -> Result<Value> {
             return Err(e);
         }
     };
+    let prompt = args.prompt.as_deref().map_or("", str::trim);
     let mut answer = json!({
         "chatId": id,
         "project": args.project.as_deref().map(project),
-        "text": args.prompt.as_deref().map_or("", str::trim),
+        "text": prompt,
     });
     if args.model.is_some() || args.reasoning.is_some() {
         let (model, reasoning) = (args.model.as_deref(), args.reasoning.as_deref());
@@ -903,7 +905,6 @@ async fn create_chat(engine: &Engine, args: CreateChatArgs) -> Result<Value> {
             return Ok(answer);
         }
     }
-    let prompt = args.prompt.as_deref().map_or("", str::trim);
     if !prompt.is_empty() || !images.is_empty() {
         match engine.send(&id, prompt, images).await {
             Ok((delivery, text)) => {

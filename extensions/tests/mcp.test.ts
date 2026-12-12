@@ -1,18 +1,19 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { setMcpEnabled, signInMcp } from "../lib/mcp.ts";
 
-test("toggles enabled in mcp.json while preserving formatting and unrelated entries", async () => {
+test("toggles enabled in mcp.json while preserving private permissions, formatting and unrelated entries", async () => {
 	const dir = await mkdtemp(join("/tmp", "pi-mcp-test-"));
 	try {
 		const path = join(dir, "mcp.json");
 		const original =
 			'{\n\t"autoEnableCodemode": true,\n\t"mcpServers": {\n\t\t"sentry": {\n\t\t\t"url": "https://mcp.sentry.dev/mcp"\n\t\t},\n\t\t"local": {\n\t\t\t"command": "echo",\n\t\t\t"args": ["hi"]\n\t\t}\n\t}\n}\n';
-		await writeFile(path, original);
+		await writeFile(path, original, { mode: 0o600 });
 
 		setMcpEnabled(dir, "sentry", false);
+		expect((await stat(path)).mode & 0o777).toBe(0o600);
 		const disabledText = await readFile(path, "utf8");
 		expect(disabledText).toContain('\t"mcpServers"');
 		expect(JSON.parse(disabledText)).toEqual({

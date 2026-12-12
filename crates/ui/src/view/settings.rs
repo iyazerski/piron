@@ -180,16 +180,24 @@ fn failed(k: &Kit, why: String) -> El {
     text(why).font(k.ty.ui).color(k.c.text_muted).wrap()
 }
 
+fn retry_load(k: &Kit, why: String, busy: bool, retry: fn(&mut State)) -> El {
+    col().w_full().gap(12.0).child(failed(k, why)).child(
+        row().child(
+            Button::new("Try again")
+                .variant(ButtonVariant::Outline)
+                .disabled(busy)
+                .on_press(retry)
+                .build(k),
+        ),
+    )
+}
+
 fn loading(k: &Kit) -> El {
     row()
         .w_full()
         .py(24.0)
         .justify_center()
         .child(busy(18.0, k))
-}
-
-pub(super) fn accounts_section(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
-    accounts(page, k, layer)
 }
 
 pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
@@ -242,17 +250,17 @@ fn featured_accounts(list: &[Account]) -> Vec<FeaturedAccount<'_>> {
         .collect()
 }
 
-fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
+pub(super) fn accounts_section(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let list = match &page.accounts.list {
         None => return loading(k),
         Some(Err(why)) => return failed(k, format!("Couldn't list pi's providers: {why}")),
         Some(Ok(list)) => list,
     };
-    let connected: Vec<&Account> = list.iter().filter(|a| a.source.is_some()).collect();
+    let mut connected = list.iter().filter(|a| a.source.is_some()).peekable();
+    let has_connected = connected.peek().is_some();
     let featured = featured_accounts(list);
-    let has_connected = !connected.is_empty();
-    let choosing = page.accounts.chosen().is_some();
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+    let choosing = pending.is_some();
 
     let mut out = col().w_full().gap(24.0).children(pending);
     if has_connected {
@@ -268,7 +276,6 @@ fn accounts(page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
             )
         });
         let rows = connected
-            .into_iter()
             .map(|a| {
                 provider_head_row(
                     page,
@@ -1134,19 +1141,12 @@ fn instructions(page: &SettingsPage, k: &Kit) -> El {
     let saved = match &editor.loaded {
         None => return loading(k),
         Some(Err(why)) => {
-            return col()
-                .w_full()
-                .gap(12.0)
-                .child(failed(k, format!("Couldn't read pi's instructions: {why}")))
-                .child(
-                    row().child(
-                        Button::new("Try again")
-                            .variant(ButtonVariant::Outline)
-                            .disabled(editor.busy)
-                            .on_press(State::load_instructions)
-                            .build(k),
-                    ),
-                );
+            return retry_load(
+                k,
+                format!("Couldn't read pi's instructions: {why}"),
+                editor.busy,
+                State::load_instructions,
+            );
         }
         Some(Ok(saved)) => saved,
     };
@@ -1294,19 +1294,12 @@ fn mcp(page: &SettingsPage, k: &Kit) -> (El, Option<El>) {
     let list = match &state.list {
         None => return (loading(k), None),
         Some(Err(why)) => {
-            let body = col()
-                .w_full()
-                .gap(12.0)
-                .child(failed(k, format!("Couldn't list pi's MCP servers: {why}")))
-                .child(
-                    row().child(
-                        Button::new("Try again")
-                            .variant(ButtonVariant::Outline)
-                            .disabled(busy_all)
-                            .on_press(State::load_mcp_servers)
-                            .build(k),
-                    ),
-                );
+            let body = retry_load(
+                k,
+                format!("Couldn't list pi's MCP servers: {why}"),
+                busy_all,
+                State::load_mcp_servers,
+            );
             return (body, None);
         }
         Some(Ok(list)) => list,
@@ -2331,10 +2324,10 @@ fn phone(page: &SettingsPage, k: &Kit) -> El {
     let mut out = col().w_full().gap(28.0);
     match &page.phone.state {
         None => {
-            out = out.child(loading(k));
-            if let Some(why) = &page.phone.error {
-                out = out.child(error_line(k, why));
-            }
+            out = out.child(match &page.phone.error {
+                Some(why) => error_line(k, why),
+                None => loading(k),
+            });
         }
         Some(state) => {
             let pairing = state.pairing.as_ref();
@@ -2748,8 +2741,6 @@ fn piron_update(page: &SettingsPage, k: &Kit) -> Option<El> {
     )
 }
 
-/// What a component row shows right of its name: its version or progress, a note under the
-/// name, and its actions.
 struct Status {
     meta: Option<El>,
     note: Option<Hint>,

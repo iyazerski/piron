@@ -56,16 +56,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         body = body.child(note.mb(8.0));
     }
     body = match &s.list.chats {
-        None if !s.engine_starting && s.list.error.is_some() => {
-            body.child(empty(k, s.list.error.as_deref().unwrap_or_default()))
-        }
-        None => body.child(
-            row()
-                .w_full()
-                .py(24.0)
-                .justify_center()
-                .child(busy(18.0, k)),
-        ),
+        None => body.child(waiting(s, k)),
         Some(chats) => body.children(rows(s, k, chats)),
     };
     col()
@@ -126,7 +117,7 @@ pub(super) fn search_field(s: &State, k: &Kit) -> El {
         .key("search")
 }
 
-pub(super) fn filter_control(s: &State, k: &Kit) -> El {
+fn filter_control(s: &State, k: &Kit) -> El {
     let labels = ListFilter::ALL.map(ListFilter::label);
     let picked = ListFilter::ALL.iter().position(|f| *f == s.list.filter);
     SegmentedControl::new(&labels, picked)
@@ -135,6 +126,19 @@ pub(super) fn filter_control(s: &State, k: &Kit) -> El {
         .on_pick(|s: &mut State, i, _: &mut Tx| s.list.filter = ListFilter::ALL[i])
         .build(k)
         .key("filter")
+}
+
+pub(super) fn waiting(s: &State, k: &Kit) -> El {
+    if !s.engine_starting
+        && let Some(why) = &s.list.error
+    {
+        return empty(k, why);
+    }
+    row()
+        .w_full()
+        .py(24.0)
+        .justify_center()
+        .child(busy(18.0, k))
 }
 
 pub(super) fn empty(k: &Kit, why: &str) -> El {
@@ -147,8 +151,7 @@ pub(super) fn empty(k: &Kit, why: &str) -> El {
 
 pub(super) fn filtered(s: &State, now: DateTime<Utc>) -> Vec<&Chat> {
     let trimmed = s.list.query.text.trim();
-    let ascii = trimmed.is_ascii();
-    let lower = (!trimmed.is_empty() && !ascii).then(|| trimmed.to_lowercase());
+    let lower = (!trimmed.is_ascii()).then(|| trimmed.to_lowercase());
     let prefs = s.prefs.borrow();
     s.list
         .chats
@@ -179,9 +182,6 @@ fn contains_ascii_ci(hay: &str, needle: &str) -> bool {
     let n = needle.as_bytes();
     if n.is_empty() {
         return true;
-    }
-    if h.len() < n.len() {
-        return false;
     }
     h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
 }
@@ -253,15 +253,14 @@ fn rows(s: &State, k: &Kit, chats: &[Chat]) -> Vec<El> {
             continue;
         }
         let limit = s.list.more.get(key).copied().unwrap_or(GROUP_CHATS);
-        let hidden = items.len().saturating_sub(limit);
         out.extend(
             items
                 .iter()
                 .take(limit)
                 .map(|c| chat_row(s, &prefs, k, c, false, now)),
         );
-        let key = key.to_owned();
-        if hidden > 0 {
+        if items.len() > limit {
+            let key = key.to_owned();
             out.push(
                 row().key(format!("more-{key}")).w_full().pl(2.0).child(
                     Button::new("Show more")
@@ -335,9 +334,8 @@ fn chat_row(
     now: DateTime<Utc>,
 ) -> El {
     let t = tones(k);
-    let status = c.status;
     let unseen = is_done_with(prefs, c);
-    let corner = match status {
+    let corner = match c.status {
         Status::Working => row()
             .gap(5.0)
             .center_y()
@@ -364,7 +362,7 @@ fn chat_row(
         .child(
             icon(icons::mark(model), 14.0)
                 .color(k.c.icon_muted)
-                .help(short_model(model).to_owned()),
+                .help(short_model(model)),
         )
         .child(
             text(c.title())
@@ -375,8 +373,7 @@ fn chat_row(
                 .min_w(0.0),
         )
         .child(corner);
-    let mut item = rune::col().w_full().gap(3.0);
-    item = item.child(top);
+    let mut item = col().w_full().gap(3.0).child(top);
     if with_project {
         item = item.child(
             row()
@@ -417,5 +414,5 @@ fn labelled(k: &Kit, lead: El, label: &str, color: rune::Color) -> El {
         .gap(5.0)
         .center_y()
         .child(lead)
-        .child(text(label.to_owned()).font(k.ty.small).color(color))
+        .child(text(label).font(k.ty.small).color(color))
 }

@@ -17,7 +17,7 @@ use web_push_native::p256::PublicKey;
 
 use piron_json_file as json_file;
 
-use crate::store::blocking;
+use crate::store;
 
 const TTL_SECS: u64 = 24 * 3600;
 const CONTACT: &str = "https://github.com/iyazerski/piron";
@@ -26,7 +26,7 @@ const PUSH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CONCURRENT_PUSHES: usize = 8;
 const AUTH_SECRET_LEN: usize = 16;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Subscription {
     pub endpoint: String,
     pub keys: SubscriptionKeys,
@@ -36,13 +36,13 @@ pub struct Subscription {
     pub user: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct SubscriptionKeys {
     pub p256dh: String,
     pub auth: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Payload {
     Test {
@@ -139,7 +139,7 @@ impl Push {
         let mut subs = self.subscriptions.lock().await;
         let mut next = subs.clone();
         change(&mut next);
-        self.save(&next)?;
+        store::save(&self.store, &next)?;
         *subs = next;
         Ok(())
     }
@@ -188,7 +188,8 @@ impl Push {
             .header("Urgency", "high")
             .body(body)
             .send()
-            .await?;
+            .await
+            .map_err(reqwest::Error::without_url)?;
         let status = response.status();
         if status.is_success() {
             return Ok(());
@@ -217,10 +218,6 @@ impl Push {
             B64.encode(signature.as_ref()),
             self.public_key()
         ))
-    }
-
-    fn save(&self, subs: &[Subscription]) -> Result<()> {
-        blocking(|| json_file::save(&self.store, &subs))
     }
 }
 
@@ -281,9 +278,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subscribe_requires_https_endpoint() {
+    async fn push_requires_https_and_keeps_endpoints_out_of_transport_errors() {
         let dir = tempfile::tempdir().unwrap();
-        let push = Push::open(dir.path()).unwrap();
+        let mut push = Push::open(dir.path()).unwrap();
+        push.http = reqwest::Client::builder().no_proxy().build().unwrap();
         let keys = SubscriptionKeys {
             p256dh: push.public_key(),
             auth: B64.encode([7u8; AUTH_SECRET_LEN]),
@@ -298,12 +296,23 @@ mod tests {
             };
             assert!(push.subscribe(user, sub).await.is_err(), "accepted {bad:?}");
         }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("https://{}/private-path", listener.local_addr().unwrap());
         let good = Subscription {
-            endpoint: "https://fcm.googleapis.com/fcm/send/example".into(),
+            endpoint: endpoint.clone(),
             keys,
             phones: Vec::new(),
             user: None,
         };
         push.subscribe(user, good).await.unwrap();
+        tokio::spawn(async move { drop(listener.accept().await.unwrap()) });
+        let payload = Payload::Test {
+            title: "Test".into(),
+            body: String::new(),
+        };
+        let error = push.send_to(user, &endpoint, &payload).await.unwrap_err();
+        assert!(error.is::<reqwest::Error>());
+        assert!(!format!("{error:#}").contains("private-path"));
     }
 }

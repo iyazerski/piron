@@ -107,6 +107,17 @@ pub(crate) fn newer(candidate: &str, current: &str) -> Result<bool> {
     Ok(parse(candidate)? > parse(current)?)
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn release_base(version: &str) -> Result<String> {
+    anyhow::ensure!(
+        newer(version, crate::VERSION)?,
+        "the requested update isn't newer than this app"
+    );
+    Ok(format!(
+        "https://github.com/{REPO}/releases/download/v{version}"
+    ))
+}
+
 fn curl(args: &[&str]) -> Result<Vec<u8>> {
     #[cfg(target_os = "macos")]
     let mut command = Command::new("/usr/bin/curl");

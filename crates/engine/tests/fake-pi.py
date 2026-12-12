@@ -74,9 +74,14 @@ def agent_dir():
     return os.path.dirname(os.environ.get("FAKE_PI_SESSIONS", ""))
 
 
+def read_json(path):
+    with open(path) as f:
+        return json.load(f)
+
+
 def packages():
     path = os.path.join(agent_dir(), "settings.json")
-    return path, (json.load(open(path)).get("packages", []) if os.path.isfile(path) else [])
+    return path, (read_json(path).get("packages", []) if os.path.isfile(path) else [])
 
 
 def packages_cli(command, source):
@@ -101,8 +106,8 @@ def mcp_cli(args):
     base = agent_dir()
     cfg_path = os.path.join(base, "mcp.json")
     auth_path = os.path.join(base, "mcp-auth.json")
-    cfg = json.load(open(cfg_path)) if os.path.isfile(cfg_path) else {"mcpServers": {}}
-    auth = json.load(open(auth_path)) if os.path.isfile(auth_path) else {}
+    cfg = read_json(cfg_path) if os.path.isfile(cfg_path) else {}
+    auth = read_json(auth_path) if os.path.isfile(auth_path) else {}
     servers_cfg = cfg.get("mcpServers", {})
     cmd = args[0] if args else ""
     if cmd == "list":
@@ -147,8 +152,11 @@ def setup(command):
     account one shows a device code first. Signed-in providers go in a file next
     to the log."""
     request = json.loads(command["message"].split(" ", 1)[1])
-    path = os.environ.get("FAKE_PI_LOG", "/dev/null") + "-auth"
-    stored = open(path).read().split() if os.path.exists(path) else []
+    path = os.environ["FAKE_PI_LOG"] + "-auth"
+    stored = []
+    if os.path.exists(path):
+        with open(path) as f:
+            stored = f.read().split()
 
     def notify(body):
         emit({"type": "extension_ui_request", "id": str(time.time()), "method": "notify",
@@ -157,6 +165,16 @@ def setup(command):
     def reply(answer):
         notify({"pironSetup": answer})
         respond(command)
+
+    def ask_value(kind, message):
+        asked = {"pironSignIn": {"prompt": {"type": kind, "message": message}}}
+        dialog = f"d{time.monotonic_ns()}"
+        emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})
+        for line in sys.stdin:
+            answer = json.loads(line)
+            if answer["type"] == "extension_ui_response" and answer["id"] == dialog:
+                return answer.get("value", "")
+        sys.exit(0)
 
     topic = request["topic"]
     if topic == "resources":
@@ -172,7 +190,7 @@ def setup(command):
         return reply({"ok": None})
     if topic == "setMcpEnabled":
         cfg_path = os.path.join(agent_dir(), "mcp.json")
-        cfg = json.load(open(cfg_path))
+        cfg = read_json(cfg_path)
         entry = cfg["mcpServers"][request["server"]]
         if request["enabled"]:
             entry.pop("enabled", None)
@@ -183,30 +201,21 @@ def setup(command):
         return reply({"ok": None})
     if topic == "mcpSignIn":
         base = agent_dir()
-        cfg = json.load(open(os.path.join(base, "mcp.json")))
+        cfg = read_json(os.path.join(base, "mcp.json"))
         server = request["server"]
         url = cfg["mcpServers"][server]["url"]
         auth_path = os.path.join(base, "mcp-auth.json")
-        auth = json.load(open(auth_path)) if os.path.isfile(auth_path) else {}
+        auth = read_json(auth_path) if os.path.isfile(auth_path) else {}
         if request.get("reauth"):
             auth.pop(mcp_key(server, url), None)
             with open(auth_path, "w") as f:
                 json.dump(auth, f)
         notify({"pironSignIn": {"event": {"type": "auth_url",
                                             "url": f"https://auth.example.com/authorize?server={server}"}}})
-        asked = {"pironSignIn": {"prompt": {"type": "manual_code",
-                                              "message": "Paste the redirect URL from your browser"}}}
-        dialog = f"m{time.time()}"
-        emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})
-        for line in sys.stdin:
-            answer = json.loads(line)
-            if answer["type"] == "extension_ui_response" and answer["id"] == dialog:
-                break
-        else:
-            sys.exit(0)
-        if not str(answer.get("value", "")).startswith("http://127.0.0.1"):
+        redirect = ask_value("manual_code", "Paste the redirect URL from your browser")
+        if not redirect.startswith("http://127.0.0.1"):
             return reply({"error": "invalid redirect URL"})
-        auth[mcp_key(server, url)] = {"tokens": {"access_token": answer["value"]}}
+        auth[mcp_key(server, url)] = {"tokens": {"access_token": redirect}}
         with open(auth_path, "w") as f:
             json.dump(auth, f)
         return reply({"ok": None})
@@ -217,16 +226,7 @@ def setup(command):
         notify({"pironSignIn": {"event": {"type": "info", "message": "Requests follow Unpaid Services terms.",
                                              "links": [{"label": "Unpaid Services terms",
                                                         "url": "https://example.com/terms"}]}}})
-    asked = {"pironSignIn": {"prompt": {"type": "secret", "message": "Enter Fake API key"}}}
-    dialog = f"k{time.time()}"
-    emit({"type": "extension_ui_request", "id": dialog, "method": "input", "title": json.dumps(asked)})
-    for line in sys.stdin:
-        answer = json.loads(line)
-        if answer["type"] == "extension_ui_response" and answer["id"] == dialog:
-            break
-    else:
-        sys.exit(0)
-    if answer.get("value") != "good-key":
+    if ask_value("secret", "Enter Fake API key") != "good-key":
         return reply({"error": "that key is wrong"})
     with open(path, "a") as f:
         f.write(request["provider"] + "\n")
@@ -255,19 +255,17 @@ MODELS = [
     {"provider": "fake", "id": "quick", "name": "Quick", "reasoning": False, "contextWindow": 100000},
 ]
 # Each process snapshots this file, just as pi snapshots available providers.
-catalog_path = os.path.join(os.path.dirname(os.environ.get("FAKE_PI_SESSIONS", "")), "models.json")
+catalog_path = os.path.join(agent_dir(), "models.json")
 if os.path.isfile(catalog_path):
-    with open(catalog_path) as catalog_file:
-        MODELS = json.load(catalog_file)
+    MODELS = read_json(catalog_path)
 MODEL = MODELS[0]
 THINKING = "medium"
-settings_path = os.path.join(os.path.dirname(catalog_path), "settings.json")
+settings_path = os.path.join(agent_dir(), "settings.json")
 if os.path.isfile(settings_path):
-    with open(settings_path) as settings_file:
-        THINKING = json.load(settings_file).get("defaultThinkingLevel", "medium")
+    THINKING = read_json(settings_path).get("defaultThinkingLevel", "medium")
 TOKENS = None
 # What pi records before the first message, written with the file.
-PENDING = [({"provider": "fake", "modelId": "deep"}, "model_change"),
+PENDING = [({"provider": MODEL["provider"], "modelId": MODEL["id"]}, "model_change"),
            ({"thinkingLevel": THINKING}, "thinking_level_change")]
 
 
@@ -341,6 +339,7 @@ def write(message, kind="message"):
         for pending, pending_kind in PENDING:
             lines.append({"type": pending_kind, "id": f"e{time.monotonic_ns()}", "parentId": parent,
                           "timestamp": "2026-05-01T10:00:00.000Z", **pending})
+            parent = lines[-1]["id"]
         PENDING.clear()
     entry = {"type": kind, "id": f"e{time.monotonic_ns()}", "parentId": parent,
              "timestamp": "2026-05-01T10:00:00.000Z"}
@@ -358,21 +357,10 @@ def now():
     return time.time_ns() // 1_000_000
 
 
-def expand(text):
-    """Expand a skill command at the start, as pi does."""
-    if not text.startswith("/skill:review"):
-        return text
-    block = ('<skill name="review" location="/skills/review/SKILL.md">\n'
-             "References are relative to /skills/review.\n\nRead the diff.\n</skill>")
-    request = text[len("/skill:review"):].strip()
-    return f"{block}\n\n{request}" if request else block
-
-
 def prompt(command):
     if command["message"].startswith("/piron-setup "):
         return setup(command)
     if command["message"] == "compact-before-prompt":
-        log("compacting")
         emit({"type": "compaction_start", "reason": "threshold"})
         for line in sys.stdin:
             control(json.loads(line))
@@ -388,7 +376,7 @@ def prompt(command):
         write({"customType": job_type, "content": content, "display": True}, "custom_message")
     else:
         respond(command, {"disposition": "started"})
-        content = expand(text)
+        content = text
         if command.get("images"):
             content = [{"type": "text", "text": content}] + command["images"]
         opening = {"role": "user", "content": content, "timestamp": now()}

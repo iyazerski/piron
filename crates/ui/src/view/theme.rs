@@ -13,7 +13,7 @@ pub struct Theme {
 }
 
 // Each accent has its own link ink; swatch colors alone don't have enough contrast for links.
-const ACCENTS: [(&str, &str); 6] = [
+const ACCENTS: [(&str, &str); Accent::ALL.len()] = [
     ("#3b82f6", "#9dc6ff"),
     ("#a371f7", "#d0b3ff"),
     ("#ed4f9b", "#ffadda"),
@@ -22,7 +22,7 @@ const ACCENTS: [(&str, &str); 6] = [
     ("#888d96", "#c3c7cf"),
 ];
 
-static THEMES: LazyLock<[Theme; 6]> = LazyLock::new(|| {
+static THEMES: LazyLock<[Theme; ACCENTS.len()]> = LazyLock::new(|| {
     ACCENTS.map(|(swatch, ink)| {
         let color = |s| hex(s).expect("accent colors are valid hex");
         let mut base = rune_theme_opencode::kit(true).clone();

@@ -72,7 +72,7 @@ fn quick(s: &State, cx: &Cx<State>) -> El {
     rune_kit::root(body, layer)
 }
 
-pub(super) fn overlays(s: &State, k: &Kit, cx: &Cx<State>, radius: f32, layer: &mut Vec<El>) {
+fn overlays(s: &State, k: &Kit, cx: &Cx<State>, radius: f32, layer: &mut Vec<El>) {
     dialogs::chat_dialog(s, k, layer);
     popup_menu(s, k, layer);
     if !s.engine_starting {
@@ -248,21 +248,18 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         if page.shortcut.is_recording() {
             return false;
         }
-        if key.key == Key::Escape && page.close_open_picker() {
+        if key.key == Key::Escape {
+            if page.close_open_picker() {
+                return true;
+            }
+            match page.section {
+                Section::Mcp if page.mcp.add.is_some() => s.close_add_mcp_server(),
+                Section::Resources if page.add_package.is_some() => s.close_add_package(),
+                _ => s.close_settings(),
+            }
             return true;
         }
-        if key.key == Key::Escape && page.section == Section::Mcp && page.mcp.add.is_some() {
-            s.close_add_mcp_server();
-            return true;
-        }
-        if key.key == Key::Escape
-            && page.section == Section::Resources
-            && page.add_package.is_some()
-        {
-            s.close_add_package();
-            return true;
-        }
-        if key.key == Key::Escape || key.is_command('[') {
+        if key.is_command('[') {
             s.close_settings();
             return true;
         }

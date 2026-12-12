@@ -32,7 +32,7 @@ pub struct State {
     pub device_code: Option<DeviceCode>,
     pub prompt: Option<Prompt>,
     pub note: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub note_links: Vec<InfoLink>,
     pub result: Option<Outcome>,
 }
@@ -190,9 +190,8 @@ impl SignIn {
     ) -> Result<State> {
         let (pi, events) = pi_setup::start(program, extensions)?;
         let pi = Arc::new(pi);
-        let (attempt, rev, state, stopped) = {
+        let (state, stopped) = {
             let mut inner = self.lock();
-            inner.running.take();
             let attempt = inner.state.attempt + 1;
             let (stop, stopped) = oneshot::channel();
             inner.state = State {
@@ -204,14 +203,14 @@ impl SignIn {
                 pi: Arc::clone(&pi),
                 _stop: stop,
             });
-            let rev = inner.advance();
-            (attempt, rev, inner.state.clone(), stopped)
+            inner.advance();
+            (inner.state.clone(), stopped)
         };
-        self.revision.send_replace(rev);
+        publish(&self.revision, state.revision);
         let relay = Relay {
             inner: Arc::clone(&self.inner),
             revision: self.revision.clone(),
-            attempt,
+            attempt: state.attempt,
         };
         tokio::spawn(relay.run(pi, events, pi_setup::command(&request), stopped));
         Ok(state)
@@ -232,15 +231,15 @@ impl SignIn {
                 PromptKind::Select if !asked.options.iter().any(|o| o == value) => {
                     bail!("{value} isn't one of pi's choices")
                 }
-                PromptKind::Select => value.to_owned(),
-                _ => value.trim().to_owned(),
+                PromptKind::Select => value,
+                _ => value.trim(),
             };
             let pi = Arc::clone(&running.pi);
             inner.state.prompt = None;
             let rev = inner.advance();
             (pi, answer, rev)
         };
-        self.revision.send_replace(rev);
+        publish(&self.revision, rev);
         pi.send(&json!({"type": "extension_ui_response", "id": prompt, "value": answer}))
             .await?;
         Ok(self.state())
@@ -258,7 +257,7 @@ impl SignIn {
         };
         let rev = inner.advance();
         drop(inner);
-        self.revision.send_replace(rev);
+        publish(&self.revision, rev);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -268,6 +267,17 @@ impl SignIn {
 
 fn lock(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
     inner.lock().expect("lock poisoned")
+}
+
+// Updates can reach the watch channel out of order after releasing the state lock.
+fn publish(revision: &watch::Sender<u64>, rev: u64) {
+    revision.send_if_modified(|latest| {
+        if rev <= *latest {
+            return false;
+        }
+        *latest = rev;
+        true
+    });
 }
 
 struct Relay {
@@ -316,7 +326,7 @@ impl Relay {
             }),
         };
         if let Some(outcome) = outcome {
-            self.update(true, |s| {
+            self.update(|s| {
                 s.prompt = None;
                 s.result = Some(outcome);
             });
@@ -354,16 +364,16 @@ impl Relay {
                 placeholder,
                 options: options.unwrap_or_default(),
             };
-            self.update(false, |s| s.prompt = Some(prompt));
+            self.update(|s| s.prompt = Some(prompt));
             return;
         }
         if body.ended {
-            self.update(false, |s| s.prompt = None);
+            self.update(|s| s.prompt = None);
             return;
         }
         match body.event {
             Some(AuthEvent::AuthUrl { url }) => {
-                self.update(false, |s| s.browser = Some(url));
+                self.update(|s| s.browser = Some(url));
             }
             Some(AuthEvent::DeviceCode {
                 user_code,
@@ -375,10 +385,10 @@ impl Relay {
                     url: verification_uri,
                     open: open_browser != Some(false),
                 };
-                self.update(false, |s| s.device_code = Some(code));
+                self.update(|s| s.device_code = Some(code));
             }
             Some(AuthEvent::Info { message, links }) => {
-                self.update(false, |s| {
+                self.update(|s| {
                     s.note = Some(message);
                     s.note_links = links;
                 });
@@ -387,17 +397,17 @@ impl Relay {
         }
     }
 
-    fn update(&self, ended: bool, change: impl FnOnce(&mut State)) {
+    fn update(&self, change: impl FnOnce(&mut State)) {
         let mut inner = lock(&self.inner);
         if inner.state.attempt != self.attempt || inner.running.is_none() {
             return;
         }
-        if ended {
+        change(&mut inner.state);
+        if inner.state.result.is_some() {
             inner.running.take();
         }
-        change(&mut inner.state);
         let rev = inner.advance();
         drop(inner);
-        self.revision.send_replace(rev);
+        publish(&self.revision, rev);
     }
 }

@@ -3078,6 +3078,7 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
         .unwrap();
     assert_eq!(after, json!([]));
 
+    let revisions = engine.sign_in(Target::Accounts).subscribe();
     let old = tool(&engine, "sign_in", json!({"provider": "fake"}))
         .await
         .unwrap();
@@ -3092,6 +3093,9 @@ async fn a_sign_in_relays_pis_steps_and_the_users_answer() {
     let cancel = json!({"attempt": new["attempt"]});
     let cleared = tool(&engine, "cancel_sign_in", cancel).await.unwrap();
     assert!(cleared["provider"].is_null(), "{cleared}");
+    let latest = *revisions.borrow();
+    assert_eq!(cleared["revision"], latest);
+    assert!(latest > asking["revision"].as_u64().unwrap());
     let stale = tool(&engine, "answer_sign_in", answer(&asking, "x")).await;
     assert!(stale.is_err());
     let setup = dir.path().join("extensions/pi-setup.js");

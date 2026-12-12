@@ -9,9 +9,6 @@ use super::widgets::tile;
 use crate::app::{ChatPage, Draft, State};
 use crate::data::Project;
 
-const NEW: &str = "new-project";
-const NONE: &str = "no-project";
-
 pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let Some(draft) = page.draft() else {
         return rune::el();
@@ -78,15 +75,16 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .label("Project")
         .placement(Placement::Bottom)
         .padding(0.0)
-        .open(draft.project_menu.open)
+        .open(open)
         .on_close(close);
-    if !draft.project_menu.open {
+    if !open {
         return popover.build(k, layer);
     }
-    let projects: Rc<Vec<Project>> = Rc::new(matching(draft).into_iter().cloned().collect());
+    let projects: Vec<_> = matching(draft)
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect();
     let count = projects.len();
     let active = draft.project_menu.active.min(count + 1);
-    let current_project = draft.project.clone();
     let search = TextInput::new(&draft.project_menu.search)
         .plain()
         .leading_icon(k.glyph.search)
@@ -110,8 +108,9 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 .color(k.c.text_muted),
         )
     } else {
+        let projects = Rc::new(projects);
         let projects_key = projects.clone();
-        let projects_row = projects.clone();
+        let current_project = draft.project.clone();
         let kit = k.clone();
         col()
             .key("project-viewport")
@@ -129,12 +128,10 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                     .virtual_rows::<State>(
                         count,
                         30.0,
+                        move |_, i| Cow::Owned(option_key(&projects_key[i].0)),
                         move |_, i| {
-                            Cow::Owned(format!("project-options-option-{}", projects_key[i].id))
-                        },
-                        move |_, i| {
-                            let p = &projects_row[i];
-                            let id = p.id.clone();
+                            let (id, name) = &projects[i];
+                            let id = id.clone();
                             kit.interactive(
                                 row()
                                     .w_full()
@@ -150,7 +147,7 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                                     })
                                     .child(icon(&icons::FOLDER, 16.0).color(kit.c.icon_muted))
                                     .child(
-                                        text(&p.name)
+                                        text(name)
                                             .font(kit.ty.ui)
                                             .color(kit.c.text_base)
                                             .grow(1.0)
@@ -159,7 +156,7 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                                     )
                                     .child(
                                         icon(&icons::CHECK, 13.0).color(kit.c.icon_base).opacity(
-                                            if Some(&p.id) == current_project.as_ref() {
+                                            if Some(&id) == current_project.as_ref() {
                                                 1.0
                                             } else {
                                                 0.0
@@ -167,9 +164,9 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                                         ),
                                     ),
                             )
-                            .key(format!("project-options-option-{}", p.id))
+                            .key(option_key(&id))
                             .role("option")
-                            .label(&p.name)
+                            .label(name)
                             .focus_selected(active == i)
                             .position_in_set(i + 1, count)
                             .on_hover(move |s: &mut State| {
@@ -198,31 +195,35 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 .gap(2.0)
                 .child(action(
                     k,
-                    NEW,
+                    "new-project",
                     "Open folder…",
                     &icons::FOLDER_OPEN,
-                    active == projects.len(),
+                    active == count,
+                    State::new_project,
                 ))
                 .child(action(
                     k,
-                    NONE,
+                    "no-project",
                     "Don't work in a project",
                     &icons::CLOSE,
-                    active == projects.len() + 1,
+                    active == count + 1,
+                    |s, _| s.pick_project(None),
                 )),
         );
     popover.child(body).build(k, layer)
 }
 
-fn matching(draft: &Draft) -> Vec<&Project> {
+fn option_key(id: &str) -> String {
+    format!("project-options-option-{id}")
+}
+
+fn matching(draft: &Draft) -> impl Iterator<Item = &Project> {
     let query = draft.project_menu.search.text.trim().to_lowercase();
-    draft
-        .projects
-        .iter()
-        .filter(|p| {
-            p.name.to_lowercase().contains(&query) || p.path.to_lowercase().contains(&query)
-        })
-        .collect()
+    draft.projects.iter().filter(move |p| {
+        query.is_empty()
+            || p.name.to_lowercase().contains(&query)
+            || p.path.to_lowercase().contains(&query)
+    })
 }
 
 fn divider(k: &Kit) -> El {
@@ -239,6 +240,7 @@ fn action(
     label: &'static str,
     glyph: &'static rune::Icon,
     active: bool,
+    on_press: fn(&mut State, &mut Tx),
 ) -> El {
     k.interactive(
         row()
@@ -258,7 +260,7 @@ fn action(
     )
     .key(id)
     .label(label)
-    .on_press(move |s: &mut State, tx: &mut Tx| choose(s, id, tx))
+    .on_press(on_press)
 }
 
 fn search_field(s: &mut State) -> &mut TextEdit {
@@ -278,27 +280,14 @@ fn close(s: &mut State) {
     }
 }
 
-fn choose(s: &mut State, id: &str, tx: &mut Tx) {
-    match id {
-        NEW => s.new_project(tx),
-        NONE => s.pick_project(None),
-        id => s.pick_project(Some(id.to_owned())),
-    }
-}
-
 fn keys(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(draft) = s.chat_mut().and_then(|p| p.draft_mut()) else {
+        return false;
+    };
     match event.key {
-        Key::Escape => {
-            if s.chat().and_then(|p| p.draft()).is_none() {
-                return false;
-            }
-            close(s);
-        }
+        Key::Escape => close(s),
         Key::Down | Key::Up => {
-            let Some(draft) = s.chat_mut().and_then(|p| p.draft_mut()) else {
-                return false;
-            };
-            let matches = matching(draft);
+            let matches: Vec<_> = matching(draft).collect();
             let count = matches.len() + 2;
             let active = draft.project_menu.active.min(count - 1);
             let next = if event.key == Key::Down {
@@ -306,24 +295,22 @@ fn keys(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             } else {
                 (active + count - 1) % count
             };
-            let target = matches
-                .get(next)
-                .map(|p| p.id.as_str())
-                .unwrap_or(if next == matches.len() { NEW } else { NONE });
-            tx.scroll_into_view(format!("project-options-option-{target}"));
+            if let Some(project) = matches.get(next) {
+                tx.scroll_into_view(option_key(&project.id));
+            }
             draft.project_menu.active = next;
         }
         Key::Enter if !event.mods.shift => {
-            let Some(draft) = s.chat().and_then(|p| p.draft()) else {
-                return false;
-            };
-            let matches = matching(draft);
-            let active = draft.project_menu.active.min(matches.len() + 1);
-            let chosen = matches
-                .get(active)
-                .map(|p| p.id.clone())
-                .unwrap_or_else(|| if active == matches.len() { NEW } else { NONE }.to_owned());
-            choose(s, &chosen, tx);
+            let matches: Vec<_> = matching(draft).collect();
+            let active = draft.project_menu.active;
+            if let Some(project) = matches.get(active) {
+                let id = project.id.clone();
+                s.pick_project(Some(id));
+            } else if active == matches.len() {
+                s.new_project(tx);
+            } else {
+                s.pick_project(None);
+            }
         }
         _ => return false,
     }

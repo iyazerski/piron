@@ -97,6 +97,36 @@ fn click_label(ui: &mut Runtime<State>, label: &str) {
     click(ui, &el);
 }
 
+#[test]
+fn project_picker_navigates_filtered_paths_and_wraps_to_no_project() {
+    let (_rt, mut ui) = runtime(420.0, Window::Quick);
+    let mut draft = Draft::new(Default::default());
+    draft.projects = ["/other/app", "/work/api", "/work/app"]
+        .map(|path| crate::data::Project {
+            id: path.into(),
+            name: path.rsplit('/').next().unwrap().into(),
+            path: path.into(),
+        })
+        .into();
+    let page = ChatPage::new(0, Target::New(draft), TextEdit::default());
+    ui.state.page = Page::Chat(Box::new(page));
+    settle(&mut ui);
+    click_key(&mut ui, "project-chip");
+    ui.paste("WORK");
+    settle(&mut ui);
+    ui.key(rune::Key::Down.into());
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    let draft = ui.state.chat().unwrap().draft().unwrap();
+    assert_eq!(draft.project.as_deref(), Some("/work/app"));
+
+    click_key(&mut ui, "project-chip");
+    ui.key(rune::Key::Up.into());
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    assert!(ui.state.chat().unwrap().draft().unwrap().project.is_none());
+}
+
 fn test_settings() -> crate::data::Settings {
     crate::data::Settings {
         sidecar_model: None,

@@ -673,6 +673,47 @@ fn skill_selector_matches_the_composer_width_after_resizing() {
 }
 
 #[test]
+fn skill_picker_reopens_and_navigates_from_the_visible_selection() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    let mut chat = Existing::new("test".into(), None);
+    chat.page = Some(vec![]);
+    let mut page = ChatPage::new(0, Target::Existing(chat), TextEdit::new("$"));
+    page.composer.focused = true;
+    page.skills.key = r#"{"chat":"test"}"#.into();
+    page.skills.list = SkillList::Ready(
+        ["code-review", "review", "deploy"]
+            .into_iter()
+            .map(|name| crate::data::Skill {
+                name: name.into(),
+                description: String::new(),
+                path: format!("/tmp/{name}/SKILL.md"),
+            })
+            .collect(),
+    );
+    ui.state.page = Page::Chat(Box::new(page));
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "skills-content").is_some());
+    ui.key(rune::Key::Escape.into());
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "skills-content").is_none());
+    ui.key(rune::Key::Backspace.into());
+    settle(&mut ui);
+    ui.paste("$");
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "skills-content").is_some());
+
+    ui.key(rune::Key::Down.into());
+    ui.key(rune::Key::Down.into());
+    settle(&mut ui);
+    ui.paste("rev");
+    settle(&mut ui);
+    ui.key(rune::Key::Down.into());
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    assert_eq!(ui.state.chat().unwrap().composer.text, "$review ");
+}
+
+#[test]
 fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
     let url = "https://example.com/a_(b)?one=1&two=2";
     let source = format!("See ({url}). Or run `curl https://example.org`.");

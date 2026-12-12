@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
-use serde::Deserialize;
-use serde::Serialize;
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Arguments, TOOL_CHARS, ToolState, tool_subject};
@@ -58,24 +58,18 @@ pub(super) fn recorded(record: Option<&Calls>, details: Option<&Calls>) -> Vec<N
     if calls.is_empty() {
         return records;
     }
-    let mut slots: Vec<Option<NestedCall>> = records.into_iter().map(Some).collect();
-    let mut by_id: FxHashMap<String, usize> =
-        FxHashMap::with_capacity_and_hasher(slots.len(), Default::default());
-    for (i, slot) in slots.iter().enumerate() {
-        if let Some(rec) = slot {
-            by_id.entry(rec.id.clone()).or_insert(i);
-        }
-    }
-    for call in &mut calls {
-        if let Some(at) = by_id.remove(call.id.as_str())
-            && let Some(record) = slots[at].take()
-        {
+    // Details include model helpers in launch order. Append only unmatched records.
+    let mut by_id = call_index(&calls, 0);
+    for record in records {
+        if let Some(i) = by_id.remove(&record.id) {
+            let call = &mut calls[i];
             call.subject = record.subject.or_else(|| call.subject.take());
             call.duration_ms = call.duration_ms.or(record.duration_ms);
             call.error = call.error.take().or(record.error);
+        } else {
+            calls.push(record);
         }
     }
-    calls.extend(slots.into_iter().flatten());
     calls
 }
 
@@ -85,16 +79,21 @@ pub(crate) fn progress(details: &Value) -> Vec<NestedCall> {
         .unwrap_or_default()
 }
 
+fn call_index(calls: &[NestedCall], additional: usize) -> FxHashMap<String, usize> {
+    let mut by_id =
+        FxHashMap::with_capacity_and_hasher(calls.len() + additional, Default::default());
+    for (i, call) in calls.iter().enumerate() {
+        by_id.entry(call.id.clone()).or_insert(i);
+    }
+    by_id
+}
+
 /// Update calls by id while preserving launch order and richer event subjects.
 pub(crate) fn merge(calls: &mut Vec<NestedCall>, updates: Vec<NestedCall>) {
     if updates.is_empty() {
         return;
     }
-    let mut by_id: FxHashMap<String, usize> =
-        FxHashMap::with_capacity_and_hasher(calls.len() + updates.len(), Default::default());
-    for (i, call) in calls.iter().enumerate() {
-        by_id.entry(call.id.clone()).or_insert(i);
-    }
+    let mut by_id = call_index(calls, updates.len());
     for update in updates {
         if let Some(&i) = by_id.get(update.id.as_str()) {
             let call = &mut calls[i];
@@ -154,10 +153,8 @@ fn subject(name: &str, args: &Value) -> Option<String> {
     })
 }
 
-/// Extract a subject from codemode's `details.calls[].args`, which is `JSON.stringify(args)`
-/// truncated to a preview length. When pi omits `nestedCalls[].arguments` due to size limits,
-/// this preview is the only source of arguments; parse complete fields from the truncated JSON
-/// prefix and never dump raw JSON parameters as a file tool's subject.
+/// When pi omits large arguments, only codemode's truncated JSON preview remains.
+/// File subjects must be complete paths, never raw parameters or partial paths.
 fn preview_subject(name: &str, raw: &str) -> Option<String> {
     if let Ok(args) = serde_json::from_str::<Value>(raw) {
         return subject(name, &args);
@@ -180,15 +177,7 @@ fn partial_arguments(raw: &str) -> Option<Arguments> {
         command: None,
         pattern: None,
     };
-    let mut found = false;
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() || rest.starts_with('}') {
-            break;
-        }
-        let Some((key, after_key)) = take_json_string(rest) else {
-            break;
-        };
+    while let Some((key, after_key)) = take_json::<String>(rest) {
         let Some(after_colon) = after_key.trim_start().strip_prefix(':') else {
             break;
         };
@@ -202,19 +191,17 @@ fn partial_arguments(raw: &str) -> Option<Arguments> {
         if let Some((slot, allow_truncated)) = field
             && rest.starts_with('"')
         {
-            if let Some((value, after_val)) = take_json_string(rest) {
+            if let Some((value, after_val)) = take_json::<String>(rest) {
                 *slot = Some(value);
-                found = true;
                 rest = after_val;
             } else {
-                if allow_truncated && let Some(value) = take_truncated_json_string(rest) {
-                    *slot = Some(value);
-                    found = true;
+                if allow_truncated {
+                    *slot = take_truncated_json_string(rest);
                 }
                 break;
             }
         } else {
-            let Some(after_val) = skip_json_value(rest) else {
+            let Some((_, after_val)) = take_json::<IgnoredAny>(rest) else {
                 break;
             };
             rest = after_val;
@@ -225,29 +212,13 @@ fn partial_arguments(raw: &str) -> Option<Arguments> {
             None => break,
         }
     }
-    found.then_some(args)
+    Some(args)
 }
 
-fn take_json_string(s: &str) -> Option<(String, &str)> {
-    if !s.starts_with('"') {
-        return None;
-    }
-    let mut escaped = false;
-    for (i, byte) in s.bytes().enumerate().skip(1) {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match byte {
-            b'\\' => escaped = true,
-            b'"' => {
-                let parsed: String = serde_json::from_str(&s[..=i]).ok()?;
-                return Some((parsed, &s[i + 1..]));
-            }
-            _ => {}
-        }
-    }
-    None
+fn take_json<'a, T: Deserialize<'a>>(s: &'a str) -> Option<(T, &'a str)> {
+    let mut stream = serde_json::Deserializer::from_str(s).into_iter::<T>();
+    let value = stream.next()?.ok()?;
+    Some((value, &s[stream.byte_offset()..]))
 }
 
 fn take_truncated_json_string(s: &str) -> Option<String> {
@@ -286,46 +257,4 @@ fn take_truncated_json_string(s: &str) -> Option<String> {
         }
     }
     (!out.is_empty()).then_some(out)
-}
-
-fn skip_json_value(s: &str) -> Option<&str> {
-    let first = s.as_bytes().first().copied()?;
-    match first {
-        b'"' => take_json_string(s).map(|(_, rest)| rest),
-        b'{' | b'[' => {
-            let mut depth = 0usize;
-            let mut in_string = false;
-            let mut escaped = false;
-            for (i, byte) in s.bytes().enumerate() {
-                if in_string {
-                    if escaped {
-                        escaped = false;
-                    } else if byte == b'\\' {
-                        escaped = true;
-                    } else if byte == b'"' {
-                        in_string = false;
-                    }
-                    continue;
-                }
-                match byte {
-                    b'"' => in_string = true,
-                    b'{' | b'[' => depth += 1,
-                    b'}' | b']' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            return Some(&s[i + 1..]);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            None
-        }
-        _ => {
-            let end = s
-                .bytes()
-                .position(|b| matches!(b, b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n'))?;
-            (end > 0).then(|| &s[end..])
-        }
-    }
 }

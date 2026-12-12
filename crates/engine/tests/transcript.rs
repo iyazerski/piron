@@ -248,7 +248,8 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         "nestedCalls": {"calls": [
             {"id": "c1/1", "name": "bash", "arguments": {"command": "cargo test"}, "status": "ok", "durationMs": 10},
             {"id": "c1/2", "name": "mcp__check", "arguments": {"query": "diagnostics"}, "status": "error", "error": "permission denied"},
-            {"id": "c1/3", "name": "read", "arguments": {"path": read_path}, "status": "unfinished"}
+            {"id": "c1/3", "name": "read", "arguments": {"path": read_path}, "status": "unfinished"},
+            {"id": "c1/4", "name": "bash", "arguments": {"command": "cargo check"}, "status": "ok"}
         ]},
         "details": {"calls": [
             {"id": "c1/1", "name": "bash", "args": "{truncated", "status": "ok"},
@@ -276,7 +277,8 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
             ToolState::Done,
             ToolState::Failed,
             ToolState::Done,
-            ToolState::Cancelled
+            ToolState::Cancelled,
+            ToolState::Done,
         ]
     );
     assert_eq!(
@@ -291,6 +293,8 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         "preserve helper launch order"
     );
     assert_eq!(calls[2].subject.as_deref(), Some("{truncated"));
+    assert_eq!(calls[0].duration_ms, Some(10.0));
+    assert_eq!(calls[4].subject.as_deref(), Some("cargo check"));
     let reopened = Transcripts::default()
         .page(Some(&path), Tail::default(), &Window::Latest(40))
         .unwrap();

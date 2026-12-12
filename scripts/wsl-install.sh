@@ -60,8 +60,9 @@ restore() {
   rm -rf "$work"
   exit "$status"
 }
-trap restore EXIT
+# A failed copy can leave a partial backup. Only arm rollback after it succeeds.
 if [ -e "$prefix/bin/piron" ]; then cp -p "$prefix/bin/piron" "$work/old-bin"; fi
+trap restore EXIT
 if [ -d "$prefix/share/piron" ]; then mv "$prefix/share/piron" "$work/old-share"; fi
 mv "$new/share/piron" "$prefix/share/piron"
 mv -f "$new/bin/piron" "$prefix/bin/piron"

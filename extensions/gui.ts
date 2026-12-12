@@ -32,7 +32,6 @@ interface Role {
 	tool: string;
 	label: string;
 	server: string;
-	serverConfig: { command: string; args: string[] };
 	description: string;
 	prompt: string;
 	mainRule?: string;
@@ -44,7 +43,6 @@ const ROLES: Record<string, Role> = {
 		tool: "computer_use",
 		label: "Computer Use",
 		server: "cua-driver",
-		serverConfig: { command: "cua-driver", args: ["mcp"] },
 		description: [
 			"Delegate macOS app, window, menu, and dialog tasks to a cua-driver subagent on the user's desktop.",
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
@@ -63,7 +61,6 @@ ${REPORT_FORMAT}`,
 		tool: "browser_use",
 		label: "Browser Use",
 		server: "browse",
-		serverConfig: { command: "browse", args: ["mcp"] },
 		description: [
 			"Delegate interactive Chrome tasks, including forms, console/network inspection, and debugging, to a browse subagent in the user's running Chrome.",
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
@@ -108,7 +105,7 @@ function guiModel(ctx: ExtensionContext, requested: string): string {
 }
 
 function setUpSubagent(pi: ExtensionAPI, role: Role): void {
-	pi.registerMcpServer(role.server, { ...role.serverConfig, exposure: role.serverExposure });
+	pi.registerMcpServer(role.server, { command: role.server, args: ["mcp"], exposure: role.serverExposure });
 	const namespace = serverNamespace(role.server);
 	const prefix = toolPrefix(role.server);
 
@@ -148,6 +145,7 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 				const requested = requestedModel ?? MODEL;
 				const model = requested ? guiModel(ctx, requested) : undefined;
 				const level = THINKING_LEVELS.find((candidate) => candidate === thinking) ?? THINKING;
+				const prefix = toolPrefix(role.server);
 				const args = [
 					"--session-dir",
 					SESSION_DIR,
@@ -168,9 +166,8 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 					"--no-context-files",
 					// Declares only codemode or the server's tools, and scripts reach only this role's MCP server.
 					"--tools",
-					role.serverExposure === "codemode" ? `codemode,${toolPrefix(role.server)}*` : `${toolPrefix(role.server)}*`,
+					role.serverExposure === "codemode" ? `codemode,${prefix}*` : `${prefix}*`,
 				];
-				const prefix = toolPrefix(role.server);
 				let steps = 0;
 				onUpdate?.({ content: [{ type: "text", text: "starting…" }], details: undefined });
 

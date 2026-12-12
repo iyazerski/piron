@@ -53,7 +53,7 @@ export class GuiArtifacts {
 				const target = join(destination, entry.name);
 				await copyFile(source, target);
 				await chmod(target, 0o600);
-				report = report.replaceAll(source, target);
+				report = report.replaceAll(source, () => target);
 				paths.push(target);
 			}
 			return `${report}\n\nArtifacts:\n${paths.join("\n")}`;

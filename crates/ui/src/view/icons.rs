@@ -1,5 +1,3 @@
-use std::sync::LazyLock;
-
 use rune::Icon;
 pub use rune_theme_opencode::icons::OUTLINE_BRAIN as THOUGHT;
 pub use rune_theme_opencode::icons::OUTLINE_EXPAND as EXPAND;
@@ -226,40 +224,6 @@ pub static CLOSE: Icon = icon(
     24.0,
     r#"<path d="M17 7 7 17M7 7l10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
 );
-pub static RING: Icon = icon(
-    "ring",
-    16.0,
-    r#"<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/>"#,
-);
-
-/// Rune uses static SVGs; cache one arc for each whole percent.
-static ARCS: LazyLock<Vec<Icon>> = LazyLock::new(|| (0..=100).map(arc).collect());
-
-fn arc(percent: u32) -> Icon {
-    let turn = f64::from(percent) / 100.0 * std::f64::consts::TAU;
-    let (x, y) = (8.0 + 6.0 * turn.sin(), 8.0 - 6.0 * turn.cos());
-    let large = u8::from(percent > 50);
-    let shape = match percent {
-        0 => String::new(),
-        100 => {
-            r#"<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/>"#
-                .to_owned()
-        }
-        _ => format!(
-            r#"<path d="M8 2A6 6 0 {large} 1 {x:.3} {y:.3}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#
-        ),
-    };
-    icon(
-        Box::leak(format!("ring-{percent}").into_boxed_str()),
-        16.0,
-        Box::leak(shape.into_boxed_str()),
-    )
-}
-
-pub fn ring(fraction: f64) -> &'static Icon {
-    let percent = (fraction.clamp(0.0, 1.0) * 100.0).round() as usize;
-    &ARCS[percent]
-}
 
 pub fn mark(model: &str) -> &'static Icon {
     let (provider, name) = model.split_once('/').unwrap_or((model, model));

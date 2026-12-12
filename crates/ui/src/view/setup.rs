@@ -264,7 +264,7 @@ fn card(k: &Kit, child: El) -> El {
         .child(child)
 }
 
-fn action_card(k: &Kit, title: impl Into<String>, detail: &str, action: El) -> El {
+fn action_card(k: &Kit, title: impl rune::IntoTextStr, detail: &str, action: El) -> El {
     card(
         k,
         row()
@@ -423,7 +423,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
         Button::new("pi install instructions")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
-            .on_press_tx(|s: &mut State, tx| s.open_link("https://pi.dev", tx))
+            .on_press(|s: &mut State, tx: &mut Tx| s.open_link("https://pi.dev", tx))
             .build(k)
     };
 
@@ -472,7 +472,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                     Button::new("Quit Piron")
                         .variant(ButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.quit())
+                        .on_press(|_: &mut State, tx: &mut Tx| tx.quit())
                         .build(k),
                 ),
             ),
@@ -618,7 +618,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                     Button::new("Copy log")
                         .variant(ButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
+                        .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(log.clone()))
                         .build(k),
                 );
             }

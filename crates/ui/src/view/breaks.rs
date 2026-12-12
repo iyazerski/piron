@@ -3,10 +3,12 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use rune::{SelectedText, TextSelection};
 
-use super::code::MARKDOWN;
+const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
+    .union(Options::ENABLE_TABLES)
+    .union(Options::ENABLE_TASKLISTS);
 
 pub fn list_exits(src: &str) -> Option<String> {
     apply_edits_only(src, &list_exit_edits(src))

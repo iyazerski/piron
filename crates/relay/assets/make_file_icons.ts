@@ -15,13 +15,13 @@ const icons = new Map<string, { view: number; body: string }>();
 for (const m of src.matchAll(/static (\w+): Icon = Icon \{\s*name: "[^"]*",\s*view: ([\d.]+),\s*body: r##"([\s\S]*?)"##,/g)) {
   icons.set(m[1], { view: Number(m[2]), body: m[3] });
 }
-function table(fn: string): Map<string, string> {
-  const start = src.indexOf(`fn ${fn}(`);
-  const body = src.slice(start, src.indexOf("\n}\n", start));
-  return new Map([...body.matchAll(/"([^"]+)" => &(\w+)/g)].map(m => [m[1], m[2]]));
+function table(name: string): Map<string, string> {
+  const body = src.split(`static ${name}:`)[1]?.split("];")[0];
+  if (!body) throw new Error(`no table ${name}`);
+  return new Map([...body.matchAll(/\("([^"]+)", &(\w+)\)/g)].map(m => [m[1], m[2]]));
 }
-const byName = table("by_file_name");
-const byExt = table("by_extension");
+const byName = table("FILE_NAMES");
+const byExt = table("EXTENSIONS");
 const pick = (all: Map<string, string>, keys: string[]) =>
   Object.fromEntries(keys.filter(k => all.has(k)).map(k => [k, all.get(k)!]));
 const names = pick(byName, NAMES);

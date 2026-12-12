@@ -25,9 +25,7 @@ use std::rc::Rc;
 #[cfg(not(windows))]
 use anyhow::bail;
 use anyhow::{Context, Result};
-use rune::{
-    App, AppSpec, Chrome, ColorScheme, MacWindowOptions, RunOptions, WindowOptions, WindowSpec,
-};
+use rune::{App, AppSpec, Chrome, ColorScheme, RunOptions, WindowOptions, WindowSpec};
 
 use self::api::{Api, Shared};
 use self::app::{State, Window};
@@ -272,35 +270,32 @@ pub fn run(opts: Opts) -> Result<()> {
         .on_popup_menu(|s, req, _| s.popup_menu = Some(req))
     };
     rune::run_windows_with_args(RunOptions { accessory: true }, [], move |displays| {
-        let options = WindowOptions {
-            transparent: true,
-            borderless: true,
-            always_on_top: true,
-            resizable: true,
-            visible: false,
-            position: bottom_right(displays),
-            min_size: Some(MIN_SIZE),
-            ..Default::default()
-        }
-        .macos(
-            // Keep a normal floating window (not a nonactivating panel) so clicking the quick
-            // composer activates and accepts keyboard input cleanly.
-            MacWindowOptions::default()
-                .level(FLOATING)
-                .collection_behavior(ALL_SPACES | FULL_SCREEN_AUXILIARY)
-                .corner_radius(CORNER),
-        );
+        let mut options = WindowOptions::default()
+            .transparent(true)
+            .borderless(true)
+            .always_on_top(true)
+            .resizable(true)
+            .visible(false)
+            .min_size(MIN_SIZE)
+            // Keep a normal floating window so clicking the composer activates it.
+            .macos(|m| {
+                m.level(FLOATING)
+                    .collection_behavior(ALL_SPACES | FULL_SCREEN_AUXILIARY)
+                    .corner_radius(CORNER)
+            });
+        options.position = bottom_right(displays);
         let mut saved = saved_frame(&prefs.borrow(), displays);
-        let main_options = WindowOptions {
-            resizable: true,
-            visible: false,
-            position: saved.map(|f| f.position),
-            physical_size: saved.map(|f| f.size),
-            min_size: Some(MAIN_MIN_SIZE),
-            ..Default::default()
-        };
+        let mut main_options = WindowOptions::default()
+            .resizable(true)
+            .visible(false)
+            .min_size(MAIN_MIN_SIZE);
+        if let Some(frame) = saved {
+            main_options = main_options
+                .position(frame.position)
+                .physical_size(frame.size);
+        }
         vec![
-            WindowSpec::from_app("quick", quick).configured_options(options),
+            WindowSpec::from_app("quick", quick).options(options),
             WindowSpec::from_app("main", main)
                 .centered()
                 .options(main_options)

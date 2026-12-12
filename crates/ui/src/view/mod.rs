@@ -137,7 +137,7 @@ fn notice_toast(
             Button::new(action)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Regular)
-                .on_press_tx(on_action)
+                .on_press(on_action)
                 .build(k),
         )
         .child(

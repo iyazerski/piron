@@ -1,7 +1,7 @@
 use rune::{El, Image, Key, KeyEvent, SurfaceFit, Tx, auto_grow, col, icon, row, text, text_input};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, PopupItem,
-    PopupList,
+    PopupList, ProgressCircle,
 };
 
 use super::icons;
@@ -84,7 +84,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             || editing.is_some_and(|edit| edit.saving)
             || !(stop || typed && ready),
     )
-    .on_press_tx(move |s: &mut State, tx: &mut Tx| if stop { s.stop() } else { s.send(tx) })
+    .on_press(move |s: &mut State, tx: &mut Tx| if stop { s.stop() } else { s.send(tx) })
     .build(k)
     .radius(12.0);
     if stop {
@@ -124,7 +124,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 Button::new("Open link")
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
-                    .on_press_tx(move |s: &mut State, tx| s.open_link(&url, tx))
+                    .on_press(move |s: &mut State, tx: &mut Tx| s.open_link(&url, tx))
                     .build(k)
                     .key("open-composer-link")
                     .preserve_focus_on_press(true)
@@ -503,19 +503,12 @@ fn context(page: &ChatPage, k: &Kit) -> El {
     } else {
         (k.c.text_accent, k.c.text_muted)
     };
-    let ring = rune::el()
-        .size(14.0, 14.0)
-        .child(
-            icon(&icons::RING, 14.0)
-                .absolute(0.0, 0.0)
-                .color(k.c.icon_faint)
-                .opacity(0.35),
-        )
-        .child(
-            icon(icons::ring(fraction), 14.0)
-                .absolute(0.0, 0.0)
-                .color(arc),
-        );
+    let ring = ProgressCircle::new(fraction as f32)
+        .size(14.0)
+        .color(arc)
+        .track_color(k.c.icon_faint.alpha(k.c.icon_faint.a * 0.35))
+        .build(k)
+        .a11y_hidden();
     let percent = usage.tokens.map_or_else(
         || "—".to_owned(),
         |_| format!("{}%", (fraction * 100.0).round()),

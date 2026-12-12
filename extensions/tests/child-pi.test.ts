@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { runPi } from "../lib/child-pi.ts";
 
-test("timeout settles even when a descendant keeps stdio open and keeps the sidecar in our process group", async () => {
+test.each(["running", "exited"])("timeout settles with inherited pipes (sidecar %s in our process group)", async (state) => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "piron-child-pi-"));
 	const script = path.join(dir, "fake-sidecar.ts");
 	const pidFile = path.join(dir, "descendant.pid");
@@ -15,34 +15,31 @@ test("timeout settles even when a descendant keeps stdio open and keeps the side
 import * as fs from "node:fs";
 const pgid = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
 fs.writeFileSync(${JSON.stringify(pgidFile)}, pgid);
-const child = spawn("sleep", ["30"], { stdio: "inherit" });
+const child = spawn("sleep", ["4"], { stdio: "inherit" });
 fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+if (process.argv.includes("--exit")) process.exit(0);
 setInterval(() => {}, 1000);
 `,
 	);
 	const prevArgv1 = process.argv[1];
 	process.argv[1] = script;
 	const started = Date.now();
-	let descendantPid: number | undefined;
 	try {
 		await expect(
 			runPi({
 				name: "sidecar",
-				args: [],
+				args: state === "exited" ? ["--exit"] : [],
 				input: "",
 				cwd: dir,
 				timeoutMs: 250,
 			}),
 		).rejects.toThrow("sidecar timed out");
 		expect(Date.now() - started).toBeLessThan(3000);
-		if (fs.existsSync(pgidFile)) {
-			const ourPgid = Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(process.pid)]).stdout.toString().trim();
-			expect(fs.readFileSync(pgidFile, "utf8").trim()).toBe(ourPgid);
-		}
-		if (fs.existsSync(pidFile)) {
-			descendantPid = Number(fs.readFileSync(pidFile, "utf8"));
-		}
+		const ourPgid = Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(process.pid)]).stdout.toString().trim();
+		expect(fs.readFileSync(pgidFile, "utf8").trim()).toBe(ourPgid);
+		expect(fs.existsSync(pidFile)).toBe(true);
 	} finally {
+		const descendantPid = fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, "utf8"));
 		if (descendantPid) {
 			try {
 				process.kill(descendantPid, "SIGKILL");

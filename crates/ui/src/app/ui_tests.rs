@@ -1053,6 +1053,27 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
 }
 
 #[test]
+fn reopening_the_same_queued_message_keeps_edits_and_cancel_restores_the_draft() {
+    let (_rt, mut ui) = single_message_ui(Role::User, "First");
+    ui.update(|s, tx| {
+        s.composer_field().insert("Draft");
+        let chat = s.chat_mut().unwrap().existing_mut().unwrap();
+        chat.queued.push(crate::data::Queued {
+            id: "next".into(),
+            text: "Next".into(),
+            images: 0,
+            error: None,
+        });
+        s.edit_queued("next", tx);
+        s.composer_field().insert(" question");
+        s.edit_queued("next", tx);
+        assert_eq!(s.composer_field().text, "Next question");
+        s.cancel_queue_edit();
+        assert_eq!(s.composer_field().text, "Draft");
+    });
+}
+
+#[test]
 fn starting_a_chat_preserves_edits_in_the_composer_or_saved_draft() {
     for navigate in [false, true] {
         let (_rt, mut ui) = runtime(1120.0, Window::Main);

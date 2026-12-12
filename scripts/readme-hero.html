@@ -6,13 +6,9 @@
 <style>
   :root {
     --page-bg: #0d1117;
-    --title: #f0f6fc;
-    --sub: #8b949e;
     --label: #7d8590;
-    --win-border: rgba(255, 255, 255, 0.12);
     --win-shadow: 0 28px 72px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.08);
     --phone-shell: #181a20;
-    --phone-ring: rgba(255, 255, 255, 0.16);
     --phone-shadow: 0 28px 68px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.10);
     --status-bg: #060606;
     --status-fg: #e8e8ea;
@@ -20,19 +16,14 @@
   }
   html[data-theme="light"] {
     --page-bg: #ffffff;
-    --title: #1f2328;
-    --sub: #59636e;
     --label: #656d76;
-    --win-border: rgba(15, 23, 42, 0.14);
     --win-shadow: 0 24px 60px rgba(15, 23, 42, 0.18), 0 4px 16px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.10);
     --phone-shell: #1c1e24;
-    --phone-ring: rgba(15, 23, 42, 0.18);
     --phone-shadow: 0 24px 56px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.14);
     --status-bg: #f3f3f5;
     --status-fg: #18181b;
     --home-bar: rgba(24, 24, 27, 0.26);
   }
-
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -85,7 +76,6 @@
     opacity: 0.85;
   }
 
-  /* Real desktop window capture */
   .desktop-frame {
     width: 846px;
     height: 564px;
@@ -101,7 +91,6 @@
     object-fit: cover;
   }
 
-  /* Real phone PWA capture inside a minimal device bezel */
   .phone-bezel {
     width: 266px;
     height: 564px;
@@ -186,7 +175,7 @@
 <body>
 <div class="canvas">
   <div class="stage">
-    <div class="device desktop-col">
+    <div class="device">
       <div class="device-label">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
           <rect x="2" y="2.5" width="12" height="8.5" rx="1.5"/>

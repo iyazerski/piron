@@ -175,7 +175,7 @@
 
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.getElementById("chart");
-    const el = (tag, attrs = {}, text) => {
+    const el = (tag, attrs, text) => {
       const n = document.createElementNS(ns, tag);
       for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
       if (text !== undefined) n.textContent = text;
@@ -191,72 +191,50 @@
     const ramX0 = 172, ramW = 392, ramMax = 1200;
     const cpuX0 = 678, cpuW = 354, cpuMax = 15;
 
-    // Panel headers
     svg.appendChild(el("text", { x: ramX0, y: 15, class: "panel-title" }, "Memory (RAM)"));
     svg.appendChild(el("text", { x: ramX0 + 102, y: 15, class: "panel-unit" }, "MB"));
     svg.appendChild(el("text", { x: cpuX0, y: 15, class: "panel-title" }, "Idle CPU"));
     svg.appendChild(el("text", { x: cpuX0 + 62, y: 15, class: "panel-unit" }, "% of one core"));
 
-    // Gridlines & ticks - RAM
-    for (const t of [0, 300, 600, 900, 1200]) {
-      const x = ramX0 + (t / ramMax) * ramW;
-      svg.appendChild(el("line", {
-        x1: x, y1: topY - 4, x2: x, y2: chartBottom,
-        class: t === 0 ? "axis-line" : "grid-line",
-      }));
-      svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t === 1200 ? "1,200" : String(t)));
+    function grid(start, width, max, step, suffix = "") {
+      for (let t = 0; t <= max; t += step) {
+        const x = start + (t / max) * width;
+        svg.appendChild(el("line", {
+          x1: x, y1: topY - 4, x2: x, y2: chartBottom,
+          class: t === 0 ? "axis-line" : "grid-line",
+        }));
+        svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t.toLocaleString("en-US") + suffix));
+      }
+      svg.appendChild(el("line", { x1: start, y1: chartBottom, x2: start + width, y2: chartBottom, class: "axis-line" }));
     }
+    grid(ramX0, ramW, ramMax, 300);
+    grid(cpuX0, cpuW, cpuMax, 5, "%");
 
-    // Gridlines & ticks - CPU
-    for (const t of [0, 5, 10, 15]) {
-      const x = cpuX0 + (t / cpuMax) * cpuW;
-      svg.appendChild(el("line", {
-        x1: x, y1: topY - 4, x2: x, y2: chartBottom,
-        class: t === 0 ? "axis-line" : "grid-line",
-      }));
-      svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t + "%"));
-    }
-
-    // Bottom axis baselines
-    svg.appendChild(el("line", { x1: ramX0, y1: chartBottom, x2: ramX0 + ramW, y2: chartBottom, class: "axis-line" }));
-    svg.appendChild(el("line", { x1: cpuX0, y1: chartBottom, x2: cpuX0 + cpuW, y2: chartBottom, class: "axis-line" }));
-
-    // Bars & labels
     rows.forEach((r, i) => {
       const y = topY + i * rowStep + 6;
       const cy = y + barH / 2;
 
-      // Shared y-axis label
+      const highlight = r.hero ? " hero" : "";
       svg.appendChild(el("text", {
         x: ramX0 - 14, y: cy - 1,
-        class: "y-label" + (r.hero ? " hero" : ""),
+        class: "y-label" + highlight,
       }, r.name));
       svg.appendChild(el("text", {
         x: ramX0 - 14, y: cy + 12,
         class: "y-sub",
       }, r.stack));
 
-      // RAM bar (flat left edge on axis, crisp 2px right radius)
-      const rw = Math.max(4, (r.ram / ramMax) * ramW);
-      svg.appendChild(el("path", {
-        d: `M${ramX0},${y} H${ramX0 + rw - 2} Q${ramX0 + rw},${y} ${ramX0 + rw},${y + 2} V${y + barH - 2} Q${ramX0 + rw},${y + barH} ${ramX0 + rw - 2},${y + barH} H${ramX0} Z`,
-        class: "bar" + (r.hero ? " hero" : ""),
-      }));
-      svg.appendChild(el("text", {
-        x: ramX0 + rw + 8, y: cy + 4,
-        class: "val" + (r.hero ? " hero" : ""),
-      }, r.ramText));
-
-      // CPU bar
-      const cw = Math.max(4, (r.cpu / cpuMax) * cpuW);
-      svg.appendChild(el("path", {
-        d: `M${cpuX0},${y} H${cpuX0 + cw - 2} Q${cpuX0 + cw},${y} ${cpuX0 + cw},${y + 2} V${y + barH - 2} Q${cpuX0 + cw},${y + barH} ${cpuX0 + cw - 2},${y + barH} H${cpuX0} Z`,
-        class: "bar" + (r.hero ? " hero" : ""),
-      }));
-      svg.appendChild(el("text", {
-        x: cpuX0 + cw + 8, y: cy + 4,
-        class: "val" + (r.hero ? " hero" : ""),
-      }, r.cpuText));
+      function bar(start, width, label) {
+        // Keep the axis edge flat and round only the right corners.
+        const end = start + Math.max(4, width);
+        svg.appendChild(el("path", {
+          d: `M${start},${y} H${end - 2} Q${end},${y} ${end},${y + 2} V${y + barH - 2} Q${end},${y + barH} ${end - 2},${y + barH} H${start} Z`,
+          class: "bar" + highlight,
+        }));
+        svg.appendChild(el("text", { x: end + 8, y: cy + 4, class: "val" + highlight }, label));
+      }
+      bar(ramX0, (r.ram / ramMax) * ramW, r.ramText);
+      bar(cpuX0, (r.cpu / cpuMax) * cpuW, r.cpuText);
     });
   </script>
 </body>

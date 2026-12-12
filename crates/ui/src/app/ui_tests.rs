@@ -123,11 +123,7 @@ fn setup_explains_engine_consent_and_pi_steps() {
     ui.update(|s, _| s.setup.status = Some(Status::NeedsEngine("Ubuntu".into())));
     settle(&mut ui);
     let elements = ui.elements();
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Install engine"))
-    );
+    assert!(has_label(&elements, "Install engine"));
     assert!(elements.iter().any(|e| {
         e.text
             .as_deref()
@@ -144,10 +140,7 @@ fn setup_explains_engine_consent_and_pi_steps() {
         "Open WSL terminal",
         "Check again",
     ] {
-        assert!(
-            elements.iter().any(|e| e.label.as_deref() == Some(label)),
-            "missing setup action: {label}"
-        );
+        assert!(has_label(&elements, label), "missing setup action: {label}");
     }
 }
 
@@ -416,14 +409,21 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         Some(Update::Installing(ref version)) if version == "0.4.0"
     ));
 
+    ui.update(|s, _| {
+        s.setup.pi_update_finished(Ok(PiInfo {
+            version: "not a version".into(),
+            location: "/usr/local/bin/pi".into(),
+        }));
+    });
+    settle(&mut ui);
+    let failed = ui.elements();
+    assert!(has_text(&failed, "not a version"));
+    assert!(has_label(&failed, "Try again"));
+
     ui.update(|s, _| s.setup.pi = PiState::Missing);
     settle(&mut ui);
     let elements = ui.elements();
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.label.as_deref() == Some("Install pi"))
-    );
+    assert!(has_label(&elements, "Install pi"));
 
     let open_setup = elements
         .iter()

@@ -375,3 +375,29 @@ fn file_mentions_keep_the_selected_path_through_editing_and_send() {
     assert_eq!(pending[0].text, "Check @`src/main file.rs` $review");
     assert!(super::has_label(&ui.elements(), "Open main file.rs"));
 }
+
+#[test]
+fn long_project_names_fit_inline_in_the_smallest_quick_window() {
+    let (_rt, mut ui) = runtime(crate::MIN_SIZE.0, Window::Quick);
+    let mut draft = Draft::new(Default::default());
+    let name = "a-project-name-too-long-for-the-quick-window";
+    draft.project = Some(name.into());
+    draft.projects.push(crate::data::Project {
+        id: name.into(),
+        name: name.into(),
+        path: name.into(),
+    });
+    let page = ChatPage::new(0, Target::New(draft), TextEdit::default());
+    ui.state.page = Page::Chat(Box::new(page));
+    settle(&mut ui);
+
+    let elements = ui.elements();
+    let [x, y, w, h] = by_key(&elements, "project-chip").unwrap().rect;
+    let [left, top, width, _] = super::by_text(&elements, "What are we building in")
+        .unwrap()
+        .rect;
+    let [right, _, end_width, _] = super::by_text(&elements, "?").unwrap().rect;
+    assert!((y..y + h).contains(&top));
+    assert!(left >= 0.0 && left + width <= x);
+    assert!(x + w <= right && right + end_width <= crate::MIN_SIZE.0);
+}

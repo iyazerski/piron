@@ -19,12 +19,13 @@ pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .find(|p| Some(&p.id) == draft.project.as_ref());
     let open = draft.project_menu.open;
     let trigger = row()
-        .gap(8.0)
+        .gap(5.0)
         .h(34.0)
-        .px(12.0)
+        .px(8.0)
         .radius(10.0)
         .center_y()
         .max_w(280.0)
+        .shrink()
         .fill(if open {
             k.c.pressed
         } else {

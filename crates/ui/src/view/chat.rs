@@ -85,7 +85,7 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 .min_h(0.0)
                 .justify_center()
                 .items_center()
-                .child(hero(page, k, layer));
+                .child(hero(page, s.window, k, layer));
             if wide {
                 center = center.max_w(READING_WIDTH);
             }
@@ -333,20 +333,27 @@ fn close_menu(s: &mut State) {
     }
 }
 
-fn hero(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
-    col()
+fn hero(page: &ChatPage, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
+    let font = match window {
+        Window::Main => TextStyle {
+            size: 20.0,
+            ..k.ty.body_medium
+        },
+        Window::Quick => k.ty.body_medium,
+    };
+    let label = |s: &'static str| text(s).font(font).color(k.c.text_muted);
+    row()
         .w_full()
-        .items_center()
-        .gap(12.0)
+        .justify_center()
+        .center_y()
+        .gap(6.0)
         .child(
-            text("What are we building?")
-                .font(TextStyle {
-                    size: 20.0,
-                    ..k.ty.body_medium
-                })
-                .color(k.c.text_muted),
+            row()
+                .max_w_frac(0.6)
+                .child(label("What are we building in").truncate()),
         )
-        .child(super::project::picker(page, k, layer))
+        .child(super::project::picker(page, k, layer).shrink())
+        .child(label("?"))
 }
 
 fn single_line(text: &str) -> String {

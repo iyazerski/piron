@@ -1,11 +1,13 @@
 <!doctype html>
-<!-- Source of site/assets/resources-{light,dark}.png. Render from the repo root with:
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1200,520 --screenshot=site/assets/resources-light.png \
-    "file://$PWD/scripts/resources-chart.html?theme=light"
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
-    --force-device-scale-factor=2 --window-size=1200,520 --screenshot=site/assets/resources-dark.png \
-    "file://$PWD/scripts/resources-chart.html?theme=dark"
+<!-- Source of site/assets/resources-{light,dark}[-mobile].png. Render from the repo root with:
+  for theme in light dark; do
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=1200,512 --screenshot=site/assets/resources-$theme.png \
+      "file://$PWD/scripts/resources-chart.html?theme=$theme"
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=440,888 --screenshot=site/assets/resources-$theme-mobile.png \
+      "file://$PWD/scripts/resources-chart.html?theme=$theme&layout=mobile"
+  done
 -->
 <html>
 <head>
@@ -35,133 +37,65 @@
   }
 
   * { box-sizing: border-box; margin: 0; }
-  html, body {
-    width: 1200px;
-    height: 520px;
-    overflow: hidden;
-  }
+  html, body { overflow: hidden; }
   body {
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
-    padding: 36px 48px 32px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
+    padding: 36px 48px;
   }
+  /* Headless Chrome can lay out a viewport wider than the 440px capture. */
+  html.mobile body { width: 440px; padding: 28px 24px; }
 
   .head h1 {
     font-size: 22px;
     font-weight: 700;
     letter-spacing: -0.02em;
     line-height: 1.2;
-    color: var(--text);
   }
   .head p {
     margin-top: 5px;
     font-size: 14px;
     color: var(--sub);
   }
-
-  .chart-wrap {
-    margin-top: 18px;
-  }
   svg {
     display: block;
     width: 100%;
     height: auto;
+    margin-top: 22px;
   }
-  .panel-title {
-    font-size: 13px;
-    font-weight: 600;
-    fill: var(--text);
-  }
-  .panel-unit {
-    font-size: 12px;
-    font-weight: 400;
-    fill: var(--muted);
-  }
-  .y-label {
-    font-size: 13.5px;
-    font-weight: 500;
-    fill: var(--text);
-    text-anchor: end;
-  }
-  .y-label.hero {
-    font-weight: 700;
-    fill: var(--accent);
-  }
-  .y-sub {
-    font-size: 11px;
-    fill: var(--muted);
-    text-anchor: end;
-  }
-  .tick {
-    font-size: 11.5px;
-    fill: var(--muted);
-    font-variant-numeric: tabular-nums;
-    text-anchor: middle;
-  }
+  .panel-title { font-size: 13px; font-weight: 600; fill: var(--text); }
+  .panel-unit { font-size: 12px; fill: var(--muted); }
+  .y-label { font-size: 13.5px; font-weight: 500; fill: var(--text); text-anchor: end; }
+  .y-label.hero { font-weight: 700; fill: var(--accent); }
+  .y-sub { font-size: 11px; fill: var(--muted); text-anchor: end; }
+  .tick { font-size: 11.5px; fill: var(--muted); font-variant-numeric: tabular-nums; text-anchor: middle; }
   .val {
     font-size: 12.5px;
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-weight: 500;
     fill: var(--val);
   }
-  .val.hero {
-    font-weight: 700;
-    fill: var(--accent);
-  }
-  .grid-line {
-    stroke: var(--grid);
-    stroke-width: 1;
-  }
-  .axis-line {
-    stroke: var(--axis);
-    stroke-width: 1.25;
-  }
-  .bar {
-    fill: var(--bar);
-  }
-  .bar.hero {
-    fill: var(--accent);
-  }
-
-  .foot {
-    margin-top: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .foot-main {
-    font-size: 13px;
-    color: var(--sub);
-  }
-  .foot-note {
-    font-size: 11.5px;
-    color: var(--muted);
-  }
+  .val.hero { font-weight: 700; fill: var(--accent); }
+  .grid-line { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--axis); stroke-width: 1.25; }
+  .bar { fill: var(--bar); }
+  .bar.hero { fill: var(--accent); }
 </style>
 </head>
 <body>
   <div class="head">
     <h1>Idle memory and CPU usage</h1>
-    <p>Typical footprint with the desktop app open and no active agent turn (lower is better).</p>
+    <p>Lower is better.</p>
   </div>
-
-  <div class="chart-wrap">
-    <svg id="chart" viewBox="0 0 1104 342" xmlns="http://www.w3.org/2000/svg"></svg>
-  </div>
-
-  <div class="foot">
-    <p class="foot-main">Piron runs natively in Rust on Apple Metal (under 30 MB for its background engine) and stops idle pi processes after 5 minutes.</p>
-    <p class="foot-note">Approximate values on Apple silicon (macOS). Actual RAM and CPU usage varies by machine, OS, app version, and number of open sessions.</p>
-  </div>
+  <svg id="chart" xmlns="http://www.w3.org/2000/svg"></svg>
 
   <script>
     const params = new URLSearchParams(location.search);
     if (params.get("theme") === "dark") document.documentElement.classList.add("dark");
+    const mobile = params.get("layout") === "mobile";
+    if (mobile) document.documentElement.classList.add("mobile");
 
     const rows = [
       { name: "Piron",          stack: "Rust · Metal",    ram: 135,  ramText: "~135 MB", cpu: 0.2,  cpuText: "~0%",    hero: true },
@@ -175,67 +109,56 @@
 
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.getElementById("chart");
-    const el = (tag, attrs, text) => {
+    const el = (tag, attrs = {}, text) => {
       const n = document.createElementNS(ns, tag);
       for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
       if (text !== undefined) n.textContent = text;
+      svg.appendChild(n);
       return n;
     };
 
-    const topY = 34;
-    const rowStep = 40;
-    const barH = 22;
-    const chartBottom = topY + rows.length * rowStep + 4;
+    const rowStep = 44, barH = 24;
+    const panelH = 34 + rows.length * rowStep + 4 + 26;
 
-    // Two plot areas sharing the left y-axis labels
-    const ramX0 = 172, ramW = 392, ramMax = 1200;
-    const cpuX0 = 678, cpuW = 354, cpuMax = 15;
-
-    svg.appendChild(el("text", { x: ramX0, y: 15, class: "panel-title" }, "Memory (RAM)"));
-    svg.appendChild(el("text", { x: ramX0 + 102, y: 15, class: "panel-unit" }, "MB"));
-    svg.appendChild(el("text", { x: cpuX0, y: 15, class: "panel-title" }, "Idle CPU"));
-    svg.appendChild(el("text", { x: cpuX0 + 62, y: 15, class: "panel-unit" }, "% of one core"));
-
-    function grid(start, width, max, step, suffix = "") {
-      for (let t = 0; t <= max; t += step) {
-        const x = start + (t / max) * width;
-        svg.appendChild(el("line", {
-          x1: x, y1: topY - 4, x2: x, y2: chartBottom,
-          class: t === 0 ? "axis-line" : "grid-line",
-        }));
-        svg.appendChild(el("text", { x, y: chartBottom + 18, class: "tick" }, t.toLocaleString("en-US") + suffix));
+    // One panel: a title, gridlines with ticks, and a bar per row. The
+    // row names sit left of x0 when labels is set.
+    function panel({ x0, y0, w, max, ticks, fmt, title, unit, value, text, labels }) {
+      const top = y0 + 34, bottom = top + rows.length * rowStep + 4;
+      const t = el("text", { x: x0, y: y0 + 15, class: "panel-title" }, title);
+      el("text", { x: x0 + t.getComputedTextLength() + 6, y: y0 + 15, class: "panel-unit" }, unit);
+      for (const t of ticks) {
+        const x = x0 + (t / max) * w;
+        el("line", { x1: x, y1: top - 4, x2: x, y2: bottom, class: t === 0 ? "axis-line" : "grid-line" });
+        el("text", { x, y: bottom + 18, class: "tick" }, fmt(t));
       }
-      svg.appendChild(el("line", { x1: start, y1: chartBottom, x2: start + width, y2: chartBottom, class: "axis-line" }));
+      el("line", { x1: x0, y1: bottom, x2: x0 + w, y2: bottom, class: "axis-line" });
+      rows.forEach((r, i) => {
+        const y = top + i * rowStep + 8, cy = y + barH / 2, hero = r.hero ? " hero" : "";
+        if (labels) {
+          el("text", { x: x0 - 14, y: cy - 1, class: "y-label" + hero }, r.name);
+          el("text", { x: x0 - 14, y: cy + 12, class: "y-sub" }, r.stack);
+        }
+        // Flat left edge on the axis, crisp 2px right radius.
+        const bw = Math.max(4, (value(r) / max) * w);
+        el("path", {
+          d: `M${x0},${y} H${x0 + bw - 2} Q${x0 + bw},${y} ${x0 + bw},${y + 2} V${y + barH - 2} Q${x0 + bw},${y + barH} ${x0 + bw - 2},${y + barH} H${x0} Z`,
+          class: "bar" + hero,
+        });
+        el("text", { x: x0 + bw + 8, y: cy + 4, class: "val" + hero }, text(r));
+      });
     }
-    grid(ramX0, ramW, ramMax, 300);
-    grid(cpuX0, cpuW, cpuMax, 5, "%");
 
-    rows.forEach((r, i) => {
-      const y = topY + i * rowStep + 6;
-      const cy = y + barH / 2;
-
-      const highlight = r.hero ? " hero" : "";
-      svg.appendChild(el("text", {
-        x: ramX0 - 14, y: cy - 1,
-        class: "y-label" + highlight,
-      }, r.name));
-      svg.appendChild(el("text", {
-        x: ramX0 - 14, y: cy + 12,
-        class: "y-sub",
-      }, r.stack));
-
-      function bar(start, width, label) {
-        // Keep the axis edge flat and round only the right corners.
-        const end = start + Math.max(4, width);
-        svg.appendChild(el("path", {
-          d: `M${start},${y} H${end - 2} Q${end},${y} ${end},${y + 2} V${y + barH - 2} Q${end},${y + barH} ${end - 2},${y + barH} H${start} Z`,
-          class: "bar" + highlight,
-        }));
-        svg.appendChild(el("text", { x: end + 8, y: cy + 4, class: "val" + highlight }, label));
-      }
-      bar(ramX0, (r.ram / ramMax) * ramW, r.ramText);
-      bar(cpuX0, (r.cpu / cpuMax) * cpuW, r.cpuText);
-    });
+    const ram = { max: 1200, ticks: [0, 300, 600, 900, 1200], fmt: String, title: "Memory (RAM)", unit: "MB", value: r => r.ram, text: r => r.ramText, labels: true };
+    const cpu = { max: 15, ticks: [0, 5, 10, 15], fmt: t => t + "%", title: "Idle CPU", unit: "% of one core", value: r => r.cpu, text: r => r.cpuText, labels: true };
+    if (mobile) {
+      svg.setAttribute("viewBox", `0 0 392 ${panelH * 2 + 20}`);
+      panel({ ...ram, x0: 124, y0: 0, w: 196 });
+      panel({ ...cpu, x0: 124, y0: panelH + 20, w: 196 });
+    } else {
+      svg.setAttribute("viewBox", `0 0 1104 ${panelH}`);
+      panel({ ...ram, x0: 190, y0: 0, w: 350 });
+      panel({ ...cpu, x0: 680, y0: 0, w: 320, labels: false });
+    }
   </script>
 </body>
 </html>

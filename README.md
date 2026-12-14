@@ -31,9 +31,13 @@ Native Rust alternative to Electron coding-agent apps, built on [Rune](https://g
 <div align="center">
 
 <picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="site/assets/resources-dark-mobile.png">
+  <source media="(max-width: 640px)" srcset="site/assets/resources-light-mobile.png">
   <source media="(prefers-color-scheme: dark)" srcset="site/assets/resources-dark.png">
-  <img src="site/assets/resources-light.png" width="840" alt="Approximate RAM and idle CPU comparison of Piron vs MonoCode, Zeron, T3 Code, Paseo, Claude Desktop, and Codex Desktop">
+  <img src="site/assets/resources-light.png" width="840" alt="Approximate idle RAM and CPU: Piron 135 MB and nearly 0%, MonoCode 350 MB and 1.5%, Zeron 650 MB and 12%, T3 Code 800 MB and 3%, Paseo 850 MB and 4%, Claude Desktop 900 MB and 8%, Codex Desktop 1.2 GB and over 12%.">
 </picture>
+
+Approximate idle usage on Apple silicon (macOS) with each app open. Piron’s figures are for the desktop app and background engine after idle pi processes shut down.
 
 </div>
 

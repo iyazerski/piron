@@ -282,3 +282,30 @@ async fn switching_provider_unblocks_compaction_before_prompt_acceptance() {
     );
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn file_search_uses_the_selected_checkout_and_respects_ignores() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("src/Main file.rs"), "").unwrap();
+    git(&repo, &["add", "src"]);
+    std::fs::write(repo.join(".gitignore"), "*.secret\n").unwrap();
+    std::fs::write(repo.join("main.secret"), "").unwrap();
+    std::fs::write(repo.join("domain.rs"), "").unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let results = tool(
+        &engine,
+        "search_files",
+        json!({"project":repo,"query":"main"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(results, json!(["src/Main file.rs", "domain.rs"]));
+    let id = engine.create(&repo).await.unwrap();
+    let results = tool(&engine, "search_files", json!({"chat":id,"query":"src/"}))
+        .await
+        .unwrap();
+    assert_eq!(results, json!(["src/Main file.rs"]));
+}

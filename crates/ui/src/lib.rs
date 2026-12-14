@@ -6,6 +6,7 @@ mod dictation;
 mod labels;
 mod log;
 mod markup;
+mod mentions;
 #[cfg(target_os = "macos")]
 mod menu;
 mod paths;

@@ -1,4 +1,4 @@
-use rune::{TextEdit, Tx};
+use rune::Tx;
 use serde_json::{Value, json};
 
 use super::page::QueueEdit;
@@ -25,8 +25,7 @@ impl State {
         let (text, images) = (message.text.clone(), message.images);
         page.cancel_queue_edit();
         page.voice = Voice::Idle;
-        let mut field = TextEdit::new(text);
-        field.set_caret(field.text.len());
+        let mut field = crate::mentions::composer(text);
         field.focused = true;
         let draft = std::mem::replace(&mut page.composer, field);
         page.queue_edit = Some(QueueEdit {
@@ -49,7 +48,7 @@ impl State {
             return;
         };
         let id = edit.id.clone();
-        let submitted = page.composer.text.clone();
+        let submitted = crate::mentions::prompt(&page.composer).into_owned();
         edit.saving = true;
         let args = json!({"chat": chat.id, "id": id, "text": submitted.trim()});
         self.api.call(
@@ -62,7 +61,7 @@ impl State {
                     && edit.saving
                 {
                     edit.saving = false;
-                    if result.is_ok() && page.composer.text == submitted {
+                    if result.is_ok() && crate::mentions::prompt(&page.composer) == submitted {
                         page.cancel_queue_edit();
                     }
                 }

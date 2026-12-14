@@ -1,16 +1,17 @@
+use piron_prompt::Completion;
 use rune::{El, Image, Key, KeyEvent, SurfaceFit, Tx, auto_grow, col, icon, row, text, text_input};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, PopupItem,
     PopupList, ProgressCircle,
 };
+use rune_theme_opencode::file_icons;
 
 use super::icons;
 use super::model_selector::{ModelSelector, model_options};
 use super::widgets::{busy, input_box, markdown_spans};
 use crate::app::{Catalog, ChatPage, Config, LEVELS_KEPT, Pick, Prep, SkillList, State, Voice};
 use crate::data::{Skill, levels_of};
-use crate::markup;
-use piron_prompt::skill_query;
+use crate::{markup, mentions};
 
 pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let working = page.is_working();
@@ -38,31 +39,48 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .w_full()
         .color(k.c.text_base)
         .placeholder(
-            if page.draft().is_some() {
-                "Describe the task"
-            } else {
-                "Message"
-            },
+            "Ask anything, @ for files, $ or / for skills",
             k.c.text_faint,
         )
+        .pill_style({
+            let base = k.c.text_base;
+            move |path| {
+                rune::PillStyle::new()
+                    .bg(base.alpha(0.06))
+                    .fg(base.alpha(0.85))
+                    .radius(5.0)
+                    .icon(file_icons::file(path))
+            }
+        })
+        .pill_copy_text(|path| Some(mentions::reference(path)))
         .caret(k.c.text_base, k.selection())
         .spans(markdown_spans(k, &parsed.shades))
         .spellcheck(true)
         .on_edit(State::composer_field)
         .on_input_key(composer_key)
         .on_input_paste(State::paste)
-        .on_input_change(|s: &mut State, _: &mut Tx| {
-            let Some(page) = s.chat_mut() else { return };
-            if let Some(start) = page.skills.dismissed
-                && page.composer.text.as_bytes().get(start) != Some(&b'$')
-            {
-                page.skills.dismissed = None;
-            }
-            if query(page).is_some() {
-                s.load_skills();
-            }
-        })
+        .on_input_change(|s: &mut State, _| s.update_completions())
+        .on_input_selection(|s: &mut State, _| s.update_completions())
+        .on_focus_change(|s: &mut State, _, _| s.update_completions())
         .on_submit(State::send);
+    let field = if edit.pills().next().is_some() {
+        let mut field = field.on_pointer_move_local(|_: &mut State, p, tx| {
+            let point = p.window();
+            tx.text_offset_at("composer", point.x, point.y, |s: &mut State, offset, _| {
+                if let Some(page) = s.chat_mut() {
+                    page.completions.hovered = offset;
+                }
+            });
+        });
+        if let Some(at) = page.completions.hovered
+            && let Some((_, path)) = edit.pills().find(|(r, _)| r.start <= at && at <= r.end)
+        {
+            field = field.help(path);
+        }
+        field
+    } else {
+        field
+    };
     let creating = page.draft().is_some_and(|d| d.creating);
     let ready = page.can_send() && page.images_ready();
     let mut send = IconButton::new(if editing.is_some() {
@@ -186,7 +204,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             None => auto_grow(field, 1, 8),
         })
         .child(tools);
-    skill_menu(page, k, layer);
+    completion_menu(page, k, layer);
     let dock = col().key("dock").w_full().px(10.0).pb(6.0).gap(6.0).child(
         col()
             .key("composer-stack")
@@ -296,36 +314,104 @@ pub fn thumb(k: &Kit, image: Option<&Image>, size: f32) -> El {
     }
 }
 
-fn query(page: &ChatPage) -> Option<(usize, String)> {
-    let edit = &page.composer;
-    if !edit.focused || edit.anchor != edit.focus {
-        return None;
-    }
-    skill_query(&edit.text, edit.focus).filter(|(start, _)| page.skills.dismissed != Some(*start))
+enum Choice<'a> {
+    Skill(&'a Skill),
+    File(&'a str),
 }
 
-fn matching<'a>(list: &'a SkillList, q: &str) -> Option<Vec<&'a Skill>> {
-    let SkillList::Ready(skills) = list else {
-        return Some(Vec::new());
-    };
-    if q.is_empty() || skills.is_empty() {
-        return Some(skills.iter().collect());
-    }
-    let mut found = Vec::new();
-    let mut later = Vec::new();
-    for skill in skills {
-        match skill.name.to_lowercase().find(q) {
-            Some(0) => found.push(skill),
-            Some(_) => later.push(skill),
-            None => {}
+impl Choice<'_> {
+    fn value(&self) -> &str {
+        match self {
+            Self::Skill(skill) => &skill.name,
+            Self::File(path) => path,
         }
     }
-    found.extend(later);
-    (!found.is_empty()).then_some(found)
+
+    fn item(&self, k: &Kit) -> PopupItem {
+        match self {
+            Self::Skill(skill) => PopupItem::new(skill.name.clone(), skill.name.clone())
+                .description(skill.description.clone())
+                .leading(icon(&icons::SKILL, 13.0).color(k.c.icon_muted)),
+            Self::File(path) => {
+                let name = mentions::name(path);
+                let dir = &path[..path.len() - name.len()];
+                PopupItem::new(*path, name)
+                    .description(if dir.is_empty() { "./" } else { dir })
+                    .leading(icon(file_icons::file(path), 14.0))
+            }
+        }
+    }
 }
 
-fn active_skill(active: usize, count: usize) -> Option<usize> {
-    count.checked_sub(1).map(|last| active.min(last))
+struct Picker<'a> {
+    key: &'static str,
+    label: &'static str,
+    empty: &'a str,
+    choices: Vec<Choice<'a>>,
+    active: Option<usize>,
+    start: usize,
+    loading: bool,
+}
+
+fn picker(page: &ChatPage) -> Option<Picker<'_>> {
+    let (start, query) = page.completion()?;
+    let menu = &page.completions;
+    let mut choices = Vec::new();
+    let (key, label, empty, loading) = match query {
+        Completion::File(q) => {
+            let search = menu.files.as_ref().filter(|f| &*f.query == q)?;
+            let empty = match &search.result {
+                Some(Ok(files)) => {
+                    choices.extend(files.iter().map(|path| Choice::File(path)));
+                    "No matching files"
+                }
+                Some(Err(error)) => error.as_str(),
+                None => "Searching files…",
+            };
+            ("files", "Files", empty, search.result.is_none())
+        }
+        Completion::Skill(q) => {
+            let empty = match &menu.skills {
+                SkillList::Loading => "Loading skills…",
+                SkillList::Failed(error) => error.as_str(),
+                SkillList::Ready(skills) => {
+                    let q = q.to_lowercase();
+                    let mut later = Vec::new();
+                    for skill in skills {
+                        match skill.name.to_lowercase().find(&q) {
+                            Some(0) => choices.push(Choice::Skill(skill)),
+                            Some(_) => later.push(Choice::Skill(skill)),
+                            None => {}
+                        }
+                    }
+                    choices.extend(later);
+                    if choices.is_empty() && !skills.is_empty() {
+                        return None;
+                    }
+                    "No skills available"
+                }
+            };
+            (
+                "skills",
+                "Skills",
+                empty,
+                matches!(menu.skills, SkillList::Loading),
+            )
+        }
+    };
+    let active = choices
+        .len()
+        .checked_sub(1)
+        .map(|last| menu.active.min(last));
+    Some(Picker {
+        key,
+        label,
+        empty,
+        choices,
+        active,
+        start,
+        loading,
+    })
 }
 
 fn composer_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
@@ -349,80 +435,77 @@ fn composer_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
     if !matches!(
         key.key,
         Key::Escape | Key::Down | Key::Up | Key::Tab | Key::Enter
-    ) || matches!(page.skills.list, SkillList::Failed(_))
-    {
+    ) {
         return false;
     }
-    let Some((start, q)) = query(page) else {
+    let Some(picker) = picker(page) else {
         return false;
     };
-    let Some(found) = matching(&page.skills.list, &q) else {
-        return false;
-    };
-    let count = found.len();
-    match (&key.key, active_skill(page.skills.active, count)) {
-        (Key::Escape, _) => page.skills.dismissed = Some(start),
-        (Key::Down, Some(i)) => page.skills.active = (i + 1) % count,
-        (Key::Up, Some(i)) => page.skills.active = (i + count - 1) % count,
-        (Key::Tab | Key::Enter, Some(i)) if !key.mods.shift => {
-            insert_skill(&mut page.composer, start, &found[i].name);
-            page.skills.active = 0;
+    let count = picker.choices.len();
+    match (&key.key, picker.active) {
+        (Key::Escape, _) => {
+            page.completions.dismissed =
+                Some((picker.start, page.composer.text.as_bytes()[picker.start]));
+            page.completions.files = None;
         }
+        (Key::Down, Some(i)) => page.completions.active = (i + 1) % count,
+        (Key::Up, Some(i)) => page.completions.active = (i + count - 1) % count,
+        (Key::Tab | Key::Enter, Some(i)) if !key.mods.shift => {
+            let value = picker.choices[i].value().to_owned();
+            choose(page, &value);
+        }
+        // A quick Return should never submit a partial query while the picker loads.
+        (Key::Enter, None) if picker.loading && !key.mods.shift => {}
         _ => return false,
     }
     true
 }
 
-fn insert_skill(edit: &mut rune::TextEdit, start: usize, name: &str) {
-    let end = edit.focus;
-    let after = &edit.text[end..];
-    let space_len = after
-        .chars()
-        .next()
-        .filter(|c| c.is_whitespace())
-        .map_or(0, char::len_utf8);
-    let insert = format!("${name}{}", if space_len > 0 { "" } else { " " });
-    let text = format!("{}{insert}{after}", &edit.text[..start]);
-    edit.replace_text(text);
-    edit.set_caret(start + insert.len() + space_len);
+fn choose(page: &mut ChatPage, value: &str) {
+    let Some((start, kind)) = page.completion() else {
+        return;
+    };
+    let file = matches!(kind, Completion::File(_));
+    page.composer.undo_group(|edit| {
+        edit.set_selection(start, edit.focus);
+        if file {
+            edit.insert_pill(value, mentions::name(value));
+        } else {
+            edit.insert(&format!("${value}"));
+        }
+        if let Some(space) = edit.text[edit.focus..]
+            .chars()
+            .next()
+            .filter(|c| c.is_whitespace())
+        {
+            edit.set_caret(edit.focus + space.len_utf8());
+        } else {
+            edit.insert(" ");
+        }
+    });
+    page.completions.active = 0;
+    page.completions.files = None;
 }
 
-fn skill_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
-    let Some((_, q)) = query(page) else { return };
+fn completion_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
+    let Some(picker) = picker(page) else { return };
     let Some(width) = rune::memo::layout_with("composer-box", |rect| rect[2]) else {
         return;
     };
-    let Some(found) = matching(&page.skills.list, &q) else {
-        return;
-    };
-    let empty = match &page.skills.list {
-        SkillList::Loading => "Loading skills…".to_owned(),
-        SkillList::Failed(e) => format!("Couldn't load the skills: {e}"),
-        SkillList::Ready(_) => "No skills available".to_owned(),
-    };
-    let active = active_skill(page.skills.active, found.len());
-    let items = found.into_iter().map(|skill| {
-        PopupItem::new(skill.name.clone(), skill.name.clone())
-            .description(skill.description.clone())
-            .leading(icon(&icons::SKILL, 13.0).color(k.c.icon_muted))
-    });
-    PopupList::new("skills", "composer-box")
+    PopupList::new(picker.key, "composer-box")
         .width(width)
-        .items(items)
-        .active(active)
-        .empty_message(empty)
-        .label("Skills")
+        .items(picker.choices.iter().map(|choice| choice.item(k)))
+        .active(picker.active)
+        .empty_message(picker.empty)
+        .label(picker.label)
         .on_active(|s: &mut State, i| {
             if let Some(page) = s.chat_mut() {
-                page.skills.active = i;
+                page.completions.active = i;
             }
         })
-        .on_choose(|s: &mut State, name, _| {
-            if let Some(page) = s.chat_mut()
-                && let Some((start, _)) = query(page)
-            {
-                insert_skill(&mut page.composer, start, name);
-                page.skills.active = 0;
+        .on_choose(|s: &mut State, value, _| {
+            if let Some(page) = s.chat_mut() {
+                choose(page, value);
             }
         })
         .build(k, layer);

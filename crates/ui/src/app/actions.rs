@@ -1,15 +1,19 @@
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use rune::{TextEdit, Tx};
+use piron_prompt::Completion;
+use rune::Tx;
 use rune_kit::diff::{self, DiffState};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::attach::Attached;
-use super::page::{ChangeTarget, Changes, Dictating, LEVELS_KEPT, SkillList, SkillMenu, Voice};
-use super::{ChatPage, Pending, QuestionForm, State, Target, Top, attach};
+use super::page::{
+    ChangeTarget, Changes, Completions, Dictating, FileSearch, LEVELS_KEPT, SkillList, Voice,
+};
+use super::{ChatPage, Page, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
     ChatView, ComposerInfo, Diff, Frame, Message, MessageStatus, Part, Polished, Skills,
     ToolOutput, ToolState,
@@ -19,6 +23,22 @@ use crate::dictation::{self, Heard, Listening};
 const EARLIER: usize = 40;
 
 impl ChatPage {
+    pub fn completion(&self) -> Option<(usize, Completion<'_>)> {
+        let edit = &self.composer;
+        if !edit.focused || edit.anchor != edit.focus || edit.is_composing() {
+            return None;
+        }
+        let (start, kind) = piron_prompt::completion(&edit.text, edit.focus)?;
+        if self.completions.dismissed == Some((start, edit.text.as_bytes()[start]))
+            || edit
+                .pills()
+                .any(|(range, _)| range.end > start && range.start < edit.focus)
+        {
+            return None;
+        }
+        Some((start, kind))
+    }
+
     fn composer_target(&self) -> Value {
         match &self.target {
             Target::Existing(chat) => json!({ "chat": chat.id }),
@@ -270,7 +290,7 @@ impl State {
             }
         }
         if moved {
-            self.reload_skills();
+            self.reload_completions();
         }
         self.load_details();
         self.sync_tick();
@@ -514,7 +534,7 @@ impl State {
             return;
         }
         let Some(page) = self.chat_mut() else { return };
-        let typed = page.composer.text.trim().to_owned();
+        let typed = crate::mentions::prompt(&page.composer).trim().to_owned();
         let creating = page.draft().is_some_and(|d| d.creating);
         if typed.is_empty() && page.attached.is_empty() || creating || !page.can_send() {
             return;
@@ -593,8 +613,7 @@ impl State {
                 }
                 let Err(e) = result else { return };
                 if page.composer.text.trim().is_empty() && page.attached.is_empty() {
-                    page.composer = TextEdit::new(typed);
-                    page.composer.set_caret(page.composer.text.len());
+                    page.composer = crate::mentions::composer(typed);
                     page.attached = attached;
                 }
                 s.fail("Not sent", e);
@@ -729,8 +748,11 @@ impl State {
         let Some(page) = self.page_at(nav) else {
             return;
         };
-        let text = dictation::join(&page.composer.text, words);
-        page.composer.replace_text(text);
+        let edit = &mut page.composer;
+        let text = dictation::join(&edit.text, words);
+        let end = edit.text.trim_end().len();
+        edit.set_selection(end, edit.text.len());
+        edit.insert(&text[end..]);
         page.composer.focused = true;
     }
 
@@ -832,31 +854,108 @@ impl State {
         }
     }
 
-    pub fn load_skills(&mut self) {
+    pub fn update_completions(&mut self) {
+        let Page::Chat(page) = &mut self.page else {
+            return;
+        };
+        if let Some((at, trigger)) = page.completions.dismissed
+            && page.composer.text.as_bytes().get(at) != Some(&trigger)
+        {
+            page.completions.dismissed = None;
+        }
+        let query: Arc<str> = match page.completion() {
+            Some((_, Completion::File(q))) => {
+                if page
+                    .completions
+                    .files
+                    .as_ref()
+                    .is_some_and(|search| &*search.query == q)
+                {
+                    return;
+                }
+                q.into()
+            }
+            other => {
+                let skills = matches!(other, Some((_, Completion::Skill(_))));
+                if page.completions.files.take().is_some() {
+                    page.completions.active = 0;
+                }
+                if skills {
+                    self.load_skills();
+                }
+                return;
+            }
+        };
+        let nav = page.nav;
+        let request = Arc::clone(&query);
+        let timer = self.api.after(Duration::from_millis(80), move |s| {
+            if let Some(files) = s.page_at(nav).and_then(|p| p.completions.files.as_mut())
+                && Arc::ptr_eq(&files.query, &request)
+            {
+                files.timer = None;
+                s.search_files();
+            }
+        });
+        page.completions.active = 0;
+        page.completions.files = Some(FileSearch {
+            query,
+            result: None,
+            timer: Some(timer),
+        });
+    }
+
+    // Never overlap scans. If typing outruns Git, skip straight to the latest query.
+    fn search_files(&mut self) {
+        let Some(page) = self.chat_mut() else { return };
+        let Some(files) = &page.completions.files else {
+            return;
+        };
+        if page.searching_files || files.timer.is_some() || files.result.is_some() {
+            return;
+        }
+        let request = Arc::clone(&files.query);
+        let nav = page.nav;
+        let mut args = page.composer_target();
+        args["query"] = json!(&*request);
+        page.searching_files = true;
+        self.api.call("search_files", args, move |s, result, _| {
+            let Some(page) = s.page_at(nav) else { return };
+            page.searching_files = false;
+            if let Some(files) = page.completions.files.as_mut()
+                && Arc::ptr_eq(&files.query, &request)
+            {
+                files.result = Some(result);
+            } else {
+                s.search_files();
+            }
+        });
+    }
+
+    fn load_skills(&mut self) {
         let Some(page) = self.chat_mut() else { return };
         let args = page.composer_target();
         let key = args.to_string();
-        if page.skills.key == key {
+        if page.completions.skill_key == key {
             return;
         }
-        page.skills.key.clone_from(&key);
-        page.skills.list = SkillList::Loading;
+        page.completions.skill_key.clone_from(&key);
+        page.completions.skills = SkillList::Loading;
         let nav = page.nav;
         self.api.call(
             "list_skills",
             args,
             move |s, result: Result<Skills, String>, _| {
-                let Some(skills) = s
+                let Some(menu) = s
                     .page_at(nav)
-                    .map(|p| &mut p.skills)
-                    .filter(|m| m.key == key)
+                    .map(|p| &mut p.completions)
+                    .filter(|m| m.skill_key == key)
                 else {
                     return;
                 };
-                skills.list = match result {
+                menu.skills = match result {
                     Ok(got) => SkillList::Ready(got.skills),
                     Err(e) => {
-                        skills.key.clear();
+                        menu.skill_key.clear();
                         SkillList::Failed(e)
                     }
                 };
@@ -864,10 +963,11 @@ impl State {
         );
     }
 
-    pub(super) fn reload_skills(&mut self) {
+    pub(super) fn reload_completions(&mut self) {
         if let Some(page) = self.chat_mut() {
-            page.skills = SkillMenu::default();
+            page.completions = Completions::default();
         }
         self.load_skills();
+        self.update_completions();
     }
 }

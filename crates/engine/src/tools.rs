@@ -55,6 +55,7 @@ pub enum Tool {
     SetChatModel,
     ComposerInfo,
     ListSkills,
+    SearchFiles,
     PolishDictation,
     GetSettings,
     SetSettings,
@@ -251,6 +252,20 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             Ok(settings(&composer))
         }
         Tool::ComposerInfo => composer_info(engine, parse(args)?).await,
+        Tool::SearchFiles => {
+            let args: FileSearch = parse(args)?;
+            let cwd = match args.chat {
+                Some(id) => find(engine, &id)?.cwd,
+                None => args.project.context("Choose a project to mention files")?,
+            };
+            let files = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                repo::search_files(&cwd, &args.query),
+            )
+            .await
+            .context("File search timed out")??;
+            ok(files)
+        }
         Tool::ListSkills => list_skills(engine, parse(args)?).await,
         Tool::PolishDictation => {
             let args: PolishArgs = parse(args)?;
@@ -752,6 +767,14 @@ struct SetModelArgs {
 struct ChatOrProjectArgs {
     chat: Option<String>,
     project: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileSearch {
+    chat: Option<String>,
+    project: Option<PathBuf>,
+    query: String,
 }
 
 async fn composer_info(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value> {

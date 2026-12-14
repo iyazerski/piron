@@ -2,29 +2,62 @@ fn name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | ':' | '-')
 }
 
-/// Return the byte offset of `$` and the lowercased query ending at the caret.
-pub fn skill_query(text: &str, caret: usize) -> Option<(usize, String)> {
+pub enum Completion<'a> {
+    Skill(&'a str),
+    File(&'a str),
+}
+
+/// Only start a picker at a word boundary, never within an email, URL or path.
+pub fn completion(text: &str, caret: usize) -> Option<(usize, Completion<'_>)> {
     let before = text.get(..caret)?;
-    let start = before.rfind('$')?;
-    let word = &before[start + 1..];
-    let lead = before[..start].chars().next_back();
-    let ok = lead.is_none_or(char::is_whitespace) && word.chars().all(name_char);
-    ok.then(|| (start, word.to_lowercase()))
+    let word = before.rsplit(char::is_whitespace).next()?;
+    let start = caret - word.len();
+    if let Some(path) = word.strip_prefix('@') {
+        return Some((start, Completion::File(path)));
+    }
+    let name = word.strip_prefix(['$', '/'])?;
+    name.chars()
+        .all(name_char)
+        .then_some((start, Completion::Skill(name)))
+}
+
+// The picker inserts $name anywhere. A fully typed slash command also works at
+// the beginning of a prompt, but a route or an absolute path in prose stays literal.
+pub fn slash_command(text: &str) -> Option<&str> {
+    let word = text
+        .trim_start()
+        .strip_prefix('/')?
+        .split(char::is_whitespace)
+        .next()?;
+    (word.starts_with(char::is_alphabetic) && word.chars().all(name_char)).then_some(word)
 }
 
 fn next_skill_word(text: &str, mut at: usize) -> Option<(usize, usize)> {
-    while let Some(i) = text[at..].find('$').map(|i| i + at) {
-        let lead_ok = text[..i]
+    while let Some(i) = text[at..].find(['$', '@']).map(|i| i + at) {
+        at = i + 1;
+        let after = &text[at..];
+        // A file name can itself contain a space followed by a skill name.
+        if text.as_bytes()[i] == b'@' {
+            let ticks = after.bytes().take_while(|b| *b == b'`').count();
+            if ticks > 0
+                && let Some(end) = after[ticks..].find(&after[..ticks])
+            {
+                at += ticks + end + ticks;
+            }
+            continue;
+        }
+        if text[..i]
             .chars()
             .next_back()
-            .is_none_or(char::is_whitespace);
-        let after = &text[i + 1..];
+            .is_some_and(|c| !c.is_whitespace())
+        {
+            continue;
+        }
         let len = after.find(|c| !name_char(c)).unwrap_or(after.len());
         let name = after[..len].trim_end_matches(':');
-        if lead_ok && name.starts_with(char::is_alphabetic) {
-            return Some((i, i + 1 + name.len()));
+        if name.starts_with(char::is_alphabetic) {
+            return Some((i, at + name.len()));
         }
-        at = i + 1;
     }
     None
 }

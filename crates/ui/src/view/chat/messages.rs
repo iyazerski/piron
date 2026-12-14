@@ -256,6 +256,7 @@ fn prose(
     } else {
         (None, text.to_owned())
     };
+    let has_files = hard_breaks && shown.contains("@`");
     let has_backtick = shown.contains('`');
     let has_fence = shown.contains("```") || shown.contains("~~~");
     let has_dollar = shown.contains('$');
@@ -283,6 +284,9 @@ fn prose(
         .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| {
             s.open_link(url, tx);
         });
+    if has_files {
+        md = super::tools::inline_files(md, k);
+    }
     if has_dollar {
         md = md.text_links((), skill_text_links);
     }

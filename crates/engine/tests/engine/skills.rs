@@ -28,12 +28,15 @@ async fn a_skill_runs_from_wherever_it_was_typed() {
         .await
         .unwrap();
     assert_eq!(skills["skills"], review, "for a chat");
-    let text = "please $review\nthe last commit, then $review with $unknown";
+    let text = "/review\nthe /review route in @`src/a $review file.rs`, then $review with $unknown";
     tool(&engine, "send_message", json!({"chat": id, "text": text}))
         .await
         .unwrap();
     until(&engine, |c| {
-        last_prompt(&c[0]) == Some("please $review the last commit, then $review with $unknown")
+        last_prompt(&c[0])
+            == Some(
+                "$review the /review route in @`src/a $review file.rs`, then $review with $unknown",
+            )
     })
     .await;
     let view = tool(&engine, "chat_view", json!({"chat": id}))
@@ -42,8 +45,8 @@ async fn a_skill_runs_from_wherever_it_was_typed() {
     let user = &view["read"]["messages"][0];
     assert_eq!(
         user["parts"],
-        json!([{"kind": "text", "text": text}]),
-        "the transcript keeps the wording and mention positions"
+        json!([{"kind": "text", "text": text.replacen("/review", "$review", 1)}]),
+        "both triggers resolve to the same skill mention"
     );
     let session = dir.path().join(format!("sessions/--fake--/{id}.jsonl"));
     let saved = std::fs::read_to_string(session).unwrap();
@@ -53,10 +56,7 @@ async fn a_skill_runs_from_wherever_it_was_typed() {
         .find(|entry| entry["message"]["role"] == "user")
         .unwrap();
     let prompt = user["message"]["content"].as_str().unwrap();
-    assert!(
-        prompt.starts_with("please <skill name=\"review\""),
-        "{prompt}"
-    );
+    assert!(prompt.starts_with("<skill name=\"review\""), "{prompt}");
     assert_eq!(prompt.matches("Read the diff.").count(), 2, "{prompt}");
     assert!(prompt.ends_with(" with $unknown"), "{prompt}");
 

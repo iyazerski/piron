@@ -136,14 +136,15 @@ impl Engine {
         };
         // pi ignores `steer` when no run is going, so the answer says which
         // happened, even if a run started or ended meanwhile.
-        let expanded = if piron_prompt::has_skill_word(text) {
-            let commands = pi.call(json!({"type": "get_commands"})).await?;
-            let skills = skills::from_commands(&commands);
-            let text = text.to_owned();
-            Some(tokio::task::spawn_blocking(move || skills::expand(&text, &skills)).await??)
-        } else {
-            None
-        };
+        let expanded =
+            if piron_prompt::has_skill_word(text) || piron_prompt::slash_command(text).is_some() {
+                let commands = pi.call(json!({"type": "get_commands"})).await?;
+                let skills = skills::from_commands(&commands);
+                let text = text.to_owned();
+                Some(tokio::task::spawn_blocking(move || skills::expand(&text, &skills)).await??)
+            } else {
+                None
+            };
         let text = expanded.as_deref().unwrap_or(text);
         let mut command = json!({"type": "prompt", "message": text, "streamingBehavior": "steer"});
         if !images.is_empty() {

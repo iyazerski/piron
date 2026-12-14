@@ -45,7 +45,8 @@ fn skill_selector_matches_the_composer_width_after_resizing() {
         chat.page = Some(vec![]);
         let mut page = ChatPage::new(0, Target::Existing(chat), TextEdit::new("$"));
         page.composer.focused = true;
-        page.skills.list = SkillList::Ready(vec![crate::data::Skill {
+        page.completions.skill_key = r#"{"chat":"test"}"#.into();
+        page.completions.skills = SkillList::Ready(vec![crate::data::Skill {
             name: "review".into(),
             description:
                 "Review the current changes and check for bugs, regressions and missing tests"
@@ -86,8 +87,8 @@ fn skill_picker_reopens_and_navigates_from_the_visible_selection() {
     chat.page = Some(vec![]);
     let mut page = ChatPage::new(0, Target::Existing(chat), TextEdit::new("$"));
     page.composer.focused = true;
-    page.skills.key = r#"{"chat":"test"}"#.into();
-    page.skills.list = SkillList::Ready(
+    page.completions.skill_key = r#"{"chat":"test"}"#.into();
+    page.completions.skills = SkillList::Ready(
         ["code-review", "review", "deploy"]
             .into_iter()
             .map(|name| crate::data::Skill {
@@ -269,14 +270,18 @@ fn reopening_the_same_queued_message_keeps_edits_and_cancel_restores_the_draft()
         let chat = s.chat_mut().unwrap().existing_mut().unwrap();
         chat.queued.push(crate::data::Queued {
             id: "next".into(),
-            text: "Next".into(),
+            text: "Next @`tests/some file.rs`".into(),
             images: 0,
             error: None,
         });
         s.edit_queued("next", tx);
         s.composer_field().insert(" question");
         s.edit_queued("next", tx);
-        assert_eq!(s.composer_field().text, "Next question");
+        assert_eq!(s.composer_field().text, "Next some file.rs question");
+        assert_eq!(
+            s.composer_field().pills().next().unwrap().1,
+            "tests/some file.rs"
+        );
         s.cancel_queue_edit();
         assert_eq!(s.composer_field().text, "Draft");
     });
@@ -326,4 +331,47 @@ fn starting_a_chat_preserves_edits_in_the_composer_or_saved_draft() {
             }
         });
     }
+}
+
+#[test]
+fn file_mentions_keep_the_selected_path_through_editing_and_send() {
+    let (_rt, mut ui) = single_message_ui(Role::User, "Previous");
+    ui.update(|s, _| {
+        let page = s.chat_mut().unwrap();
+        page.composer.focused = true;
+        page.completions.skill_key = r#"{"chat":"test"}"#.into();
+        page.completions.skills = SkillList::Ready(vec![crate::data::Skill {
+            name: "review".into(),
+            description: String::new(),
+            path: "/review/SKILL.md".into(),
+        }]);
+    });
+    settle(&mut ui);
+    ui.paste("dev@example.org https://example.org/src /tmp/foo");
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "files-content").is_none());
+    assert!(by_key(&ui.elements(), "skills-content").is_none());
+    ui.update(|s, _| s.composer_field().clear());
+    ui.paste("Check @main");
+    settle(&mut ui);
+    let menu = &mut ui.state.chat_mut().unwrap().completions;
+    menu.files.as_mut().unwrap().result =
+        Some(Ok(vec!["main.rs".into(), "src/main file.rs".into()]));
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "files-content").is_some());
+    ui.key(rune::Key::Down.into());
+    ui.key(rune::Key::Tab.into());
+    settle(&mut ui);
+    ui.paste("/rev");
+    settle(&mut ui);
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    let field = &ui.state.chat().unwrap().composer;
+    assert_eq!(field.text, "Check main file.rs $review ");
+    assert_eq!(field.pills().next().unwrap().1, "src/main file.rs");
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    let pending = &ui.state.chat().unwrap().existing().unwrap().pending;
+    assert_eq!(pending[0].text, "Check @`src/main file.rs` $review");
+    assert!(super::has_label(&ui.elements(), "Open main file.rs"));
 }

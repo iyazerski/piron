@@ -33,20 +33,75 @@ pub async fn checkout(cwd: &Path) -> Option<Checkout> {
 }
 
 async fn git(cwd: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(cwd)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .ok()?;
+    let out = git_command(cwd).args(args).output().await.ok()?;
     if !out.status.success() {
         return None;
     }
     String::from_utf8(out.stdout).ok()
+}
+
+fn git_command(cwd: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
+        .arg(cwd)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    cmd
+}
+
+/// Keep only the best matches, even when the checkout has millions of files.
+pub(crate) async fn search_files(cwd: &Path, query: &str) -> anyhow::Result<Vec<String>> {
+    use std::collections::BTreeSet;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let mut child = git_command(cwd)
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut paths = BufReader::new(child.stdout.take().expect("piped stdout")).split(0);
+    let query = query.to_lowercase();
+    let mut best = BTreeSet::new();
+    while let Some(bytes) = paths.next_segment().await? {
+        let Ok(path) = String::from_utf8(bytes) else {
+            continue;
+        };
+        if path.contains(char::is_control) {
+            continue;
+        }
+        let rank = if query.is_empty() {
+            0
+        } else {
+            let lower = path.to_lowercase();
+            let name = lower.rsplit('/').next().unwrap();
+            if name.starts_with(&query) {
+                0
+            } else if name.contains(&query) {
+                1
+            } else if lower.contains(&query) {
+                2
+            } else {
+                continue;
+            }
+        };
+        let entry = (rank, path.len(), path);
+        if best.len() < 40 || best.last().is_some_and(|last| entry < *last) {
+            best.insert(entry);
+            if best.len() > 40 {
+                best.pop_last();
+            }
+        }
+    }
+    if !child.wait().await?.success() {
+        anyhow::bail!("Couldn't list files in this Git repository");
+    }
+    Ok(best.into_iter().map(|(_, _, path)| path).collect())
 }

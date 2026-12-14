@@ -698,8 +698,7 @@ impl State {
         self.leave_page();
         self.nav += 1;
         let saved = self.drafts.remove(target.key()).unwrap_or_default();
-        let mut composer = TextEdit::new(saved.text);
-        composer.set_caret(composer.text.len());
+        let mut composer = crate::mentions::composer(saved.text);
         composer.focused = true;
         let mut page = ChatPage::new(self.nav, target, composer);
         page.attached = saved.attached;
@@ -715,7 +714,7 @@ impl State {
         if page.composer.text.trim().is_empty() && page.attached.is_empty() {
             self.drafts.remove(key);
         } else {
-            let text = std::mem::take(&mut page.composer.text);
+            let text = crate::mentions::into_prompt(page.composer);
             self.drafts.insert(
                 key.to_owned(),
                 MessageDraft {

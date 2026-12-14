@@ -146,7 +146,7 @@ impl State {
                         }
                         draft.load = Load::Ready;
                         s.load_info();
-                        s.load_skills();
+                        s.reload_completions();
                     }
                     Err(e) => {
                         draft.load = Load::Failed;
@@ -239,7 +239,7 @@ impl State {
             return;
         };
         let left = MessageDraft {
-            text: std::mem::take(&mut page.composer.text),
+            text: crate::mentions::into_prompt(std::mem::take(&mut page.composer)),
             attached: std::mem::take(&mut page.attached),
         };
         let attached = if made.send_error.is_some() || !unchanged(&left) {
@@ -471,6 +471,6 @@ impl State {
         draft.project = project;
         page.info = None;
         self.load_info();
-        self.reload_skills();
+        self.reload_completions();
     }
 }

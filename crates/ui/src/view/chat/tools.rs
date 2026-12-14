@@ -443,3 +443,37 @@ fn file_badge(k: &Kit, path: &str, failed: bool) -> El {
                 .min_w(0.0),
         )
 }
+
+pub(super) fn inline_files(md: rune_kit::Markdown, k: &Kit) -> rune_kit::Markdown {
+    use rune::{InlineAlign, InlineBox};
+    use rune_kit::markdown::{InlineBoxItem, InlineDecorations, Style};
+
+    let k = k.clone();
+    md.on_inline_text(move |ctx, text| {
+        let mut out = InlineDecorations::new();
+        // Include Rune's two padding spans around the code, not just the path.
+        for spans in ctx.spans().windows(3) {
+            let [
+                (before, _, Style::CodePad),
+                (start, end, Style::Code),
+                (_, after, Style::CodePad),
+            ] = spans
+            else {
+                continue;
+            };
+            let Some(at) = text[..*before as usize].strip_suffix('@').map(str::len) else {
+                continue;
+            };
+            let path = &text[*start as usize..*end as usize];
+            let label = crate::mentions::name(path);
+            let width = rune::text::measure(label, &[], rail_text(&k), None)
+                .0
+                .ceil()
+                + 33.0;
+            let slot = InlineBox::new(width.min(250.0), 22.0).align(InlineAlign::TextCenter);
+            let badge = file_badge(&k, path, false);
+            out.push_inline_box(InlineBoxItem::replace(at..*after as usize, slot, badge));
+        }
+        out
+    })
+}

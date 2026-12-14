@@ -28,7 +28,8 @@ pub struct ChatPage {
     pub info: Option<ComposerInfo>,
     pub overlay: Overlay,
     pub model_picker: ModelSelectorState,
-    pub skills: SkillMenu,
+    pub completions: Completions,
+    pub(super) searching_files: bool,
     pub queue_edit: Option<QueueEdit>,
     pub attached: Vec<Attached>,
     pub far_from_bottom: bool,
@@ -152,11 +153,19 @@ pub enum Overlay {
 }
 
 #[derive(Default)]
-pub struct SkillMenu {
-    pub list: SkillList,
+pub struct Completions {
+    pub skills: SkillList,
+    pub files: Option<FileSearch>,
+    pub hovered: Option<usize>,
     pub active: usize,
-    pub dismissed: Option<usize>,
-    pub(super) key: String,
+    pub dismissed: Option<(usize, u8)>,
+    pub(super) skill_key: String,
+}
+
+pub struct FileSearch {
+    pub query: std::sync::Arc<str>,
+    pub result: Option<Result<Vec<String>, String>>,
+    pub(super) timer: Option<crate::api::Timer>,
 }
 
 #[derive(Default)]
@@ -220,7 +229,8 @@ impl ChatPage {
             info: None,
             overlay: Overlay::Closed,
             model_picker: ModelSelectorState::default(),
-            skills: SkillMenu::default(),
+            completions: Completions::default(),
+            searching_files: false,
             queue_edit: None,
             attached: Vec::new(),
             far_from_bottom: false,

@@ -35,6 +35,15 @@ pub fn from_commands(answer: &Value) -> Vec<Skill> {
 }
 
 pub fn expand(text: &str, skills: &[Skill]) -> Result<String> {
+    let normalized;
+    let text = if let Some(name) = piron_prompt::slash_command(text)
+        && skills.iter().any(|skill| skill.name == name)
+    {
+        normalized = text.replacen('/', "$", 1);
+        &normalized
+    } else {
+        text
+    };
     let mut out = String::new();
     for (piece, mention) in piron_prompt::skill_words(text) {
         let skill = mention

@@ -1,6 +1,6 @@
 FROM --platform=$BUILDPLATFORM lukemathwalker/cargo-chef:0.1.78-rust-1 AS chef
 
-FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1 AS base
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.25.0 AS base
 COPY --from=chef /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/
 WORKDIR /src
 

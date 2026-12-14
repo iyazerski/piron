@@ -444,3 +444,13 @@ fn copying_lists_preserves_markers_for_button_and_selection() {
         "1. Outer\n   - Inner A\n   - Inner B\n2. Second"
     );
 }
+
+#[test]
+fn long_reply_copies_offscreen_markdown() {
+    let source = (0..250)
+        .map(|i| format!("Paragraph **{i}**"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let (_rt, mut ui) = single_message_ui(Role::Assistant, &source);
+    assert_eq!(copy_whole_message(&mut ui).as_ref(), source);
+}

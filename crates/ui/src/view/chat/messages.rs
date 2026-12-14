@@ -158,18 +158,15 @@ pub(super) fn assistant(
             out = out.child(el().w_full().h(1.0).fill(k.c.border_muted));
         }
         out = out.children(match piece {
-            Piece::Part(i, Part::Text { text }) => vec![
-                prose(
-                    page,
-                    k,
-                    style,
-                    &format!("{}#{i}", m.id),
-                    text,
-                    streaming && i == last,
-                    false,
-                )
-                .key(format!("{}#{i}", m.id)),
-            ],
+            Piece::Part(i, Part::Text { text }) => vec![prose(
+                page,
+                k,
+                style,
+                &format!("{}#{i}", m.id),
+                text,
+                streaming && i == last,
+                false,
+            )],
             Piece::Part(i, Part::Error { error, attempts }) => {
                 let fate = match (i == last, streaming) {
                     (false, _) => Fate::Recovered(*attempts),
@@ -261,6 +258,7 @@ fn prose(
     let has_fence = shown.contains("```") || shown.contains("~~~");
     let has_dollar = shown.contains('$');
     let mut md = Markdown::new(shown)
+        .key(key)
         .style(style.clone())
         .streaming(streaming)
         .streaming_motion(false)
@@ -268,8 +266,10 @@ fn prose(
         .hard_breaks(hard_breaks)
         .selectable(true)
         // Even with InputTransform, Rune copies whole blocks across a list exit,
-        // including earlier unselected items. Map these selections ourselves.
+        // including earlier unselected items. Keep every block mounted so our
+        // selection mapper can resolve both endpoints against the original text.
         .copy_source(original.is_none())
+        .windowed(original.is_none())
         .link_style({
             let color = k.c.text_accent;
             move |url| {

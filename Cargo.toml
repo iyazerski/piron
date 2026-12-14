@@ -81,10 +81,10 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 ring = "0.17"
 # The windows. Rune is pre-release and changes often: keep one tested revision.
 # The theme supplies fonts. Skip media playback, PDF previews and web features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d", default-features = false, features = ["accessibility", "hunspell", "metal-backend", "svg", "wayland-csd-title", "x11"] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d", default-features = false, features = ["markdown", "syntax"] }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90", default-features = false, features = ["accessibility", "hunspell", "metal-backend", "png", "svg", "wayland-csd-title", "x11"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90", default-features = false, features = ["markdown", "syntax"] }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
 # With only `ring` enabled, rustls picks its crypto provider on its own;
 # tokio-tungstenite leaves that to the app.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
@@ -104,11 +104,12 @@ windows-sys = { version = "0.101", features = ["Win32_System_Threading"] }
 
 # Cargo does not inherit Rune's patches. Keep them at the same revision as Rune.
 [patch.crates-io]
-naga = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "490dc2ddb5adad81989f1814639a58b49213a07d" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+wgpu = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

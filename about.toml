@@ -25,3 +25,7 @@ ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # Piron's own crates (publish = false) are under LICENSE.
 private = { ignore = true }
+
+# Rune declares its bundled fonts separately from its MIT code.
+[rune-text]
+accepted = ["OFL-1.1"]

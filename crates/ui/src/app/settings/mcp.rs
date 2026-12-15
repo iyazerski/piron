@@ -265,7 +265,8 @@ fn build_add_mcp_payload(form: &AddMcpForm, existing: &[McpServer]) -> Result<Va
             })
         }
         AddMcpKind::Command => {
-            let parts = split_command(&form.command.text)?;
+            let parts = shlex::split(&form.command.text)
+                .ok_or("Command has an unclosed quote or unfinished escape.")?;
             let Some((command, args)) = parts.split_first() else {
                 return Err("Enter a command.".to_owned());
             };
@@ -285,73 +286,6 @@ fn build_add_mcp_payload(form: &AddMcpForm, existing: &[McpServer]) -> Result<Va
     }))
 }
 
-fn split_command(input: &str) -> Result<Vec<String>, String> {
-    let mut parts = Vec::new();
-    let mut current = String::new();
-    let mut in_word = false;
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            c if c.is_ascii_whitespace() => {
-                if in_word {
-                    parts.push(std::mem::take(&mut current));
-                    in_word = false;
-                }
-            }
-            '\'' => {
-                in_word = true;
-                let mut closed = false;
-                for next in chars.by_ref() {
-                    if next == '\'' {
-                        closed = true;
-                        break;
-                    }
-                    current.push(next);
-                }
-                if !closed {
-                    return Err("Command has an unclosed single quote.".to_owned());
-                }
-            }
-            '"' => {
-                in_word = true;
-                let mut closed = false;
-                while let Some(next) = chars.next() {
-                    match next {
-                        '"' => {
-                            closed = true;
-                            break;
-                        }
-                        '\\' => match chars.peek().copied() {
-                            Some('"' | '\\') => current.push(chars.next().unwrap()),
-                            Some(_) => current.push('\\'),
-                            None => return Err("Command has an unclosed double quote.".to_owned()),
-                        },
-                        other => current.push(other),
-                    }
-                }
-                if !closed {
-                    return Err("Command has an unclosed double quote.".to_owned());
-                }
-            }
-            '\\' => {
-                let Some(next) = chars.next() else {
-                    return Err("Command ends with an unfinished escape.".to_owned());
-                };
-                in_word = true;
-                current.push(next);
-            }
-            other => {
-                in_word = true;
-                current.push(other);
-            }
-        }
-    }
-    if in_word {
-        parts.push(current);
-    }
-    Ok(parts)
-}
-
 fn parse_headers(input: &str) -> Result<BTreeMap<String, String>, String> {
     let mut headers = BTreeMap::new();
     for raw in input.lines() {
@@ -359,16 +293,7 @@ fn parse_headers(input: &str) -> Result<BTreeMap<String, String>, String> {
         if line.is_empty() {
             continue;
         }
-        let split = match line.find(':') {
-            Some(colon)
-                if !line[..colon].contains('=')
-                    && !line[..colon].chars().any(char::is_whitespace) =>
-            {
-                Some((&line[..colon], &line[colon + 1..]))
-            }
-            _ => line.split_once('='),
-        };
-        let Some((key, value)) = split else {
+        let Some((key, value)) = line.split_once([':', '=']) else {
             return Err("Headers must be Name: value, one per line.".to_owned());
         };
         let key = key.trim();

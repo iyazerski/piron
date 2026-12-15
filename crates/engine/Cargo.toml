@@ -19,6 +19,7 @@ libc.workspace = true
 piron-git.workspace = true
 piron-json-file.workspace = true
 piron-pi.workspace = true
+piron-process.workspace = true
 piron-prompt.workspace = true
 piron-relay-proto.workspace = true
 plist.workspace = true
@@ -35,6 +36,8 @@ tokio-tungstenite.workspace = true
 toml.workspace = true
 url.workspace = true
 uuid.workspace = true
+walkdir.workspace = true
+which.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2.workspace = true

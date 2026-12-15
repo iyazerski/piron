@@ -1,15 +1,16 @@
 //! launchd, and on Linux whatever ran `piron connect`, gives a bare environment; import the
 //! login shell's tool paths, API keys and proxy settings.
 
-use std::ffi::{CStr, OsStr, OsString};
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
-use std::os::fd::AsRawFd;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MARK: &str = "_PIRON_ENV_";
@@ -89,7 +90,7 @@ fn augmented_path(
 }
 
 fn login_env() -> Result<Vec<(OsString, OsString)>> {
-    let shell = user_shell().unwrap_or_else(|| "/bin/zsh".into());
+    let shell = piron_process::login_shell();
     // Interactive and login, so both `.zprofile` and `.zshrc` edits count.
     // `env` prints the same in every shell, fish's list `PATH` included.
     let mut child = Command::new(&shell)
@@ -121,7 +122,6 @@ fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
     // thread can still be alive when `adopt_login_env` calls `set_var`.
     let mut out = Vec::new();
     let mut chunk = [0u8; 8192];
-    let fd = stdout.as_raw_fd();
     let deadline = Instant::now() + TIMEOUT;
     let remaining = || {
         deadline
@@ -135,23 +135,11 @@ fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
             })
     };
     loop {
-        let mut pfd = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let ms = remaining()?.as_millis().min(i32::MAX as u128) as i32;
-        // SAFETY: `pfd` points to one initialized `pollfd` for the duration of the call.
-        let ready = unsafe { libc::poll(&mut pfd, 1, ms) };
-        if ready < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(err).context("reading shell environment");
-        }
-        if ready == 0 {
-            continue;
+        let mut fds = [PollFd::new(stdout.as_fd(), PollFlags::POLLIN)];
+        match poll(&mut fds, PollTimeout::try_from(remaining()?)?) {
+            Ok(0) | Err(nix::errno::Errno::EINTR) => continue,
+            Err(e) => return Err(e).context("reading shell environment"),
+            Ok(_) => {}
         }
         match stdout.read(&mut chunk) {
             Ok(0) => break,
@@ -189,20 +177,6 @@ fn parse_env_block(out: &[u8]) -> Vec<(OsString, OsString)> {
             ))
         })
         .collect()
-}
-
-/// Your login shell, from the user database rather than `SHELL`, which
-/// launchd may not set.
-fn user_shell() -> Option<PathBuf> {
-    // SAFETY: `getpwuid` returns null or a record that stays valid until the
-    // next call, and no other thread calls it.
-    let record = unsafe { libc::getpwuid(libc::getuid()).as_ref() }?;
-    if record.pw_shell.is_null() {
-        return None;
-    }
-    // SAFETY: `pw_shell` is a NUL-terminated string in that record.
-    let shell = unsafe { CStr::from_ptr(record.pw_shell) };
-    Some(PathBuf::from(shell.to_str().ok()?))
 }
 
 #[cfg(test)]

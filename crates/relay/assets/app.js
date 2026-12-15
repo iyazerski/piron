@@ -19,6 +19,10 @@ if ("serviceWorker" in navigator) {
 }
 
 (async () => {
+  if (!Uint8Array.fromBase64 || !Uint8Array.prototype.toBase64) {
+    document.getElementById("app").textContent = "Update your browser to use Piron on this phone.";
+    return;
+  }
   try { await loadLinks(); }
   catch (e) { toast({ title: "Couldn't read this phone's links", body: e.message, kind: "error", timeout: 8000 }); }
   if (location.hash.startsWith("#/pair/")) return route();

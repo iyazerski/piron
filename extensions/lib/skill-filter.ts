@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import { type ExtensionAPI, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 
 /**
@@ -67,20 +67,12 @@ function ancestorDirsToGitRoot(cwd: string): string[] {
 	}
 }
 
-function globToRegExp(pattern: string): RegExp {
-	const escaped = pattern.replace(/[.+^$()|[\]\\{}]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-	return new RegExp(`^${escaped}$`);
-}
-
 function matchesFiles(entries: Set<string>, patterns: string[]): boolean {
 	for (const pattern of patterns) {
-		if (!pattern.includes("*") && !pattern.includes("?")) {
-			if (entries.has(pattern)) return true;
-			continue;
-		}
-		const re = globToRegExp(pattern);
+		if (entries.has(pattern)) return true;
+		if (!/[*?\[({]/.test(pattern)) continue;
 		for (const entry of entries) {
-			if (re.test(entry)) return true;
+			if (matchesGlob(entry, pattern)) return true;
 		}
 	}
 	return false;

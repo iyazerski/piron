@@ -219,7 +219,7 @@ fn mcp_add_rows(form: &AddMcpForm, saving: bool, busy_all: bool, k: &Kit) -> Vec
                 .child(wide_row(
                     k,
                     "Command",
-                    Some("Executable and arguments."),
+                    Some("Use shell quoting for spaces or a leading #."),
                     input(
                         &form.command,
                         "Server command",

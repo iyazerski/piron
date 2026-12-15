@@ -7,9 +7,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 
-use crate::setup::{InstallError, PiInfo, Status, parse_version, plain};
-
-const PI_INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+use crate::setup::{PiInfo, Status, parse_version};
 
 const FIND_PI_SNIPPET: &str = r#"
 find_pi() {
@@ -205,19 +203,19 @@ pub async fn install(distribution: &str) -> Result<Status> {
     inspect().await
 }
 
-pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInfo, InstallError> {
-    run_pi_setup(
-        distribution,
-        include_bytes!("../../../scripts/pi-install.sh"),
-        "pi's installer",
-    )
-    .await
+pub fn pi_shell(distribution: Option<&str>) -> Command {
+    let mut cmd = command();
+    if let Some(distro) = distribution {
+        cmd.args(["--distribution", distro]);
+    }
+    cmd.args(["--cd", "~", "--exec", "sh", "-s"]);
+    cmd
 }
 
-pub async fn update_pi() -> std::result::Result<PiInfo, InstallError> {
+pub fn pi_update_script() -> String {
     // A login shell puts npm or Bun on PATH for a pi they installed. pi's path goes in the
     // environment, which fish reads like sh, unlike positional arguments.
-    let script = format!(
+    format!(
         "set -eu\n{FIND_PI_SNIPPET}\n{}",
         r#"
 if ! PIRON_PI=$(find_pi); then
@@ -227,80 +225,7 @@ fi
 export PIRON_PI
 exec "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" update --self' </dev/null
 "#
-    );
-    run_pi_setup(None, script.as_bytes(), "pi update").await
-}
-
-async fn run_pi_setup(
-    distribution: Option<&str>,
-    script: &[u8],
-    what: &str,
-) -> std::result::Result<PiInfo, InstallError> {
-    let mut cmd = command();
-    if let Some(distro) = distribution {
-        cmd.args(["--distribution", distro]);
-    }
-    let mut child = cmd
-        .args(["--cd", "~", "--exec", "sh", "-s"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| InstallError {
-            message: format!("starting {what} in WSL: {e}"),
-            log: None,
-        })?;
-    let mut stdin = child.stdin.take().ok_or_else(|| InstallError {
-        message: format!("opening {what} input in WSL"),
-        log: None,
-    })?;
-    if let Err(e) = stdin.write_all(script).await {
-        return Err(InstallError {
-            message: format!("sending {what} script to WSL: {e}"),
-            log: None,
-        });
-    }
-    drop(stdin);
-    let output = tokio::time::timeout(PI_INSTALL_TIMEOUT, child.wait_with_output())
-        .await
-        .map_err(|_| InstallError {
-            message: format!(
-                "{what} took over {} minutes",
-                PI_INSTALL_TIMEOUT.as_secs() / 60
-            ),
-            log: None,
-        })?
-        .map_err(|e| InstallError {
-            message: format!("running {what} in WSL: {e}"),
-            log: None,
-        })?;
-    if !output.status.success() {
-        let both = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let log = plain(&both);
-        let message = match output.status.code() {
-            Some(code) => format!("{what} failed in WSL (exit code {code})"),
-            None => format!("{what} was stopped in WSL"),
-        };
-        return Err(InstallError {
-            message,
-            log: (!log.trim().is_empty()).then_some(log),
-        });
-    }
-    match inspect_pi().await {
-        Ok(Some(info)) => Ok(info),
-        Ok(None) => Err(InstallError {
-            message: format!("{what} finished in WSL, but Piron couldn't find pi afterwards."),
-            log: None,
-        }),
-        Err(e) => Err(InstallError {
-            message: format!("{what} finished in WSL, but checking pi's version failed: {e:#}"),
-            log: None,
-        }),
-    }
+    )
 }
 
 pub fn install_wsl() -> Result<()> {

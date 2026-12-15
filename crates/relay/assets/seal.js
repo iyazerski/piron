@@ -6,12 +6,10 @@ const Seal = (() => {
   const te = new TextEncoder();
   const td = new TextDecoder("utf-8", { fatal: true });
   const b64 = {
-    decode: s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)),
+    decode: s => Uint8Array.fromBase64(s, { alphabet: "base64url" }),
     encode: buf => {
-      let s = "";
-      // In chunks: spreading a message with photos would overflow the stack.
-      for (let i = 0, b = new Uint8Array(buf); i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-      return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+      return bytes.toBase64({ alphabet: "base64url", omitPadding: true });
     },
   };
   const join = (...parts) => {

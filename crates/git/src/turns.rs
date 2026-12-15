@@ -656,16 +656,15 @@ fn read_dir(dir: &Path) -> Result<Vec<PathBuf>> {
 
 fn usage(dir: &Path) -> Result<(u64, SystemTime)> {
     let (mut len, mut modified) = (0, SystemTime::UNIX_EPOCH);
-    let mut dirs = vec![dir.to_owned()];
-    while let Some(dir) = dirs.pop() {
-        for path in read_dir(&dir)? {
-            let meta = std::fs::symlink_metadata(&path)?;
-            if meta.is_dir() {
-                dirs.push(path);
-            } else {
-                len += meta.len();
-                modified = modified.max(meta.modified()?);
-            }
+    for entry in walkdir::WalkDir::new(dir)
+        .follow_root_links(false)
+        .min_depth(1)
+    {
+        let entry = entry?;
+        if !entry.file_type().is_dir() {
+            let meta = entry.metadata()?;
+            len += meta.len();
+            modified = modified.max(meta.modified()?);
         }
     }
     Ok((len, modified))

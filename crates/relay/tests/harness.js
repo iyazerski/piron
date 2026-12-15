@@ -17,7 +17,7 @@ export async function mountPhone({ url = "https://relay.example/#/", fetch, setu
     matchMedia: window.matchMedia.bind(window),
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
     setInterval: () => 0, clearInterval() {},
-    crypto, TextEncoder, TextDecoder, TextDecoderStream, btoa, atob, AbortSignal, AbortController, URL,
+    crypto, TextEncoder, TextDecoder, TextDecoderStream, AbortSignal, AbortController, URL,
     PROVIDER_MARKS: {},
   });
   runInContext(sealing, context);

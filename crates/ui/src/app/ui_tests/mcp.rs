@@ -293,7 +293,7 @@ fn mcp_settings_add_server_form_flow() {
                 .unwrap()
                 .error
                 .as_deref()
-                .is_some_and(|e| e.contains("unclosed double quote"))
+                .is_some_and(|e| e.contains("unclosed quote"))
         );
     });
 

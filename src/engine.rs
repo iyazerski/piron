@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use piron_engine::engine::{Config, Engine, SecretStore};
 use piron_engine::server;
 use tokio::signal::unix::{SignalKind, signal};
@@ -20,7 +20,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         .filter(|_| std::env::var_os("PIRON_DIR").is_none())
         .map(Path::to_owned);
     let config = Config {
-        pi: find_pi(&home, &agent_dir)?,
+        pi: piron_process::find_pi().context("can't find pi: install it from https://pi.dev")?,
         sessions_dir: agent_dir.join("sessions"),
         state_dir,
         idle: IDLE,
@@ -44,7 +44,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
             std::fs::File::create(&path).with_context(|| format!("opening {}", path.display()))?;
         match lock.try_lock() {
             Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => bail!("an engine is already running"),
+            Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!("an engine is already running"),
             Err(std::fs::TryLockError::Error(e)) => {
                 return Err(e).with_context(|| format!("locking {}", path.display()));
             }
@@ -89,24 +89,4 @@ fn extensions_dir(exe: &Path) -> Result<PathBuf> {
         .nth(2)
         .context("finding the target folder")?
         .join("pi"))
-}
-
-/// launchd has a short PATH; also check pi's installer locations.
-fn find_pi(home: &Path, agent_dir: &Path) -> Result<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let managed = [agent_dir.join("bin")];
-    let extra =
-        [".pi/agent/bin", ".local/bin", ".bun/bin", ".npm-global/bin"].map(|dir| home.join(dir));
-    let fixed = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
-    let candidates = std::env::split_paths(&path)
-        .chain(managed)
-        .chain(extra)
-        .chain(fixed);
-    for dir in candidates {
-        let pi = dir.join("pi");
-        if pi.is_file() {
-            return Ok(pi);
-        }
-    }
-    bail!("can't find pi: install it from https://pi.dev")
 }

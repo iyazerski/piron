@@ -19,7 +19,8 @@ anyhow.workspace = true
 piron-ui = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+nix = { workspace = true, features = ["poll"] }
+piron-process.workspace = true
 piron-engine = { path = "crates/engine" }
 tokio = { workspace = true, features = ["io-std"] }
 
@@ -56,11 +57,14 @@ libc = "0.2"
 linkify = "0.12"
 memchr = "2"
 rustc-hash = "2"
+shlex = "2"
 smallvec = "1"
+nix = { version = "0.32", features = ["user"] }
 notify = { version = "9", default-features = false }
 piron-git = { path = "crates/git" }
 piron-json-file = { path = "crates/json-file" }
 piron-pi = { path = "crates/pi" }
+piron-process = { path = "crates/process" }
 piron-prompt = { path = "crates/prompt" }
 piron-relay-proto = { path = "crates/relay-proto" }
 piron-ui = { path = "crates/ui" }
@@ -99,9 +103,11 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 unicode-segmentation = "1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
 web-push-native = { version = "0.6", default-features = false }
 webauthn-rs = "0.6"
 webpki-root-certs = "1"
+which = "8"
 windows-sys = { version = "0.101", features = ["Win32_System_Threading"] }
 
 # Cargo does not inherit Rune's patches. Keep them at the same revision as Rune.

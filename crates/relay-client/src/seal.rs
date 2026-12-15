@@ -55,7 +55,7 @@ pub struct Opened {
 }
 
 #[derive(Default)]
-pub struct Replays {
+pub(crate) struct Replays {
     by_time: BTreeSet<(u64, [u8; NONCE_LEN])>,
     nonces: FxHashSet<[u8; NONCE_LEN]>,
 }
@@ -79,7 +79,7 @@ impl<'de> Deserialize<'de> for Replays {
     }
 }
 
-pub fn new_secret() -> Result<String> {
+pub(crate) fn new_secret() -> Result<String> {
     Ok(B64.encode(random::<SECRET_LEN>()?))
 }
 
@@ -88,7 +88,7 @@ fn random<const N: usize>() -> Result<[u8; N]> {
     Ok(bytes.expose())
 }
 
-pub fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))

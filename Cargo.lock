@@ -3296,12 +3296,9 @@ dependencies = [
  "piron-pi",
  "piron-process",
  "piron-prompt",
- "piron-relay-proto",
+ "piron-relay-client",
  "plist",
- "ring",
  "rustc-hash 2.1.4",
- "rustls",
- "security-framework",
  "semver",
  "serde",
  "serde_json",
@@ -3398,6 +3395,26 @@ dependencies = [
  "web-push-native",
  "webauthn-rs",
  "webpki-root-certs",
+]
+
+[[package]]
+name = "piron-relay-client"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "futures-util",
+ "libc",
+ "piron-json-file",
+ "piron-relay-proto",
+ "ring",
+ "rustc-hash 2.1.4",
+ "rustls",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
 ]
 
 [[package]]

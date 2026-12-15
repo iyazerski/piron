@@ -1,4 +1,4 @@
-// Shared wire format and key derivation with crates/engine/src/seal.rs.
+// Shared wire format and key derivation with crates/relay-client/src/seal.rs.
 "use strict";
 
 const Seal = (() => {

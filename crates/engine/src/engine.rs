@@ -24,8 +24,6 @@ use crate::index::Index;
 use crate::login;
 use crate::pull_requests;
 use crate::quota;
-pub use crate::relay::SecretStore;
-use crate::relay::{Pairing, Phone, Phones};
 use crate::runtime::Runtime;
 use crate::settings::Settings;
 use crate::title::Titler;
@@ -38,6 +36,8 @@ use piron_pi::models::{Catalog, Sources};
 use piron_pi::sign_in::SignIn;
 use piron_pi::transcript::Transcripts;
 pub use piron_pi::{Composer, Delivery, Reply};
+use piron_relay_client::Client;
+pub use piron_relay_client::SecretStore;
 pub use process::{Dialog, Question};
 pub use queue::Queued;
 use sessions::follow;
@@ -102,12 +102,7 @@ struct Inner {
     index_save: tokio::sync::Mutex<()>,
     turns: Arc<Turns>,
     catalog: Catalog,
-    relay: Mutex<Option<AbortHandle>>,
-    phones: Arc<Phones>,
-    phone_links: Mutex<()>,
-    phone: watch::Sender<Option<Phone>>,
-    pairing_task: Mutex<Option<AbortHandle>>,
-    pairing: watch::Sender<Option<Pairing>>,
+    relay: Arc<Client>,
     /// The latest attachment cleanup; each waits for the one before, so they never race.
     cleanup: Mutex<Option<JoinHandle<()>>>,
     /// Each resource change rewrites pi's settings, so they run one at a time.
@@ -122,12 +117,6 @@ struct Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         self.watching.abort();
-        if let Some(relay) = self.relay.get_mut().ok().and_then(Option::take) {
-            relay.abort();
-        }
-        if let Some(pairing) = self.pairing_task.get_mut().ok().and_then(Option::take) {
-            pairing.abort();
-        }
     }
 }
 
@@ -264,7 +253,11 @@ impl Engine {
             agent,
             config.grace,
         )?;
-        let phones = Arc::new(Phones::new(config.state_dir.join("relay-replays"))?);
+        let relay = Arc::new(Client::new(
+            config.state_dir.clone(),
+            config.secrets,
+            crate::VERSION,
+        )?);
         // Following starts once the engine exists: inotify reports the writes made while
         // starting, and a weak reference made before the engine can't reach it.
         let (start, started) = oneshot::channel();
@@ -285,12 +278,7 @@ impl Engine {
             titler: Arc::new(Titler::new(config.pi.clone())),
             settings: Mutex::new(settings),
             index_save: tokio::sync::Mutex::default(),
-            relay: Mutex::default(),
-            phones,
-            phone_links: Mutex::default(),
-            phone: watch::channel(None).0,
-            pairing_task: Mutex::default(),
-            pairing: watch::channel(None).0,
+            relay,
             cleanup: Mutex::default(),
             resources: tokio::sync::Mutex::default(),
             mcp_servers: tokio::sync::Mutex::default(),
@@ -300,7 +288,7 @@ impl Engine {
             config,
         }));
         drop(start.send(Arc::downgrade(&engine.0)));
-        tokio::spawn(engine.clone().reconnect());
+        engine.relay().restore(engine.clone());
         Ok(engine)
     }
 
@@ -308,11 +296,14 @@ impl Engine {
         &self.0.config
     }
 
+    pub(crate) fn relay(&self) -> &Arc<Client> {
+        &self.0.relay
+    }
+
     pub async fn shutdown(&self) -> Result<()> {
         self.state().stopping = true;
         self.0.watching.abort();
-        self.stop_pairing();
-        self.disconnect();
+        self.relay().shutdown();
         self.0.jobs.shutdown().await;
         let cleanup = self
             .0

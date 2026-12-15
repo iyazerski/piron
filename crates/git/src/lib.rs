@@ -1,3 +1,5 @@
+pub mod turns;
+
 use std::path::Path;
 use std::process::Stdio;
 
@@ -53,7 +55,7 @@ fn git_command(cwd: &Path) -> Command {
 }
 
 /// Keep only the best matches, even when the checkout has millions of files.
-pub(crate) async fn search_files(cwd: &Path, query: &str) -> anyhow::Result<Vec<String>> {
+pub async fn search_files(cwd: &Path, query: &str) -> anyhow::Result<Vec<String>> {
     use std::collections::BTreeSet;
     use tokio::io::{AsyncBufReadExt, BufReader};
 

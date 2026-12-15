@@ -8,9 +8,9 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use crate::engine::{Engine, Queued, Status};
-use crate::live::Run;
 use crate::tools::{pending_input, strip_thinking, summary, turn_changes_of};
-use crate::transcript::{LATEST, Message, Window};
+use piron_pi::live::Run;
+use piron_pi::transcript::{LATEST, Message, Window};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

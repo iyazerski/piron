@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{Arguments, TOOL_CHARS, ToolState, tool_subject};
-use crate::text::{clipped, one_line};
+use crate::text::clipped;
+use piron_prompt::one_line;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

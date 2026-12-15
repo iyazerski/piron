@@ -1,6 +1,6 @@
 [package]
 name = "piron-engine"
-description = "Piron's engine: pi processes, the chat index, titles and deleting chats"
+description = "Chat orchestration, local state and desktop and phone APIs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,12 +16,12 @@ base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 libc.workspace = true
-memchr.workspace = true
+piron-git.workspace = true
 piron-json-file.workspace = true
+piron-pi.workspace = true
 piron-prompt.workspace = true
 piron-relay-proto.workspace = true
 plist.workspace = true
-pulldown-cmark.workspace = true
 ring.workspace = true
 rustc-hash.workspace = true
 rustls.workspace = true

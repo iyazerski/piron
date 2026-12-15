@@ -1,3 +1,9 @@
+mod commands;
+#[cfg(test)]
+mod tests;
+
+pub use commands::{Composer, Delivery, Reply};
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::jsonl::fix_surrogates;
+use piron_json_file::fix_surrogates;
 
 /// Backpressure stalls pi's stdout rather than growing the engine's memory.
 const EVENT_QUEUE: usize = 256;
@@ -56,6 +62,19 @@ struct Response {
     success: bool,
     data: Option<Value>,
     error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiMethod {
+    Select,
+    Confirm,
+    Input,
+    Editor,
+    Notify,
+    SetStatus,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -122,7 +141,7 @@ pub enum Event {
     },
     ExtensionUiRequest {
         id: String,
-        method: String,
+        method: UiMethod,
         title: Option<String>,
         message: Option<String>,
         options: Option<Vec<String>>,
@@ -134,6 +153,30 @@ pub enum Event {
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input<'a> {
+    User(i64),
+    Custom { kind: &'a str, timestamp: i64 },
+}
+
+impl Event {
+    /// Both edges matter: a session file write can race either event.
+    pub fn input(&self) -> Option<Input<'_>> {
+        let (Self::MessageStart { message } | Self::MessageEnd { message }) = self else {
+            return None;
+        };
+        let timestamp = message["timestamp"].as_i64()?;
+        match message["role"].as_str()? {
+            "user" => Some(Input::User(timestamp)),
+            "custom" => Some(Input::Custom {
+                kind: message["customType"].as_str()?,
+                timestamp,
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Pi {
@@ -178,12 +221,12 @@ impl Pi {
         Ok((pi, receiver))
     }
 
-    pub async fn ask(program: &Path, cwd: &Path, grace: Duration, command: Value) -> Result<Value> {
+    async fn ask(program: &Path, cwd: &Path, grace: Duration, command: Value) -> Result<Value> {
         let mut answers = Self::ask_all(program, cwd, grace, vec![command]).await?;
         Ok(answers.remove(0))
     }
 
-    pub async fn ask_all(
+    async fn ask_all(
         program: &Path,
         cwd: &Path,
         grace: Duration,
@@ -217,12 +260,12 @@ impl Pi {
         self.pid
     }
 
-    pub async fn call(&self, command: Value) -> Result<Value> {
+    async fn call(&self, command: Value) -> Result<Value> {
         self.call_checked(command, || Ok(())).await
     }
 
     /// Check cancellation under the stdin lock immediately before writing.
-    pub(crate) async fn call_checked(
+    async fn call_checked(
         &self,
         mut command: Value,
         check: impl FnOnce() -> Result<()>,
@@ -252,7 +295,7 @@ impl Pi {
         Ok(response.data.unwrap_or(Value::Null))
     }
 
-    pub async fn send(&self, record: &Value) -> Result<()> {
+    async fn send(&self, record: &Value) -> Result<()> {
         self.send_checked(record, || Ok(())).await
     }
 
@@ -274,11 +317,11 @@ impl Pi {
         if let Ok(status) = tokio::time::timeout(grace, graceful).await {
             return status;
         }
-        crate::runtime::kill_group(self.pid);
+        kill_group(self.pid);
         self.wait().await
     }
 
-    pub async fn wait(&self) -> Result<ExitStatus> {
+    async fn wait(&self) -> Result<ExitStatus> {
         let mut exit = self.exit.clone();
         let status = exit
             .wait_for(Option::is_some)
@@ -291,7 +334,7 @@ impl Pi {
 impl Drop for Pi {
     fn drop(&mut self) {
         if self.exit.borrow().is_none() {
-            crate::runtime::kill_group(self.pid);
+            kill_group(self.pid);
         }
     }
 }
@@ -306,7 +349,7 @@ async fn reap(mut child: Child, exited: watch::Sender<Option<Option<ExitStatus>>
     if let Some(pid) = pid
         && !status.as_ref().is_ok_and(ExitStatus::success)
     {
-        crate::runtime::kill_group(pid);
+        kill_group(pid);
     }
     exited.send_replace(Some(status.ok()));
 }
@@ -377,5 +420,15 @@ fn respond(pending: &Pending, record: &[u8]) {
         .and_then(|pending| pending.remove(id));
     if let Some(waiting) = waiting {
         let _ = waiting.send(response);
+    }
+}
+
+/// Stop the entire child process group, including any tools it started.
+pub fn kill_group(pid: u32) {
+    if let Ok(pid) = libc::pid_t::try_from(pid)
+        && pid > 0
+    {
+        // SAFETY: killpg only takes plain integers; pid > 0 never targets our own group.
+        unsafe { libc::killpg(pid, libc::SIGKILL) };
     }
 }

@@ -12,9 +12,9 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use uuid::Uuid;
 
-use crate::index;
-use crate::jsonl::fix_surrogates;
-use crate::transcript::Image;
+use piron_json_file::fix_surrogates;
+use piron_pi::Image;
+use piron_pi::session;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,7 +167,7 @@ pub(crate) fn cleanup(
     }
     let prefix = format!("{}/", root.display());
     let mut buf = Vec::new();
-    for path in index::session_files(sessions)? {
+    for path in session::files(sessions)? {
         let mut reader = BufReader::with_capacity(
             64 << 10,
             File::open(&path).with_context(|| format!("reading {}", path.display()))?,

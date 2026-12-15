@@ -3,11 +3,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use chrono::Utc;
-use serde_json::json;
 
 use super::{Draft, Engine, State};
 use crate::attachments;
-use crate::pi::Pi;
+use piron_pi::Pi;
 
 impl Engine {
     /// Keep a new chat as a draft until pi writes its first message.
@@ -35,15 +34,7 @@ impl Engine {
                 return Err(e);
             }
         };
-        let path = async {
-            let session = pi.call(json!({"type": "get_state"})).await?;
-            session["sessionFile"]
-                .as_str()
-                .map(PathBuf::from)
-                .context("pi didn't name the new chat's session file")
-        }
-        .await;
-        let path = match path {
+        let path = match pi.session_file().await {
             Ok(path) => path,
             Err(e) => {
                 drop(pi.stop(self.0.config.grace).await);
@@ -120,11 +111,7 @@ impl Engine {
         let Some(pi) = pi else {
             return Ok(());
         };
-        let session = pi.call(json!({"type": "get_state"})).await?;
-        if session["sessionName"]
-            .as_str()
-            .is_some_and(|name| !name.is_empty())
-        {
+        if pi.has_name().await? {
             return Ok(());
         }
         self.set_title(id, &pi, title).await
@@ -143,8 +130,7 @@ impl Engine {
     }
 
     async fn set_title(&self, id: &str, pi: &Pi, title: &str) -> Result<()> {
-        pi.call(json!({"type": "set_session_name", "name": title}))
-            .await?;
+        pi.rename(title).await?;
         let mut state = self.state();
         let State { index, chats, .. } = &mut *state;
         if let Some(chat) = chats.get_mut(id) {
@@ -208,7 +194,7 @@ impl Engine {
         // Copying a large session takes a while; other chats keep the state lock meanwhile.
         let (sessions, dest) = (self.0.config.sessions_dir.clone(), cwd.to_owned());
         let (copy, target) = tokio::task::spawn_blocking(move || {
-            crate::session::relocate(&source, &sessions, &dest)
+            piron_pi::session::relocate(&source, &sessions, &dest)
         })
         .await??;
         {

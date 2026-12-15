@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use piron_engine::engine::{Status, View};
-use piron_engine::transcript::{Part, Role, Window};
+use piron_pi::transcript::{Part, Role, Window};
 use serde_json::json;
 
 use super::{engine, job, job_alert, last_prompt, view_until};

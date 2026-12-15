@@ -14,10 +14,9 @@ use crate::attachments::Attachment;
 use crate::engine::{
     ChatInfo, Composer, Config, Delivery, Dialog, Engine, JobRequest, Question, Reply, Status,
 };
-use crate::models::Model;
-use crate::repo;
-use crate::transcript::{LATEST, Message, Part, Role, Window};
-use crate::turns::Counts;
+use piron_git::turns::Counts;
+use piron_pi::models::Model;
+use piron_pi::transcript::{LATEST, Message, Part, Role, Window};
 
 const DEFAULT_CHATS: usize = 50;
 const MAX_CHATS: usize = 500;
@@ -260,7 +259,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             };
             let files = tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                repo::search_files(&cwd, &args.query),
+                piron_git::search_files(&cwd, &args.query),
             )
             .await
             .context("File search timed out")??;
@@ -411,14 +410,14 @@ struct SignInArgs {
 #[serde(deny_unknown_fields)]
 struct SignInTargetArgs {
     #[serde(default)]
-    target: crate::sign_in::Target,
+    target: piron_pi::sign_in::Target,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswerArgs {
     #[serde(default)]
-    target: crate::sign_in::Target,
+    target: piron_pi::sign_in::Target,
     prompt: String,
     value: String,
 }
@@ -427,7 +426,7 @@ struct AnswerArgs {
 #[serde(deny_unknown_fields)]
 struct AttemptArgs {
     #[serde(default)]
-    target: crate::sign_in::Target,
+    target: piron_pi::sign_in::Target,
     attempt: u64,
 }
 
@@ -786,7 +785,7 @@ async fn composer_info(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value
         None => (args.project, None),
     };
     let checkout = match &cwd {
-        Some(cwd) => repo::checkout(cwd).await,
+        Some(cwd) => piron_git::checkout(cwd).await,
         None => None,
     };
     let mut answer = composer.as_ref().map_or_else(|| json!({}), settings);

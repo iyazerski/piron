@@ -4,7 +4,7 @@ use serde::Serialize;
 use super::send::Prompt;
 use super::{Chat, Delivery, Engine};
 use crate::attachments::Attachment;
-use crate::skills;
+use piron_pi::skills;
 
 /// Include image payloads in the queue's memory budget.
 const MAX_BYTES: usize = 12 * 1024 * 1024;

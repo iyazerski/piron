@@ -2,7 +2,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::time::Duration;
 
-use piron_engine::pi::{Options, Pi, Session};
+use super::{Options, Pi, Session};
 use serde_json::json;
 
 const GRACE: Duration = Duration::from_secs(5);

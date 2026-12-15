@@ -32,9 +32,9 @@ use crate::notify::Changes;
 use crate::power;
 use crate::seal::{self, Keys, Opened, Purpose, Replays};
 use crate::settings::Notify;
-use crate::text::one_line;
 use crate::tools::{self, Tool};
-use crate::transcript::{self, Part, Window};
+use piron_pi::transcript::{self, Part, Window};
+use piron_prompt::one_line;
 
 /// The relay answers every ping, so this is two missed pongs.
 const SILENCE_LIMIT: Duration = Duration::from_secs(30);

@@ -1,15 +1,21 @@
 use std::io::Write;
 use std::path::Path;
-use std::sync::Arc;
 
-use piron_engine::live::Live;
-use piron_engine::pi::Event;
-use piron_engine::transcript::{
-    Image, MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window,
-};
+use piron_pi::live::Live;
+use piron_pi::transcript::{MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window};
+use piron_pi::{Event, Image};
 use serde_json::{Value, json};
 
 const HEADER: &str = r#"{"type":"session","version":3,"id":"s1","timestamp":"2026-05-01T10:00:00.000Z","cwd":"/tmp"}"#;
+
+fn streaming_tail(messages: impl IntoIterator<Item = Value>, streaming: Value) -> Live {
+    let mut live = Live::new();
+    for message in messages {
+        live.apply(Event::MessageEnd { message });
+    }
+    live.apply(Event::MessageStart { message: streaming });
+    live
+}
 
 fn append(path: &Path, entries: &[Value]) {
     let mut file = std::fs::OpenOptions::new()
@@ -150,7 +156,7 @@ fn details_follow_final_answers_on_the_current_branch_but_count_all_compactions(
     }
     assert_eq!(
         transcripts
-            .page(Some(&path), Tail::default(), &Window::Latest(40))
+            .page(Some(&path), &Tail::default(), &Window::Latest(40))
             .unwrap()
             .messages
             .len(),
@@ -196,7 +202,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     );
     let mut transcripts = Transcripts::default();
     let original = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     let mut live = Live::new();
     for event in [
@@ -212,14 +218,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         live.apply(serde_json::from_value::<Event>(event).unwrap());
     }
     let running = transcripts
-        .page(
-            Some(&path),
-            Tail {
-                calls: Some(live.calls()),
-                ..Tail::default()
-            },
-            &Window::Latest(40),
-        )
+        .page(Some(&path), live.tail(), &Window::Latest(40))
         .unwrap();
     let Part::Tool { calls, state, .. } = &running.messages[1].parts[0] else {
         panic!("expected a tool")
@@ -236,7 +235,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     assert_eq!(calls[1].error.as_deref(), Some("permission denied"));
     assert_eq!(
         transcripts
-            .page(Some(&path), Tail::default(), &Window::Latest(40))
+            .page(Some(&path), &Tail::default(), &Window::Latest(40))
             .unwrap(),
         original,
         "live overlays must not alter the cached page"
@@ -261,11 +260,18 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     live.apply(Event::MessageEnd {
         message: result.clone(),
     });
-    assert!(live.calls().is_empty(), "the result replaces live metadata");
+    let completed = transcripts
+        .page(Some(&path), live.tail(), &Window::Latest(40))
+        .unwrap();
     append(&path, &[message("r1", Some("a1"), result)]);
     let saved = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
+    assert_eq!(
+        shown(&completed),
+        shown(&saved),
+        "the result replaces live metadata"
+    );
     assert_eq!(saved.messages[1].ended_at, 3);
     let Part::Tool { calls, state, .. } = &saved.messages[1].parts[0] else {
         panic!("expected a tool")
@@ -296,7 +302,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     assert_eq!(calls[0].duration_ms, Some(10.0));
     assert_eq!(calls[4].subject.as_deref(), Some("cargo check"));
     let reopened = Transcripts::default()
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     assert_eq!(saved, reopened);
 }
@@ -340,7 +346,7 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
     );
     let mut transcripts = Transcripts::default();
     let page = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     let Part::Tool { calls, .. } = &page.messages[1].parts[0] else {
         panic!("expected a tool")
@@ -443,7 +449,7 @@ fn a_transcript_follows_the_leafs_branch_and_groups_turns() {
 
     let mut transcripts = Transcripts::default();
     let page = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     assert_eq!(
         shown(&page),
@@ -510,7 +516,7 @@ fn a_transcript_follows_the_leafs_branch_and_groups_turns() {
 
     append(&path, &[message("u3", Some("a3"), user("next", 11))]);
     let page = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(2))
+        .page(Some(&path), &Tail::default(), &Window::Latest(2))
         .unwrap();
     assert_eq!((page.total, page.older()), (7, 5));
     assert_eq!(shown(&page)[1].2, [text("next")]);
@@ -521,16 +527,16 @@ fn a_transcript_follows_the_leafs_branch_and_groups_turns() {
     };
     append(&path, &[message("u4", Some("u3"), user("more", 12))]);
     let page = transcripts
-        .page(Some(&path), Tail::default(), &from("u3", 0))
+        .page(Some(&path), &Tail::default(), &from("u3", 0))
         .unwrap();
     let ids: Vec<&str> = page.messages.iter().map(|m| m.id.as_str()).collect();
     assert_eq!((ids, page.older()), (vec!["u3", "u4"], 6));
     let page = transcripts
-        .page(Some(&path), Tail::default(), &from("u3", 2))
+        .page(Some(&path), &Tail::default(), &from("u3", 2))
         .unwrap();
     assert_eq!((page.messages.len(), page.older()), (4, 4));
     let page = transcripts
-        .page(Some(&path), Tail::default(), &from("nope", 2))
+        .page(Some(&path), &Tail::default(), &from("nope", 2))
         .unwrap();
     assert_eq!((page.messages.len(), page.older()), (8, 0));
 }
@@ -563,7 +569,7 @@ fn a_compaction_the_agent_works_on_after_stays_in_its_turn() {
         ],
     );
     let page = Transcripts::default()
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     assert_eq!(
         shown(&page),
@@ -600,16 +606,8 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
     let streaming = json!({"role": "assistant", "timestamp": 1777629600003_i64,
         "content": [{"type": "text", "text": "Checking the failure."}]});
     let output = json!({"role": "toolResult", "toolCallId": "c1", "content": [], "timestamp": 1777629600003_i64});
-    let messages = [
-        Arc::new(result),
-        Arc::new(first.clone()),
-        Arc::new(output.clone()),
-    ];
-    let tail = Tail {
-        messages: &messages,
-        streaming: Some(&streaming),
-        ..Tail::default()
-    };
+    let pending = streaming_tail([result, first.clone(), output.clone()], streaming);
+    let tail = pending.tail();
     let mut transcripts = Transcripts::default();
     let before = transcripts
         .page(Some(&path), tail, &Window::Latest(40))
@@ -634,7 +632,7 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
     assert_eq!(written.messages[0].id, "job");
     assert_eq!(written.messages[1].id, "a1");
     let restored = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     assert_eq!(restored.messages.len(), 2);
     assert_eq!(restored.messages[0], written.messages[0]);
@@ -656,17 +654,8 @@ fn the_live_tail_adds_what_the_file_lacks_to_the_running_turn() {
     );
     let second = json!({"role": "assistant", "stopReason": "toolUse", "timestamp": 5, "content": [bash("c2", "make")]});
     let streaming = json!({"role": "assistant", "stopReason": "pending", "timestamp": 6, "content": [{"type": "text", "text": "Buil"}]});
-    let messages = [
-        Arc::new(user("go", 2)),
-        Arc::new(first),
-        Arc::new(result),
-        Arc::new(second),
-    ];
-    let tail = Tail {
-        messages: &messages,
-        streaming: Some(&streaming),
-        ..Tail::default()
-    };
+    let pending = streaming_tail([user("go", 2), first, result, second], streaming);
+    let tail = pending.tail();
 
     let mut transcripts = Transcripts::default();
     let page = transcripts
@@ -710,7 +699,7 @@ fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching
     );
     let mut transcripts = Transcripts::default();
     let idle = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     assert_eq!(idle.messages.len(), 3);
     assert_eq!(idle.messages[2].role, Role::System);
@@ -720,10 +709,7 @@ fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching
     let live = transcripts
         .page(
             Some(&path),
-            Tail {
-                streaming: Some(&streaming),
-                ..Tail::default()
-            },
+            streaming_tail([], streaming).tail(),
             &Window::Latest(40),
         )
         .unwrap();
@@ -741,7 +727,7 @@ fn cached_branch_merges_trailing_compaction_with_live_tail_and_handles_branching
         )],
     );
     let branched = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     assert_eq!(
         shown(&branched),
@@ -766,14 +752,16 @@ fn extension_arguments_do_not_hide_the_assistant_reply() {
         {"type":"toolCall", "id":"c1", "name":"run", "arguments":{"command":["cargo", "test"]}}
     ]});
     let mut transcripts = Transcripts::default();
-    let tail = Tail {
-        streaming: Some(&reply),
-        ..Tail::default()
-    };
-    let live = transcripts.page(None, tail, &Window::Latest(1)).unwrap();
+    let live = transcripts
+        .page(
+            None,
+            streaming_tail([], reply.clone()).tail(),
+            &Window::Latest(1),
+        )
+        .unwrap();
     append(&path, &[message("a1", None, reply)]);
     let saved = transcripts
-        .page(Some(&path), Tail::default(), &Window::Latest(1))
+        .page(Some(&path), &Tail::default(), &Window::Latest(1))
         .unwrap();
     for page in [live, saved] {
         assert_eq!(page.messages[0].parts[0], text("Checking."));
@@ -805,7 +793,7 @@ fn tool_subjects_keep_whole_commands_with_line_breaks_up_to_a_cap() {
         ],
     );
     let page = Transcripts::default()
-        .page(Some(&path), Tail::default(), &Window::Latest(40))
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
         .unwrap();
     let subjects: Vec<&str> = page.messages[1]
         .parts

@@ -8,6 +8,38 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+/// Replace lone JSON surrogate escapes in place; JSON.stringify emits them but serde rejects them.
+pub fn fix_surrogates(buf: &mut [u8]) {
+    let hex = |buf: &[u8], at: usize| -> Option<u16> {
+        let digits = std::str::from_utf8(buf.get(at..at + 4)?).ok()?;
+        u16::from_str_radix(digits, 16).ok()
+    };
+    let escape = |buf: &[u8], at: usize| -> Option<u16> {
+        (buf.get(at..at + 2)? == b"\\u").then(|| hex(buf, at + 2))?
+    };
+    let mut i = 0;
+    while i < buf.len()
+        && let Some(offset) = memchr::memchr(b'\\', &buf[i..])
+    {
+        i += offset;
+        let Some(unit) = escape(buf, i) else {
+            // Another escape, like `\\`, whose second byte mustn't start one.
+            i += 2;
+            continue;
+        };
+        let paired = (0xD800..0xDC00).contains(&unit)
+            && escape(buf, i + 6).is_some_and(|low| (0xDC00..0xE000).contains(&low));
+        if paired {
+            i += 12;
+        } else {
+            if (0xD800..0xE000).contains(&unit) {
+                buf[i + 2..i + 6].copy_from_slice(b"fffd");
+            }
+            i += 6;
+        }
+    }
+}
+
 pub fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -72,4 +104,19 @@ fn save_with(path: &Path, write_fn: impl FnOnce(&mut std::fs::File) -> Result<()
         drop(std::fs::remove_file(&tmp));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fix_surrogates;
+
+    #[test]
+    fn fix_surrogates_replaces_lone_surrogates_and_handles_trailing_backslash() {
+        let mut buf = br#"{"a":"\\ud83d","b":"\ud83d\ude00","c":"\ud83d","d":"\"#.to_vec();
+        fix_surrogates(&mut buf);
+        assert_eq!(
+            std::str::from_utf8(&buf).unwrap(),
+            r#"{"a":"\\ud83d","b":"\ud83d\ude00","c":"\ufffd","d":"\"#
+        );
+    }
 }

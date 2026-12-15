@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde_json::Value;
 
 use super::Engine;
-use crate::transcript::{Page, Part, Role, Window};
+use piron_pi::transcript::{Page, Part, Role, Window};
 
 const CHAT_TERMS: usize = 16;
 const MAX_TERMS: usize = 64;

@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use piron_engine::engine::{AlertKind, ChatInfo, Delivery, Status};
-use piron_engine::transcript::{Part, Role, ToolState, Window};
+use piron_pi::transcript::{Part, Role, ToolState, Window};
 use serde_json::json;
 
 use super::{all_exited, append, engine, last_prompt, tool, until};

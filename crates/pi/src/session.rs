@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -9,15 +9,51 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::jsonl::{self, Mark, Reopen, fix_surrogates, open, read_header, read_line};
-use crate::skills;
-use crate::text::one_line;
+use crate::jsonl::{self, Mark, Reopen, open, read_header, read_line};
+use crate::{Spent, skills};
+use piron_json_file::fix_surrogates;
+use piron_prompt::one_line;
 
 const PREVIEW_CHARS: usize = 200;
 
+pub fn is_session_file(sessions_dir: &Path, path: &Path) -> bool {
+    let folder = path.parent();
+    folder.and_then(Path::parent) == Some(sessions_dir)
+        && path.extension().is_some_and(|ext| ext == "jsonl")
+}
+
+pub fn files(sessions_dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let reading = || format!("reading {}", sessions_dir.display());
+    let dirs = match std::fs::read_dir(sessions_dir) {
+        Ok(dirs) => dirs,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(files),
+        Err(e) => return Err(e).with_context(reading),
+    };
+    for dir in dirs {
+        let dir = dir.with_context(reading)?;
+        if !dir.file_type().with_context(reading)?.is_dir() {
+            continue;
+        }
+        let entries = match std::fs::read_dir(dir.path()) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e).with_context(reading),
+        };
+        for entry in entries {
+            let path = entry.with_context(reading)?.path();
+            if path.extension().is_some_and(|ext| ext == "jsonl") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Keep the source until the caller has indexed the destination and removed all copies.
 /// The copy is unpublished: the caller persists it to the returned path when it can index it at once.
-pub(crate) fn relocate(
+pub fn relocate(
     path: &Path,
     sessions: &Path,
     cwd: &Path,
@@ -73,20 +109,6 @@ pub struct Summary {
     #[serde(default)]
     pub spent: Spent,
     progress: Progress,
-}
-
-/// Include tool, compaction, branch-summary and explicit usage entries, not just assistant answers.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct Spent {
-    pub tokens: u64,
-    pub cost: f64,
-}
-
-impl Spent {
-    fn add(&mut self, usage: &Usage) {
-        self.tokens += usage.token_sum();
-        self.cost += usage.cost.total;
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,7 +282,8 @@ impl Summary {
 
     fn add_usage(&mut self, usage: Option<&Usage>) {
         if let Some(usage) = usage {
-            self.spent.add(usage);
+            self.spent.tokens += usage.token_sum();
+            self.spent.cost += usage.cost.total;
         }
     }
 

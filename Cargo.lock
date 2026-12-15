@@ -3284,17 +3284,17 @@ dependencies = [
  "dispatch2",
  "futures-util",
  "libc",
- "memchr",
  "notify",
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-core-services",
  "objc2-io-kit",
+ "piron-git",
  "piron-json-file",
+ "piron-pi",
  "piron-prompt",
  "piron-relay-proto",
  "plist",
- "pulldown-cmark",
  "ring",
  "rustc-hash 2.1.4",
  "rustls",
@@ -3312,12 +3312,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "piron-git"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "piron-json-file",
+ "serde",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "piron-json-file"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "memchr",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "piron-pi"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "libc",
+ "memchr",
+ "piron-json-file",
+ "piron-prompt",
+ "pulldown-cmark",
+ "rustc-hash 2.1.4",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]

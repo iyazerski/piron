@@ -8,11 +8,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, stream};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tokio::process::Command;
 use url::Url;
 
-use crate::transcript::PullRequest;
+use piron_pi::transcript::{PrState, PullRequest};
 
 /// Details refresh every 15 seconds while a chat works, and on every chat change.
 const OPEN_FOR: Duration = Duration::from_secs(60);
@@ -20,15 +20,6 @@ const OPEN_FOR: Duration = Duration::from_secs(60);
 const UNKNOWN_FOR: Duration = Duration::from_secs(5 * 60);
 const TIMEOUT: Duration = Duration::from_secs(10);
 const AT_ONCE: usize = 4;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PrState {
-    Open,
-    Draft,
-    Merged,
-    Closed,
-}
 
 #[derive(Debug)]
 pub(crate) struct States {

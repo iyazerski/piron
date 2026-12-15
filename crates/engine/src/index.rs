@@ -9,7 +9,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
-use crate::session::{Freshness, Summary};
+use piron_pi::session::{Freshness, Summary};
 
 /// The saved index's format. A file in any other format is ignored, and the
 /// index is built again from the session files.
@@ -92,7 +92,7 @@ impl Index {
     }
 
     pub fn refresh(&mut self, sessions_dir: &Path) -> Result<Vec<PathBuf>> {
-        let files = session_files(sessions_dir)?;
+        let files = piron_pi::session::files(sessions_dir)?;
         let mut changed: Vec<PathBuf> = self
             .sessions
             .keys()
@@ -249,41 +249,6 @@ fn select_newest(
             interrupted.remove(&winner.id);
         }
     }
-}
-
-pub fn is_session_file(sessions_dir: &Path, path: &Path) -> bool {
-    let folder = path.parent();
-    folder.and_then(Path::parent) == Some(sessions_dir)
-        && path.extension().is_some_and(|ext| ext == "jsonl")
-}
-
-pub(crate) fn session_files(sessions_dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-    let reading = || format!("reading {}", sessions_dir.display());
-    let dirs = match std::fs::read_dir(sessions_dir) {
-        Ok(dirs) => dirs,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(files),
-        Err(e) => return Err(e).with_context(reading),
-    };
-    for dir in dirs {
-        let dir = dir.with_context(reading)?;
-        if !dir.file_type().with_context(reading)?.is_dir() {
-            continue;
-        }
-        let entries = match std::fs::read_dir(dir.path()) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(e).with_context(reading),
-        };
-        for entry in entries {
-            let path = entry.with_context(reading)?.path();
-            if path.extension().is_some_and(|ext| ext == "jsonl") {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    Ok(files)
 }
 
 fn read_summaries(paths: &[PathBuf]) -> Vec<Result<Option<Summary>>> {

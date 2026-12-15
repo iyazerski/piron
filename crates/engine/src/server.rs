@@ -202,7 +202,7 @@ fn subscribe(
             #[serde(deny_unknown_fields)]
             struct SignInArgs {
                 #[serde(default)]
-                target: crate::sign_in::Target,
+                target: piron_pi::sign_in::Target,
             }
             let args: SignInArgs =
                 serde_json::from_value(if args.is_null() { json!({}) } else { args })

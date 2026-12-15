@@ -1,7 +1,7 @@
 mod details;
 mod nested;
 
-pub use details::{Details, PullRequest};
+pub use details::{Details, PrState, PullRequest};
 
 pub use nested::NestedCall;
 pub(crate) use nested::{merge as merge_calls, progress as call_progress};
@@ -23,9 +23,10 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::jsonl::{self, Mark, Reopen, fix_surrogates, read_header, read_line};
-use crate::skills;
+use crate::jsonl::{self, Mark, Reopen, read_header, read_line};
 use crate::text::clipped;
+use crate::{Image, skills};
+use piron_json_file::fix_surrogates;
 
 const MAX_FILES: usize = 8;
 /// Covers about 99% of real bash commands; longer ones are mostly heredocs writing files.
@@ -122,20 +123,14 @@ pub struct ToolOutput {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Image {
-    pub mime_type: String,
-    pub data: String,
-}
-
 pub const MAX_OUTPUT: usize = 1 << 20;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Tail<'a> {
-    pub messages: &'a [Arc<Value>],
-    pub streaming: Option<&'a Value>,
-    pub calls: Option<&'a HashMap<String, Vec<NestedCall>>>,
+/// A snapshot of the events that can still be ahead of the session file.
+#[derive(Debug, Clone, Default)]
+pub struct Tail {
+    pub(crate) messages: Vec<Arc<Value>>,
+    pub(crate) streaming: Option<Arc<Value>>,
+    pub(crate) calls: HashMap<String, Vec<NestedCall>>,
 }
 
 pub const LATEST: usize = 40;
@@ -170,7 +165,7 @@ pub struct Transcripts {
 
 impl Transcripts {
     /// Deduplicate file and live messages by role, timestamp and tool-call id.
-    pub fn page(&mut self, path: Option<&Path>, tail: Tail, window: &Window) -> Result<Page> {
+    pub fn page(&mut self, path: Option<&Path>, tail: &Tail, window: &Window) -> Result<Page> {
         match path {
             Some(path) => self.scan(path)?.page(path, tail, window),
             None => Scan::default().page(Path::new(""), tail, window),
@@ -613,11 +608,11 @@ impl Scan {
         Ok(())
     }
 
-    fn page(&mut self, path: &Path, tail: Tail, window: &Window) -> Result<Page> {
+    fn page(&mut self, path: &Path, tail: &Tail, window: &Window) -> Result<Page> {
         // The file can be any number of entries ahead of the events.
         let is_unwritten =
             |m: &Value| Stamp::of(m).is_none_or(|stamp| !self.branch.written.contains(&stamp));
-        let streaming = tail.streaming.filter(|m| is_unwritten(m));
+        let streaming = tail.streaming.as_deref().filter(|m| is_unwritten(m));
         let live: Vec<&Value> = tail
             .messages
             .iter()
@@ -718,9 +713,8 @@ impl Scan {
             let (_, &mut cutoff, _) = ticks.select_nth_unstable(evict);
             self.rendered.retain(|_, (tick, _)| *tick >= cutoff);
         }
-        if let Some(live) = tail.calls
-            && !live.is_empty()
-        {
+        let live = &tail.calls;
+        if !live.is_empty() {
             for message in &mut messages {
                 let has_live = message
                     .parts
@@ -1075,7 +1069,7 @@ struct FullMessage {
     cancelled: bool,
 }
 
-pub fn running_tool(tool: &Value) -> ToolOutput {
+pub(crate) fn running_tool(tool: &Value) -> ToolOutput {
     let partial = &tool["partialResult"];
     let (text, images) = output(&partial["content"]);
     let (text, truncated) = capped(text);

@@ -11,6 +11,7 @@ use serde_json::Value;
 use tokio::process::Command;
 
 use crate::settings::Settings;
+use piron_pi::packages::Installation;
 
 /// Cua Driver's permission guide waits for the user to flip both switches.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -225,12 +226,6 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
     (extensions, env)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolContext {
-    pub pi: PathBuf,
-    pub agent_dir: PathBuf,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentTool {
@@ -282,7 +277,7 @@ pub struct ToolStatuses {
 }
 
 /// Check every agent tool independently so one failing probe doesn't hide the others.
-pub async fn statuses(ctx: &ToolContext) -> ToolStatuses {
+pub async fn statuses(ctx: &Installation) -> ToolStatuses {
     let mut out = ToolStatuses::default();
     #[cfg(target_os = "macos")]
     let (web, browser, computer) = tokio::join!(
@@ -366,9 +361,9 @@ pub enum Setup {
 }
 
 #[derive(Debug)]
-pub(crate) struct CommandFailed {
+struct CommandFailed {
     status: ExitStatus,
-    pub(crate) log: String,
+    log: String,
 }
 
 impl fmt::Display for CommandFailed {
@@ -435,7 +430,7 @@ struct CuaUpdateCheck {
 }
 
 impl AgentTool {
-    pub async fn status(self, ctx: &ToolContext) -> Result<Status> {
+    pub async fn status(self, ctx: &Installation) -> Result<Status> {
         match self {
             Self::Web => Ok(web_status(&ctx.agent_dir)),
             Self::Browser => {
@@ -463,7 +458,7 @@ impl AgentTool {
         }
     }
 
-    pub async fn set_up(self, ctx: &ToolContext) -> Setup {
+    pub async fn set_up(self, ctx: &Installation) -> Setup {
         match self.try_set_up(ctx).await {
             Ok(setup) => setup,
             Err(e) => {
@@ -473,12 +468,12 @@ impl AgentTool {
         }
     }
 
-    async fn try_set_up(self, ctx: &ToolContext) -> Result<Setup> {
+    async fn try_set_up(self, ctx: &Installation) -> Result<Setup> {
         let (command, installer) = match self {
             Self::Web => {
                 let mut status = web_status(&ctx.agent_dir);
                 if status == Status::Missing {
-                    run(pi_command(ctx).args(["install", WEB_ACCESS_SOURCE]))
+                    run(&mut ctx.install(WEB_ACCESS_SOURCE)?)
                         .await
                         .context("pi install npm:pi-web-access failed")?;
                     status = web_status(&ctx.agent_dir);
@@ -563,7 +558,7 @@ impl AgentTool {
         Ok(Setup::Done(status))
     }
 
-    async fn installed_version(self, ctx: &ToolContext) -> Option<String> {
+    async fn installed_version(self, ctx: &Installation) -> Option<String> {
         match self {
             Self::Web => find_web_package(&ctx.agent_dir)?.version(&ctx.agent_dir),
             Self::Browser => cli_version("browse").await,
@@ -571,7 +566,7 @@ impl AgentTool {
         }
     }
 
-    pub async fn check_update(self, ctx: &ToolContext, force: bool) -> UpdateCheck {
+    pub async fn check_update(self, ctx: &Installation, force: bool) -> UpdateCheck {
         match self {
             Self::Web => check_web_update(&ctx.agent_dir).await,
             Self::Browser => {
@@ -640,7 +635,7 @@ impl AgentTool {
         }
     }
 
-    pub async fn update(self, ctx: &ToolContext) -> UpdateOutcome {
+    pub async fn update(self, ctx: &Installation) -> UpdateOutcome {
         match self.try_update(ctx).await {
             Ok(outcome) => outcome,
             Err(e) => {
@@ -650,12 +645,12 @@ impl AgentTool {
         }
     }
 
-    async fn try_update(self, ctx: &ToolContext) -> Result<UpdateOutcome> {
+    async fn try_update(self, ctx: &Installation) -> Result<UpdateOutcome> {
         match self {
             Self::Web => {
                 let pkg = installed_web_package(&ctx.agent_dir)
                     .context("pi-web-access isn't installed")?;
-                run(pi_command(ctx).args(["update", &pkg.source]))
+                run(&mut ctx.update(&pkg.source)?)
                     .await
                     .context("pi-web-access update failed")?;
             }
@@ -709,12 +704,6 @@ struct WebPackage {
 enum WebPackageKind {
     Npm { pinned: bool },
     Git { rel_path: PathBuf },
-}
-
-pub(crate) fn pi_command(ctx: &ToolContext) -> Command {
-    let mut cmd = Command::new(&ctx.pi);
-    cmd.env("PI_CODING_AGENT_DIR", &ctx.agent_dir);
-    cmd
 }
 
 impl WebPackage {
@@ -925,7 +914,26 @@ fn on_path(command: &str) -> Option<PathBuf> {
         .find(|program| is_executable(program))
 }
 
-pub(crate) async fn run(command: &mut Command) -> Result<String> {
+pub(crate) async fn run_package(mut command: Command, what: &str) -> Result<()> {
+    run(&mut command)
+        .await
+        .map(drop)
+        .map_err(|e| failure(e, what))
+}
+
+/// pi's own reason, which is its last line, such as `Error: Path does not exist: …`.
+fn failure(e: anyhow::Error, what: &str) -> anyhow::Error {
+    let reason = e
+        .downcast_ref::<CommandFailed>()
+        .and_then(|failed| failed.log.lines().rev().find(|l| !l.trim().is_empty()))
+        .map(|line| line.trim().trim_start_matches("Error: "));
+    match reason {
+        Some(reason) => anyhow::anyhow!("{what}: {reason}"),
+        None => anyhow::anyhow!("{what}: {e:#}"),
+    }
+}
+
+async fn run(command: &mut Command) -> Result<String> {
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -979,9 +987,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        AgentTool, Status, ToolContext, ToolErrors, ToolStatuses, WebPackageKind, find_web_package,
-        parse_browse_available, parse_cua_permissions, parse_github_release_tag, parse_version,
-        parse_web_access_source, web_status,
+        AgentTool, Installation, Status, ToolErrors, ToolStatuses, WebPackageKind,
+        find_web_package, parse_browse_available, parse_cua_permissions, parse_github_release_tag,
+        parse_version, parse_web_access_source, web_status,
     };
 
     #[test]
@@ -1067,7 +1075,7 @@ mod tests {
     #[tokio::test]
     async fn web_status_finds_git_prefixed_https_installs() {
         let dir = tempfile::tempdir().unwrap();
-        let ctx = ToolContext {
+        let ctx = Installation {
             pi: PathBuf::new(),
             agent_dir: dir.path().to_owned(),
         };

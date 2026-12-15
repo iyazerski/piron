@@ -164,7 +164,7 @@ def setup(command):
 
     def reply(answer):
         notify({"pironSetup": answer})
-        respond(command)
+        respond(command, {"disposition": "handled"})
 
     def ask_value(kind, message):
         asked = {"pironSignIn": {"prompt": {"type": kind, "message": message}}}
@@ -358,6 +358,12 @@ def now():
 
 
 def prompt(command):
+    global NAME
+    if command["message"] == "/name-draft":
+        NAME = "From extension"
+        emit({"type": "session_info_changed", "name": NAME})
+        respond(command, {"disposition": "handled"})
+        return
     if command["message"].startswith("/piron-setup "):
         return setup(command)
     if command["message"] == "compact-before-prompt":

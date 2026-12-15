@@ -10,9 +10,9 @@ Piron uses pi's RPC mode (`docs/rpc.md`, `docs/rpc-extension-ui.md`), its sessio
 - An abort drops pi's queue without a `queue_update`.
 - pi writes the same `aborted` reply on exit as for a Stop. So `runtime.json` alone can't tell whether an interrupted run finished.
 - An `extension_ui_request` dialog (`select`, `confirm`, `input`, `editor`) blocks until it gets an answer. When its `timeout` runs out, pi resolves it without telling the client. An extension command can wait on a dialog outside a run, so a pi with an open question isn't idle.
-- `set_session_name` is kept in memory until pi writes the file, then saved as a `session_info` entry.
+- `session_info_changed` can name a draft before its file exists. Pi keeps the name in memory until it writes the file, then saves it as a `session_info` entry.
 - `get_available_models` lists one set of models for all projects. A provider added by a project-local extension isn't listed, but `set_model` still accepts it.
-- Supported thinking levels come from the model object, as pi's `getSupportedThinkingLevels` works them out: only `off` without `reasoning`, and `xhigh` and `max` only when `thinkingLevelMap` names them.
+- `get_available_thinking_levels` covers only the current model. The picker needs all models, so it reads supported levels from each model object, as pi's `getSupportedThinkingLevels` works them out: only `off` without `reasoning`, and `xhigh` and `max` only when `thinkingLevelMap` names them.
 - pi may compact before it acknowledges a prompt.
 - RPC mode refuses to open a session whose `cwd` no longer exists.
 - A fresh `pi --mode rpc` answers `get_state` in about 250 ms. Resuming a 45 MB session takes about 270 ms. A loaded pi uses 135 to 300 MB.

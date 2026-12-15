@@ -1,3 +1,9 @@
+mod commands;
+#[cfg(test)]
+mod tests;
+
+pub use commands::{Composer, Delivery, Reply};
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +62,19 @@ struct Response {
     success: bool,
     data: Option<Value>,
     error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiMethod {
+    Select,
+    Confirm,
+    Input,
+    Editor,
+    Notify,
+    SetStatus,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -122,7 +141,7 @@ pub enum Event {
     },
     ExtensionUiRequest {
         id: String,
-        method: String,
+        method: UiMethod,
         title: Option<String>,
         message: Option<String>,
         options: Option<Vec<String>>,
@@ -178,12 +197,12 @@ impl Pi {
         Ok((pi, receiver))
     }
 
-    pub async fn ask(program: &Path, cwd: &Path, grace: Duration, command: Value) -> Result<Value> {
+    async fn ask(program: &Path, cwd: &Path, grace: Duration, command: Value) -> Result<Value> {
         let mut answers = Self::ask_all(program, cwd, grace, vec![command]).await?;
         Ok(answers.remove(0))
     }
 
-    pub async fn ask_all(
+    async fn ask_all(
         program: &Path,
         cwd: &Path,
         grace: Duration,
@@ -217,12 +236,12 @@ impl Pi {
         self.pid
     }
 
-    pub async fn call(&self, command: Value) -> Result<Value> {
+    async fn call(&self, command: Value) -> Result<Value> {
         self.call_checked(command, || Ok(())).await
     }
 
     /// Check cancellation under the stdin lock immediately before writing.
-    pub(crate) async fn call_checked(
+    async fn call_checked(
         &self,
         mut command: Value,
         check: impl FnOnce() -> Result<()>,
@@ -252,7 +271,7 @@ impl Pi {
         Ok(response.data.unwrap_or(Value::Null))
     }
 
-    pub async fn send(&self, record: &Value) -> Result<()> {
+    async fn send(&self, record: &Value) -> Result<()> {
         self.send_checked(record, || Ok(())).await
     }
 

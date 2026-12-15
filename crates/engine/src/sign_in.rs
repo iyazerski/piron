@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::pi::{Event, Pi};
+use crate::pi::{Event, Pi, Reply, UiMethod};
 use crate::pi_setup;
 
 const TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -212,7 +212,7 @@ impl SignIn {
             revision: self.revision.clone(),
             attempt: state.attempt,
         };
-        tokio::spawn(relay.run(pi, events, pi_setup::command(&request), stopped));
+        tokio::spawn(relay.run(pi, events, request, stopped));
         Ok(state)
     }
 
@@ -240,7 +240,7 @@ impl SignIn {
             (pi, answer, rev)
         };
         publish(&self.revision, rev);
-        pi.send(&json!({"type": "extension_ui_response", "id": prompt, "value": answer}))
+        pi.respond(prompt, Some(Reply::Value(answer.to_owned())))
             .await?;
         Ok(self.state())
     }
@@ -291,12 +291,12 @@ impl Relay {
         self,
         pi: Arc<Pi>,
         mut events: mpsc::Receiver<Event>,
-        command: serde_json::Value,
+        request: serde_json::Value,
         stopped: oneshot::Receiver<()>,
     ) {
         let work = async {
             // The command's reply comes only once the sign-in ends, and pi-setup.js says how first.
-            let call = pi.call(command);
+            let call = pi_setup::command(&pi, &request);
             tokio::pin!(call);
             let mut called = false;
             loop {
@@ -349,7 +349,11 @@ impl Relay {
         else {
             return;
         };
-        let text = if method == "notify" { message } else { title };
+        let text = if method == UiMethod::Notify {
+            message
+        } else {
+            title
+        };
         let Some(body) = text
             .and_then(|t| serde_json::from_str::<Step>(&t).ok())
             .map(|s| s.piron_sign_in)

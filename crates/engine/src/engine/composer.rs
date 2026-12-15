@@ -1,23 +1,12 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde_json::json;
 use tokio::sync::watch;
 
-use super::{Engine, cwd_of, known};
-use crate::models::{Available, Model};
+use super::{Composer, Engine, cwd_of, known};
+use crate::models::Available;
 use crate::pi::Pi;
-use crate::session::Spent;
-use crate::skills::{self, Skill};
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Composer {
-    pub model: Option<String>,
-    pub thinking: Option<String>,
-    pub context_tokens: Option<u64>,
-    pub context_window: Option<u64>,
-    pub spent: Spent,
-}
+use crate::skills::Skill;
 
 impl Engine {
     pub async fn models(&self) -> Result<Available> {
@@ -51,17 +40,12 @@ impl Engine {
         self.refuse_elsewhere(id)?;
         let pi = self.current_process(id).await?;
         if let Some(model) = model {
-            let (provider, model) = model
-                .split_once('/')
-                .with_context(|| format!("model {model} isn't provider/model"))?;
-            let command = json!({"type": "set_model", "provider": provider, "modelId": model});
-            pi.call(command).await?;
+            pi.set_model(model).await?;
         }
         if let Some(level) = thinking {
-            pi.call(json!({"type": "set_thinking_level", "level": level}))
-                .await?;
+            pi.set_thinking(level).await?;
         }
-        live_composer(&pi).await
+        pi.composer().await
     }
 
     /// Read composer state without starting pi for an idle chat.
@@ -80,7 +64,7 @@ impl Engine {
             (running.map(|running| running.pi.clone()), saved)
         };
         if let Some(pi) = pi {
-            match live_composer(&pi).await {
+            match pi.composer().await {
                 Ok(composer) => return Ok(composer),
                 Err(e) => eprintln!("chat {id}: asking pi for its model: {e:#}"),
             }
@@ -107,8 +91,8 @@ impl Engine {
             )
         };
         if let Some(pi) = pi {
-            match pi.call(json!({"type": "get_commands"})).await {
-                Ok(answer) => return Ok(skills::from_commands(&answer)),
+            match pi.skills().await {
+                Ok(skills) => return Ok(skills),
                 Err(e) => eprintln!("chat {id}: asking pi for its skills: {e:#}"),
             }
         }
@@ -122,30 +106,7 @@ impl Engine {
         if !cwd.is_dir() {
             bail!("{} isn't a folder", cwd.display());
         }
-        let command = json!({"type": "get_commands"});
         let config = &self.0.config;
-        let answer = Pi::ask(&config.pi, cwd, config.grace, command).await?;
-        Ok(skills::from_commands(&answer))
+        Pi::skills_in(&config.pi, cwd, config.grace).await
     }
-}
-
-async fn live_composer(pi: &Pi) -> Result<Composer> {
-    let (state, stats) = tokio::try_join!(
-        pi.call(json!({"type": "get_state"})),
-        pi.call(json!({"type": "get_session_stats"})),
-    )?;
-    let model = Model::from_pi(&state["model"]);
-    let usage = &stats["contextUsage"];
-    Ok(Composer {
-        thinking: state["thinkingLevel"].as_str().map(str::to_owned),
-        context_tokens: usage["tokens"].as_u64(),
-        context_window: usage["contextWindow"]
-            .as_u64()
-            .or(model.as_ref().and_then(|model| model.context_window)),
-        model: model.map(|model| model.id),
-        spent: Spent {
-            tokens: stats["tokens"]["total"].as_u64().unwrap_or_default(),
-            cost: stats["cost"].as_f64().unwrap_or_default(),
-        },
-    })
 }

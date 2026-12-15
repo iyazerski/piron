@@ -3,11 +3,11 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use tokio::sync::mpsc;
 
-use crate::pi::{Event, Options, Pi, Session};
+use crate::pi::{Event, Options, Pi, Session, UiMethod};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -51,23 +51,20 @@ pub(crate) fn start(program: &Path, extensions: &Path) -> Result<(Pi, mpsc::Rece
     })
 }
 
-pub(crate) fn command(request: &Value) -> Value {
-    json!({"type": "prompt", "message": format!("/piron-setup {request}")})
+pub(crate) async fn command(pi: &Pi, request: &Value) -> Result<()> {
+    pi.extension("piron-setup", request, || Ok(())).await
 }
 
 /// pi-setup.js's answer, if `event` is it. Other extensions may notify too.
 pub(crate) fn answer(event: &Event) -> Option<Result<Value>> {
     let Event::ExtensionUiRequest {
-        method,
+        method: UiMethod::Notify,
         message: Some(message),
         ..
     } = event
     else {
         return None;
     };
-    if method != "notify" {
-        return None;
-    }
     let answer = serde_json::from_str::<Answer>(message).ok()?;
     let reply = answer.piron_setup;
     Some(match reply.error {
@@ -93,7 +90,7 @@ pub async fn ask(
         bail!("pi exited before answering about its setup")
     };
     let answer = async {
-        let (_, reply) = tokio::try_join!(pi.call(command(&request)), notification)?;
+        let (_, reply) = tokio::try_join!(command(&pi, &request), notification)?;
         reply
     };
     let answer = tokio::time::timeout(TIMEOUT, answer).await;

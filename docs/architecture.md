@@ -24,6 +24,8 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 - **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The login item runs `open -g -a Piron.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
 - **Relay** (`crates/relay`): a small server the user hosts. It routes sealed messages it can't read.
 
+Only the pi client writes RPC records and decodes command replies. The engine decides when to start or stop a process, queue a message, or take a snapshot. It must finish the initial snapshot before the client sends the prompt.
+
 Both processes run from the same binary. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
 Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps folders it picks into WSL with `wslpath`, refuses folders in another distribution, and doesn't open files inside WSL.

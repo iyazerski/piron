@@ -333,3 +333,17 @@ async fn chats_are_titled_as_soon_as_they_start() {
     assert!(!item.exists());
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn an_extension_can_name_a_draft_before_the_first_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let id = engine.create(dir.path()).await.unwrap();
+    engine.send(&id, "/name-draft", vec![]).await.unwrap();
+    let chats = until(&engine, |chats| {
+        chats[0].title.as_deref() == Some("From extension")
+    })
+    .await;
+    assert!(chats[0].summary.is_none());
+    engine.shutdown().await.unwrap();
+}

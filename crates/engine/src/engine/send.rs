@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
 
-use super::{Engine, Run, cwd_of, jobs};
+use super::{Delivery, Engine, Run, cwd_of, jobs};
 use crate::attachments::{self, Attachment};
 use crate::pi::Pi;
 use crate::settings::SendBehavior;
@@ -11,14 +10,6 @@ use crate::skills;
 pub(super) enum Prompt<'a> {
     User(&'a str, Vec<Attachment>),
     Job(&'a str),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Delivery {
-    Started,
-    Queued,
-    /// An extension consumed the input without starting a run.
-    Handled,
 }
 
 impl Engine {
@@ -122,51 +113,30 @@ impl Engine {
         let (text, images) = match input {
             Prompt::User(text, images) => (text, images),
             Prompt::Job(message) => {
-                let text = format!("/{} {}", jobs::CUSTOM_TYPE, serde_json::to_string(message)?);
-                let answer = pi
-                    .call_checked(json!({"type": "prompt", "message": text}), || {
-                        self.check_stops(id, stops)
-                    })
+                pi.extension(jobs::CUSTOM_TYPE, message, || self.check_stops(id, stops))
                     .await?;
-                if answer["disposition"] != "handled" {
-                    bail!("pi did not handle the background job continuation");
-                }
                 return Ok(Delivery::Started);
             }
         };
-        // pi ignores `steer` when no run is going, so the answer says which
-        // happened, even if a run started or ended meanwhile.
         let expanded =
             if piron_prompt::has_skill_word(text) || piron_prompt::slash_command(text).is_some() {
-                let commands = pi.call(json!({"type": "get_commands"})).await?;
-                let skills = skills::from_commands(&commands);
+                let skills = pi.skills().await?;
                 let text = text.to_owned();
                 Some(tokio::task::spawn_blocking(move || skills::expand(&text, &skills)).await??)
             } else {
                 None
             };
         let text = expanded.as_deref().unwrap_or(text);
-        let mut command = json!({"type": "prompt", "message": text, "streamingBehavior": "steer"});
-        if !images.is_empty() {
+        let images = if images.is_empty() {
+            Vec::new()
+        } else {
             let root = self.0.config.attachments_dir();
             let session = id.to_owned();
-            let images =
-                tokio::task::spawn_blocking(move || attachments::save(&root, &session, images))
-                    .await??;
-            let images = images.into_iter().map(
-                |image| json!({"type": "image", "mimeType": image.mime_type, "data": image.data}),
-            );
-            command["images"] = Value::Array(images.collect());
-        }
-        let answer = pi
-            .call_checked(command, || self.check_stops(id, stops))
-            .await?;
-        match answer["disposition"].as_str() {
-            Some("started") => Ok(Delivery::Started),
-            Some("queued") => Ok(Delivery::Queued),
-            Some("handled") => Ok(Delivery::Handled),
-            other => bail!("pi answered the prompt with {other:?}"),
-        }
+            tokio::task::spawn_blocking(move || attachments::save(&root, &session, images))
+                .await??
+        };
+        pi.prompt(text, images, || self.check_stops(id, stops))
+            .await
     }
 
     fn check_stops(&self, id: &str, stops: u64) -> Result<()> {

@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use serde_json::json;
 use tokio::sync::{OwnedMutexGuard, mpsc};
 use tokio::time::Instant;
 
@@ -10,7 +9,7 @@ use super::{AlertKind, Draft, Engine, Running, State, file_of, jobs};
 use crate::agent_tools;
 use crate::index::Index;
 use crate::live::Live;
-use crate::pi::{Event, Options, Pi, Session};
+use crate::pi::{Event, Options, Pi, Reply, Session, UiMethod};
 use crate::quota;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,12 +28,6 @@ pub enum Dialog {
     Confirm,
     Input,
     Editor,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reply {
-    Value(String),
-    Confirmed(bool),
 }
 
 impl Engine {
@@ -65,12 +58,7 @@ impl Engine {
             running.pi.clone()
         };
         self.asked(id);
-        let mut answer = json!({"type": "extension_ui_response", "id": question});
-        match reply {
-            Reply::Value(value) => answer["value"] = value.into(),
-            Reply::Confirmed(confirmed) => answer["confirmed"] = confirmed.into(),
-        }
-        pi.send(&answer).await
+        pi.respond(question, Some(reply)).await
     }
 
     pub async fn interrupt(&self, id: &str) -> Result<()> {
@@ -93,13 +81,9 @@ impl Engine {
             self.asked(id);
         }
         for question in questions {
-            let cancel =
-                json!({"type": "extension_ui_response", "id": question.id, "cancelled": true});
-            pi.send(&cancel).await?;
+            pi.respond(&question.id, None).await?;
         }
-        pi.call(json!({"type": "clear_queue"})).await?;
-        pi.call(json!({"type": "abort"})).await?;
-        Ok(())
+        pi.interrupt().await
     }
 
     /// Callers hold `ops`; never replace a process during a run or dialog.
@@ -269,12 +253,11 @@ impl Engine {
 
     async fn apply(&self, id: &str, pi: &Arc<Pi>, event: Event) -> Result<()> {
         if let Event::ExtensionUiRequest {
-            method,
+            method: UiMethod::SetStatus,
             status_key,
             status_text,
             ..
         } = &event
-            && method == "setStatus"
         {
             if status_key.as_deref() == Some(quota::STATUS_KEY) {
                 self.set_quota(status_text.as_deref());
@@ -326,11 +309,11 @@ impl Engine {
                     timeout,
                     ..
                 } => {
-                    let dialog = match method.as_str() {
-                        "select" => Dialog::Select,
-                        "confirm" => Dialog::Confirm,
-                        "input" => Dialog::Input,
-                        "editor" => Dialog::Editor,
+                    let dialog = match method {
+                        UiMethod::Select => Dialog::Select,
+                        UiMethod::Confirm => Dialog::Confirm,
+                        UiMethod::Input => Dialog::Input,
+                        UiMethod::Editor => Dialog::Editor,
                         _ => return Ok(()),
                     };
                     if running.questions.is_empty() {
@@ -353,8 +336,12 @@ impl Engine {
                     });
                     (true, true)
                 }
-                Event::SessionInfoChanged { .. } => {
+                Event::SessionInfoChanged { name } => {
                     refresh_session(index, id, chat.draft.as_ref(), &mut chat.named)?;
+                    // Extensions can name a draft before pi creates its session file.
+                    if index.find(id).is_none() {
+                        chat.named = name;
+                    }
                     (true, true)
                 }
                 event => {

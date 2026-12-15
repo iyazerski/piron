@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use serde_json::{Value, json};
+use anyhow::Result;
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
@@ -13,45 +12,12 @@ use crate::pi::Pi;
 
 const FRESH: Duration = Duration::from_mins(10);
 
-/// pi's thinking levels, in order (`getSupportedThinkingLevels` in pi-ai).
-const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     pub id: String,
     pub name: String,
     pub context_window: Option<u64>,
     pub levels: Vec<String>,
-}
-
-impl Model {
-    pub fn from_pi(model: &Value) -> Option<Self> {
-        let provider = model["provider"].as_str()?;
-        let id = model["id"].as_str()?;
-        Some(Self {
-            id: format!("{provider}/{id}"),
-            name: model["name"].as_str().unwrap_or(id).to_owned(),
-            context_window: model["contextWindow"].as_u64().filter(|&size| size > 0),
-            levels: levels(model),
-        })
-    }
-}
-
-/// Match pi's level map: reasoning alone does not imply `xhigh` or `max` support.
-fn levels(model: &Value) -> Vec<String> {
-    if model["reasoning"].as_bool() != Some(true) {
-        return vec!["off".to_owned()];
-    }
-    let map = &model["thinkingLevelMap"];
-    LEVELS
-        .into_iter()
-        .filter(|&level| match map.get(level) {
-            Some(Value::Null) => false,
-            Some(_) => true,
-            None => !matches!(level, "xhigh" | "max"),
-        })
-        .map(str::to_owned)
-        .collect()
 }
 
 #[derive(Debug)]
@@ -114,7 +80,7 @@ impl Catalog {
         {
             return Ok(fetched.clone());
         }
-        let fetched = self.fetch().await?;
+        let fetched = Pi::models(&self.program, &self.cwd, self.grace).await?;
         *cached = Some((Instant::now(), sources, fetched.clone()));
         Ok(fetched)
     }
@@ -126,33 +92,6 @@ impl Catalog {
             .iter()
             .find(|model| model.id == id)
             .cloned())
-    }
-
-    async fn fetch(&self) -> Result<Available> {
-        let commands = vec![
-            json!({"type": "get_available_models"}),
-            json!({"type": "get_state"}),
-        ];
-        let answers = Pi::ask_all(&self.program, &self.cwd, self.grace, commands)
-            .await
-            .context("listing pi's models")?;
-        let models = answers[0]["models"]
-            .as_array()
-            .context("pi listed no models")?;
-        let model = &answers[1]["model"];
-        let default = model["provider"]
-            .as_str()
-            .zip(model["id"].as_str())
-            .map(|(provider, id)| format!("{provider}/{id}"));
-        let reasoning = answers[1]["thinkingLevel"]
-            .as_str()
-            .unwrap_or("medium")
-            .to_owned();
-        Ok(Available {
-            reasoning,
-            models: Arc::new(models.iter().filter_map(Model::from_pi).collect()),
-            default,
-        })
     }
 }
 

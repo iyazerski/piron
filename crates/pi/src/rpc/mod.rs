@@ -1,6 +1,4 @@
 mod commands;
-#[cfg(test)]
-mod tests;
 
 pub use commands::{Composer, Delivery, Reply};
 

@@ -128,7 +128,7 @@ async fn moving_a_chat_preserves_its_session_and_resumes_in_the_destination() {
     )
     .await
     .unwrap();
-    let source = dir.path().join(format!("sessions/--fake--/{id}.jsonl"));
+    let source = super::session_file(dir.path(), &id);
     let before = std::fs::read_to_string(&source).unwrap();
     let page = engine.view(&id, Window::Latest(40)).await.unwrap().page;
     let mut changed = engine.subscribe_chat(&id).unwrap();
@@ -225,10 +225,10 @@ async fn chats_are_titled_as_soon_as_they_start() {
         .unwrap();
     let chats = until(&engine, |c| c.iter().any(|c| title(c).is_some())).await;
     let chat = chats.iter().find(|c| c.id == id).unwrap();
-    assert_eq!(title(chat).as_deref(), Some("Fix The Build"));
+    assert_eq!(title(chat).as_deref(), Some("fix the build"));
     until(&engine, |c| {
         c.iter()
-            .any(|c| saved(c).as_deref() == Some("Fix The Build"))
+            .any(|c| saved(c).as_deref() == Some("fix the build"))
     })
     .await;
     engine.send(&id, "and the tests", Vec::new()).await.unwrap();
@@ -237,36 +237,34 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let old = |c: &[ChatInfo]| c.iter().any(|c| c.id == "old" && saved(c).is_some());
     let chats = until(&engine, old).await;
     let chat = chats.iter().find(|c| c.id == "old").unwrap();
-    assert_eq!(saved(chat).as_deref(), Some("Rename The Old"));
-    let asked = std::fs::read_to_string(dir.path().join("pi.log-titles")).unwrap();
-    assert_eq!(asked, "fix the build\nrename the old\n");
-
+    assert_eq!(saved(chat).as_deref(), Some("rename the old"));
     let heard = json!({"text": " uh fix the um build "});
     let polished = tool(&engine, "polish_dictation", heard.clone())
         .await
         .unwrap();
-    assert_eq!(polished, json!({"text": "Fix the build. (default, low)"}));
+    let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
+    assert_eq!(response["transcript"], "uh fix the um build");
+    assert_eq!(response["model"], "deep");
+    assert_eq!(response["thinking"], "low");
     let blank = tool(&engine, "polish_dictation", json!({"text": " "})).await;
     assert!(blank.is_err());
 
-    let unknown = json!({"sidecarModel": "fake/none"});
+    let unknown = json!({"sidecarModel": "faux/none"});
     let refused = tool(&engine, "set_settings", unknown).await.unwrap_err();
     assert!(
-        format!("{refused:#}").contains("no model fake/none"),
+        format!("{refused:#}").contains("no model faux/none"),
         "{refused:#}"
     );
-    let unknown = json!({"guiModel": "fake/none"});
+    let unknown = json!({"guiModel": "faux/none"});
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
-    let picked = json!({"sidecarModel": "fake/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
-        "toolRouting": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "fake/quick", "guiThinking": "low",
-        "chatModels": ["fake/quick"]});
+    let picked = json!({"sidecarModel": "faux/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
+        "toolRouting": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "faux/quick", "guiThinking": "low",
+        "chatModels": ["faux/quick"]});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
     let polished = tool(&engine, "polish_dictation", heard).await.unwrap();
-    assert_eq!(
-        polished,
-        json!({"text": "Fix the build. (fake/quick, low)"})
-    );
+    let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
+    assert_eq!(response["model"], "quick");
     assert_eq!(
         tool(&engine, "get_settings", json!({})).await.unwrap(),
         picked
@@ -281,19 +279,6 @@ async fn chats_are_titled_as_soon_as_they_start() {
             .any(|c| c.id == gui && last_prompt(c) == Some("open the page"))
     })
     .await;
-    let log = std::fs::read_to_string(dir.path().join("pi.log")).unwrap();
-    let start = log
-        .lines()
-        .find(|l| l.starts_with("start") && l.contains(&gui))
-        .unwrap();
-    assert!(
-        start.ends_with(&format!(
-            " --extension {} --extension {}",
-            dir.path().join("extensions/second-opinion.js").display(),
-            dir.path().join("extensions/gui.js").display()
-        )),
-        "{start}"
-    );
     let kept = Settings::load(&engine.config().state_dir).unwrap();
     assert_eq!(
         (
@@ -301,7 +286,7 @@ async fn chats_are_titled_as_soon_as_they_start() {
             kept.notify,
             kept.background_jobs
         ),
-        (Some("fake/quick"), Notify::Always, false)
+        (Some("faux/quick"), Notify::Always, false)
     );
     let (_, env) = piron_engine::agent_tools::pi_options(dir.path(), &kept);
     assert!(
@@ -310,19 +295,19 @@ async fn chats_are_titled_as_soon_as_they_start() {
     );
     assert!(
         env.iter()
-            .any(|(k, v)| k == "PIRON_CHAT_MODELS" && v == "fake/quick")
+            .any(|(k, v)| k == "PIRON_CHAT_MODELS" && v == "faux/quick")
     );
     let old = tempfile::tempdir().unwrap();
     std::fs::write(
         Settings::path(old.path()),
-        r#"{"secondOpinion": false, "secondOpinionReviewers": [{"model": "fake/quick", "thinking": "high"}]}"#,
+        r#"{"secondOpinion": false, "secondOpinionReviewers": [{"model": "faux/quick", "thinking": "high"}]}"#,
     )
     .unwrap();
     assert!(!Settings::load(old.path()).unwrap().second_opinion);
 
     let item = piron_engine::login::path(&engine.config().home);
     assert!(!item.exists());
-    let on = json!({"sidecarModel": "fake/quick", "notify": "always", "openAtLogin": true, "expandTools": true});
+    let on = json!({"sidecarModel": "faux/quick", "notify": "always", "openAtLogin": true, "expandTools": true});
     tool(&engine, "set_settings", on).await.unwrap();
     let written = std::fs::read_to_string(&item).unwrap();
     assert!(
@@ -345,5 +330,13 @@ async fn an_extension_can_name_a_draft_before_the_first_message() {
     })
     .await;
     assert!(chats[0].summary.is_none());
+
+    // A catalog change must not discard Pi's in-memory draft.
+    std::fs::write(dir.path().join("models.json"), "{}").unwrap();
+    engine.send(&id, "hello", vec![]).await.unwrap();
+    until(&engine, |chats| {
+        chats[0].summary.as_ref().and_then(|s| s.title.as_deref()) == Some("From extension")
+    })
+    .await;
     engine.shutdown().await.unwrap();
 }

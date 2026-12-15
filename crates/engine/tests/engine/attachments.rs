@@ -11,7 +11,7 @@ use super::{engine, tool, until, view_until};
 async fn a_message_can_carry_images() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let png = json!({"mimeType": "image/png", "data": "iVBORw0KGgo="});
+    let png = json!({"mimeType": "image/png", "data": super::PNG});
     let made = tool(
         &engine,
         "create_chat",
@@ -54,7 +54,7 @@ async fn attachment_files_belong_to_sessions_and_survive_terminal_forks() {
     let app = engine(&home, Duration::from_secs(60)).await;
     let image_id = uuid::Uuid::new_v4().to_string();
     let image = json!({
-        "mimeType": "image/jpeg", "data": "aGk=",
+        "mimeType": "image/png", "data": super::PNG,
         "file": {"id": image_id, "original": {"mimeType": "image/png", "data": "b3JpZ2luYWw="}}
     });
     let prompt = format!("before [Image 1](attachment:{image_id}) after");
@@ -96,7 +96,8 @@ async fn attachment_files_belong_to_sessions_and_survive_terminal_forks() {
         .unwrap();
     let saved_image = app.image(id, &user.id, 0).await.unwrap();
     assert_eq!(
-        saved_image.data, "aGk=",
+        saved_image.data,
+        super::PNG,
         "pi keeps the model image, not the original PNG"
     );
 
@@ -128,8 +129,9 @@ async fn attachment_files_belong_to_sessions_and_survive_terminal_forks() {
     );
 
     let fork = uuid::Uuid::new_v4().to_string();
-    let sessions = home.join("sessions/--fake--");
-    let original = std::fs::read_to_string(sessions.join(format!("{id}.jsonl"))).unwrap();
+    let file = super::session_file(&home, id);
+    let sessions = file.parent().unwrap();
+    let original = std::fs::read_to_string(&file).unwrap();
     let (header, entries) = original.split_once('\n').unwrap();
     let mut header: Value = serde_json::from_str(header).unwrap();
     header["id"] = json!(fork);
@@ -165,7 +167,7 @@ async fn queued_attachments_are_only_written_when_dispatched() {
     app.send(&id, "ask", Vec::new()).await.unwrap();
     until(&app, |chats| chats[0].status == Status::AwaitingInput).await;
     let image_id = uuid::Uuid::new_v4().to_string();
-    let image = json!({"mimeType": "image/png", "data": "aGk=", "file": {"id": image_id}});
+    let image = json!({"mimeType": "image/png", "data": super::PNG, "file": {"id": image_id}});
     let sent = tool(
         &app,
         "send_message",
@@ -193,7 +195,7 @@ async fn queued_attachments_are_only_written_when_dispatched() {
     tool(
         &app,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "blue"}),
+        json!({"chat": id, "id": app.question(&id).unwrap().id, "value": "blue"}),
     )
     .await
     .unwrap();
@@ -207,7 +209,13 @@ async fn queued_attachments_are_only_written_when_dispatched() {
             })
     })
     .await;
-    assert_eq!(std::fs::read(&path).unwrap(), b"hi");
+    assert_eq!(
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            std::fs::read(&path).unwrap()
+        ),
+        super::PNG
+    );
 
     let external = dir.path().join("external.png");
     std::fs::write(&external, b"external").unwrap();
@@ -215,7 +223,7 @@ async fn queued_attachments_are_only_written_when_dispatched() {
         &app,
         "send_message",
         json!({"chat": id, "text": format!("[Image 1](<{}>)", external.display()),
-        "images": [{"mimeType": "image/png", "data": "aGk="}]}),
+        "images": [{"mimeType": "image/png", "data": super::PNG}]}),
     )
     .await
     .unwrap();

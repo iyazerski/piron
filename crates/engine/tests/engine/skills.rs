@@ -10,14 +10,14 @@ use super::{engine, last_prompt, tool, until, view_until};
 async fn a_skill_runs_from_wherever_it_was_typed() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let path = dir.path().join(".pi/skills/review/SKILL.md");
+    let path = dir.path().join("skills/review/SKILL.md");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(
         &path,
-        "---\nname: review\ndisable-model-invocation: true\n---\nRead the diff.",
+        "---\nname: review\ndescription: Review the diff\ndisable-model-invocation: true\n---\nRead the diff.",
     )
     .unwrap();
-    let review = json!([{"name": "review", "description": "Review the diff", "ref": "$review", "path": path.canonicalize().unwrap()}]);
+    let review = json!([{"name": "review", "description": "Review the diff", "ref": "$review", "path": path}]);
     let skills = tool(&engine, "list_skills", json!({"project": dir.path()}))
         .await
         .unwrap();
@@ -48,19 +48,19 @@ async fn a_skill_runs_from_wherever_it_was_typed() {
         json!([{"kind": "text", "text": text.replacen("/review", "$review", 1)}]),
         "both triggers resolve to the same skill mention"
     );
-    let session = dir.path().join(format!("sessions/--fake--/{id}.jsonl"));
+    view_until(&engine, &id, |view| view.chat.status == Status::Idle).await;
+    let session = super::session_file(dir.path(), &id);
     let saved = std::fs::read_to_string(session).unwrap();
     let user = saved
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .find(|entry| entry["message"]["role"] == "user")
         .unwrap();
-    let prompt = user["message"]["content"].as_str().unwrap();
+    let prompt = user["message"]["content"][0]["text"].as_str().unwrap();
     assert!(prompt.starts_with("<skill name=\"review\""), "{prompt}");
     assert_eq!(prompt.matches("Read the diff.").count(), 2, "{prompt}");
     assert!(prompt.ends_with(" with $unknown"), "{prompt}");
 
-    view_until(&engine, &id, |view| view.chat.status == Status::Idle).await;
     engine.send(&id, "ask", Vec::new()).await.unwrap();
     view_until(&engine, &id, |view| {
         view.chat.status == Status::AwaitingInput
@@ -90,7 +90,7 @@ async fn a_skill_runs_from_wherever_it_was_typed() {
     tool(
         &engine,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "red"}),
+        json!({"chat": id, "id": engine.question(&id).unwrap().id, "value": "red"}),
     )
     .await
     .unwrap();
@@ -120,7 +120,7 @@ async fn a_skill_runs_from_wherever_it_was_typed() {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
 
-    let path = dir.path().join(".pi/skills/review/SKILL.md");
+    let path = dir.path().join("skills/review/SKILL.md");
     assert!(
         std::process::Command::new("mkfifo")
             .arg(&path)

@@ -250,7 +250,7 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         (&json!("input"), &json!(chat))
     );
     assert_eq!(asked["body"], "Needs your answer: Pick one");
-    let args = json!({"chat": chat, "id": "d1", "value": "red"});
+    let args = json!({"chat": chat, "id": engine.question(&chat).unwrap().id, "value": "red"});
     let (answer, _) = sealed_call(&phone, 10, "respond_to_input", args);
     to_mac(&mut socket, answer).await;
     let finished = until_from_mac(&mut socket, |m| m["type"] == "notify").await;
@@ -323,9 +323,12 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         &phone,
         11,
         "send_message",
-        json!({"chat": chat, "text": "crash"}),
+        json!({"chat": chat, "text": "ask"}),
     );
     to_mac(&mut socket, crash).await;
+    let waiting = until_from_mac(&mut socket, |m| m["type"] == "notify").await;
+    assert_eq!(opened_notice(&phone, &waiting)["kind"], "input");
+    super::kill_pi(dir.path(), &chat);
     let cut = until_from_mac(&mut socket, |m| m["type"] == "notify").await;
     let cut = opened_notice(&phone, &cut);
     assert_eq!(

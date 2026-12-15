@@ -38,8 +38,12 @@ test("phone dictation cleans up the transcript in the active chat", async () => 
   }
 });
 
-for (const fails of [false, true]) {
-  test(`new chat shows its first message while starting, then ${fails ? "restores a failed draft" : "opens the chat"}`, async () => {
+for (const [outcome, result] of [
+  ["opens the chat", { ok: { chatId: "chat", text: "Build a clock" } }],
+  ["restores a failed draft", { error: "pi couldn't start" }],
+  ["restores unsent text in the created chat", { ok: { chatId: "chat", sendError: "model unavailable" } }],
+]) {
+  test(`new chat shows its first message while starting, then ${outcome}`, async () => {
     const creation = Promise.withResolvers();
     const calls = [];
     const phone = await mountPhone({
@@ -73,12 +77,14 @@ for (const fails of [false, true]) {
       send.click();
 
       // Wait for the routed view too: happy-dom fires hashchange after other mutations.
-      const finished = phone.waitFor(() => document.querySelector(".toast") || document.querySelector("#app .view:not(.leave)") !== view);
-      creation.resolve(fails ? { error: "pi couldn't start" } : { ok: { chatId: "chat", text: "Build a clock" } });
+      const finished = phone.waitFor(() => result.error
+        ? document.querySelector(".toast")
+        : document.querySelector("#app .view:not(.leave)") !== view);
+      creation.resolve(result);
       await finished;
 
       expect(calls.filter(c => c.tool === "create_chat")).toHaveLength(1);
-      if (fails) {
+      if (result.error) {
         expect(window.location.hash).toBe("#/new");
         expect(view.querySelector(".msg.user")).toBeNull();
         expect(view.querySelector(".working:not(.hide)")).toBeNull();
@@ -91,7 +97,12 @@ for (const fails of [false, true]) {
         expect(window.location.hash).toBe("#/m/mac/chat/chat");
         const opened = document.querySelector("#app .view:not(.leave)");
         expect(opened).not.toBe(view);
-        expect(opened.querySelector(".msg.user .bubble")?.textContent).toBe("Build a clock");
+        if (result.ok.sendError) {
+          expect(opened.querySelector('[aria-label="Message"]').value).toBe("Build a clock");
+          expect(document.querySelector(".toast").textContent).toContain(result.ok.sendError);
+        } else {
+          expect(opened.querySelector(".msg.user .bubble")?.textContent).toBe("Build a clock");
+        }
       }
     } finally {
       await phone.close();

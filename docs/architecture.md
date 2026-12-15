@@ -6,7 +6,7 @@ How Piron fits together, and the rules that hold across modules. Module details 
 
 A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Piron accounts, sync, terminals, or worktrees.
 
-Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (dictation, computer use, Open at login, the Keychain, battery and idle checks for the phone) is left out rather than rebuilt. Windows runs only the app, because pi and the tools it runs belong in WSL. Linux installs updates outside the app.
+Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (dictation, computer use, Open at login, the Keychain and idle checks for the phone) is left out rather than rebuilt. Windows runs only the app, because pi and the tools it runs belong in WSL. Linux installs updates outside the app.
 
 ## Processes
 

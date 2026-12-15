@@ -1,7 +1,8 @@
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::{c_char, c_int};
 use std::os::fd::RawFd;
 
 use anyhow::{Result, bail};
+use futures_util::{Stream, StreamExt, stream};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
@@ -16,15 +17,26 @@ unsafe extern "C" {
     fn notify_cancel(token: c_int) -> u32;
 }
 
-/// Posts of one `notify(3)` name, such as a power or network change.
-#[derive(Debug)]
-pub struct Changes {
+pub(super) fn changes() -> impl Stream<Item = ()> {
+    let warn = |e: &anyhow::Error| eprintln!("relay: network changes won't be noticed: {e:#}");
+    let changes = Changes::new().inspect_err(warn).ok();
+    stream::unfold(changes, move |changes| async move {
+        let mut changes = changes?;
+        changes.next().await.inspect_err(warn).ok()?;
+        Some(((), Some(changes)))
+    })
+    .fuse()
+}
+
+struct Changes {
     fd: Option<AsyncFd<RawFd>>,
     token: c_int,
 }
 
 impl Changes {
-    pub fn new(name: &CStr) -> Result<Self> {
+    fn new() -> Result<Self> {
+        // configd posts when interfaces, addresses or routes change.
+        let name = c"com.apple.system.config.network_change";
         let (mut fd, mut token) = (-1, -1);
         // SAFETY: the name is NUL-terminated, and both out pointers are
         // valid. Flags 0 asks for a new descriptor.
@@ -51,7 +63,7 @@ impl Changes {
         Ok(changes)
     }
 
-    pub async fn next(&mut self) -> Result<()> {
+    async fn next(&mut self) -> Result<()> {
         let fd = self.fd.as_ref().expect("set until dropped");
         loop {
             let mut ready = fd.readable().await?;

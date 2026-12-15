@@ -6,7 +6,7 @@ use anyhow::{Result, bail};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use piron_relay_proto::{Battery, Down, PING_EVERY, PROTOCOL, Sealed, Up};
+use piron_relay_proto::{Down, PING_EVERY, PROTOCOL, Sealed, Up};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Duration, Instant};
@@ -33,14 +33,12 @@ struct Link {
     pending: Pending,
     watches: Watches,
     version: String,
-    battery: Option<Battery>,
 }
 
 #[derive(Default, Serialize)]
 pub struct Status {
     pub online: bool,
     pub version: Option<String>,
-    pub battery: Option<Battery>,
 }
 
 /// A chat the phone follows on a Mac: its frames, until the Mac goes away.
@@ -75,7 +73,6 @@ impl Hub {
             Some(link) => Status {
                 online: true,
                 version: Some(link.version.clone()),
-                battery: link.battery,
             },
             None => Status::default(),
         }
@@ -190,7 +187,6 @@ impl Hub {
                     pending: pending.clone(),
                     watches: watches.clone(),
                     version: version.clone(),
-                    battery: None,
                 },
             );
         }
@@ -212,7 +208,7 @@ impl Hub {
                                     return Ok(());
                                 }
                                 Ok(up) => {
-                                    if let Some(down) = self.receive(machine, conn, &pending, &watches, up, &notify) {
+                                    if let Some(down) = Self::receive(machine, &pending, &watches, up, &notify) {
                                         send_frame(&mut sink, Message::Text(serde_json::to_string(&down)?.into()), heard + SILENCE_LIMIT).await?;
                                     }
                                 }
@@ -249,9 +245,7 @@ impl Hub {
     }
 
     fn receive(
-        &self,
         machine: &Machine,
-        conn: u64,
         pending: &Pending,
         watches: &Watches,
         up: Up,
@@ -277,14 +271,7 @@ impl Hub {
                 }
             }
             Up::Notify { notices } => notify(machine, notices),
-            Up::Power { battery } => {
-                if let Some(link) = self.lock().get_mut(&machine.id)
-                    && link.conn == conn
-                {
-                    link.battery = battery;
-                }
-            }
-            Up::Hello { .. } | Up::Forget => {}
+            Up::Hello { .. } | Up::Forget | Up::Unknown => {}
         }
         None
     }
@@ -447,6 +434,13 @@ mod tests {
             panic!("the Mac wasn't asked to follow the chat");
         };
         assert_eq!(asked.data, "c");
+        // Earlier protocol 7 engines also send unsolicited status updates.
+        socket
+            .send(Frame::text(
+                r#"{"type":"power","battery":{"percent":75,"state":"charging"}}"#,
+            ))
+            .await
+            .unwrap();
         let frames: [Answer; 2] = [Ok("one".into()), Err("gone".into())];
         for frame in frames.clone() {
             let up = Up::Frame { id, frame };
@@ -458,6 +452,11 @@ mod tests {
         for frame in frames {
             assert_eq!(watch.frames.recv().await, Some(frame));
         }
+
+        assert_eq!(
+            serde_json::to_value(hub.status("m")).unwrap(),
+            serde_json::json!({"online": true, "version": "1"})
+        );
 
         drop(watch);
         assert_eq!(to_mac(&mut socket).await, Down::Unwatch { id });

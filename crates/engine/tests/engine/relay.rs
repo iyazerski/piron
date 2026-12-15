@@ -175,14 +175,6 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
                "phones": [phone.phone], "pairing": {"state": "linked"}, "relay": relay})
     );
     assert!(dir.path().join("state/relay.json").exists());
-    let power = from_mac(&mut socket).await;
-    let battery = &power["battery"];
-    assert_eq!(power["type"], "power");
-    assert!(
-        battery.is_null() || battery["percent"].as_u64().is_some_and(|p| p <= 100),
-        "{power}"
-    );
-
     let (list, list_nonce) = sealed_call(&phone, 7, "list_chats", json!({}));
     let (open, open_nonce) = sealed_call(&phone, 8, "open_terminal", json!({}));
     let (settings, settings_nonce) =

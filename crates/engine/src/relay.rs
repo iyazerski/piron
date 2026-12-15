@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod network;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -28,8 +31,6 @@ use tokio_tungstenite::tungstenite::{Bytes, Message};
 
 use crate::engine::{Alert, AlertKind, Engine};
 use crate::feed::{self, Feed};
-use crate::notify::Changes;
-use crate::power;
 use crate::seal::{self, Keys, Opened, Purpose, Replays};
 use crate::settings::Notify;
 use crate::tools::{self, Tool};
@@ -43,9 +44,6 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// After a network change, such as a VPN coming up, the old link is often
 /// open but dead, so it gets a quick ping that must be answered.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-/// configd posts this when interfaces, addresses or routes change.
-#[cfg(target_os = "macos")]
-const NETWORK_CHANGE: &std::ffi::CStr = c"com.apple.system.config.network_change";
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// Back off across short-lived connections too, such as protocol refusals after hello.
@@ -405,17 +403,6 @@ pub(crate) async fn run(
         }
     };
     let slots = Arc::new(Semaphore::new(MAX_CALLS));
-    #[cfg(target_os = "macos")]
-    let (mut power, mut network) = (
-        power::changes()
-            .inspect_err(|e| eprintln!("relay: the battery won't update: {e:#}"))
-            .ok(),
-        Changes::new(NETWORK_CHANGE)
-            .inspect_err(|e| eprintln!("relay: network changes won't be noticed: {e:#}"))
-            .ok(),
-    );
-    #[cfg(not(target_os = "macos"))]
-    let (mut power, mut network): (Option<Changes>, Option<Changes>) = (None, None);
     let mut backoff = MIN_BACKOFF;
     loop {
         let mut connected = None;
@@ -424,7 +411,7 @@ pub(crate) async fn run(
             eprintln!("relay: connected to {url}");
             report(LinkStatus::Connected, None);
             connected = Some(Instant::now());
-            serve(socket, &engine, &phones, &slots, &mut power, &mut network).await
+            serve(socket, &engine, &phones, &slots).await
         }
         .await;
         if connected.is_some_and(|at| at.elapsed() >= STABLE_AFTER) {
@@ -557,15 +544,16 @@ async fn serve(
     engine: &Engine,
     phones: &Arc<Phones>,
     slots: &Arc<Semaphore>,
-    power: &mut Option<Changes>,
-    network: &mut Option<Changes>,
 ) -> Result<()> {
     let mut alerts = engine.alerts();
     let (mut sink, mut stream) = socket.split();
     let mut deadline = Instant::now() + SILENCE_LIMIT;
     send_up(&mut sink, &hello(), deadline).await?;
-    let mut battery = power::battery();
-    send_up(&mut sink, &Up::Power { battery }, deadline).await?;
+    #[cfg(target_os = "macos")]
+    let network = network::changes();
+    #[cfg(not(target_os = "macos"))]
+    let network = futures_util::stream::pending::<()>();
+    tokio::pin!(network);
     let mut calls: JoinSet<Option<Up>> = JoinSet::new();
     let mut watches: JoinSet<()> = JoinSet::new();
     let mut watching: HashMap<u64, AbortHandle> = HashMap::new();
@@ -632,24 +620,9 @@ async fn serve(
                 Err(RecvError::Lagged(missed)) => eprintln!("relay: skipped {missed} notifications"),
                 Err(RecvError::Closed) => bail!("the engine stopped"),
             },
-            changed = change(network) => {
-                if let Err(e) = changed {
-                    eprintln!("relay: network changes won't be noticed: {e:#}");
-                    *network = None;
-                }
+            Some(()) = network.next() => {
                 deadline = deadline.min(Instant::now() + PROBE_TIMEOUT);
                 send_frame(&mut sink, Message::Ping(Bytes::new()), deadline).await?;
-            }
-            changed = change(power) => {
-                if let Err(e) = changed {
-                    eprintln!("relay: the battery won't update: {e:#}");
-                    *power = None;
-                }
-                let now = power::battery();
-                if now != battery {
-                    battery = now;
-                    send_up(&mut sink, &Up::Power { battery }, deadline).await?;
-                }
             }
             Some(joined) = calls.join_next() => match joined {
                 Ok(Some(up)) => send_up(&mut sink, &up, deadline).await?,
@@ -764,13 +737,6 @@ async fn watch(
             }
         }
         Err(e) => _ = send(Err(format!("{e:#}"))).await,
-    }
-}
-
-async fn change(changes: &mut Option<Changes>) -> Result<()> {
-    match changes {
-        Some(changes) => changes.next().await,
-        None => std::future::pending().await,
     }
 }
 

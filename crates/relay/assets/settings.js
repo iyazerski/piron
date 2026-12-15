@@ -2,7 +2,7 @@ import { glyph, h, haptic, icon, isIOS, isStandalone, itemRow, sheet, toast } fr
 import {
   NOT_LINKED, currentSubscription, disablePush, enablePush, loadLinks, post, pushSupported, refreshPush,
 } from "./transport.js";
-import { macState, stateText, store, versions, withBattery } from "./store.js";
+import { macState, stateText, store, versions } from "./store.js";
 import { pasteLinkSheet } from "./auth.js";
 import { showSignIn } from "./navigation.js";
 
@@ -115,7 +115,7 @@ export function settingsSheet() {
 
     const macRows = (store.machines || []).map(m => itemRow({
       iconName: "laptop", label: m.name,
-      sub: withBattery(m, stateText(m)),
+      sub: stateText(m),
       value: glyph("dot", { ready: "var(--tone-done)", offline: "var(--tertiary)", unlinked: "var(--tone-input)" }[macState(m)]),
       extra: icon("chevRight", "chev"),
       onclick: () => fill(macPage(m, close)),
@@ -144,7 +144,7 @@ function macPage(m, close) {
   const sub = { ready: versions(m), offline: "Offline. Open Piron on it.", unlinked: NOT_LINKED }[state];
   return [
     h("h2", {}, m.name),
-    h("div", { class: "note", style: { marginTop: "-8px" } }, withBattery(m, sub)),
+    h("div", { class: "note", style: { marginTop: "-8px" } }, sub),
     state === "unlinked" ? h("div", { class: "group" }, itemRow({
       iconName: "key", label: "Paste pairing link", sub: "Finish linking this phone",
       onclick: pasteLinkSheet,

@@ -58,8 +58,8 @@ memchr = "2"
 rustc-hash = "2"
 smallvec = "1"
 notify = { version = "9", default-features = false }
-piron-json-file = { path = "crates/json-file" }
 piron-git = { path = "crates/git" }
+piron-json-file = { path = "crates/json-file" }
 piron-pi = { path = "crates/pi" }
 piron-prompt = { path = "crates/prompt" }
 piron-relay-proto = { path = "crates/relay-proto" }

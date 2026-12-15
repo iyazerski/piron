@@ -17,7 +17,19 @@ impl Skill {
     }
 }
 
-pub fn expand(text: &str, skills: &[Skill]) -> Result<String> {
+impl crate::Pi {
+    pub async fn expand_skills<'a>(&self, text: &'a str) -> Result<Cow<'a, str>> {
+        if !piron_prompt::has_skill_word(text) && piron_prompt::slash_command(text).is_none() {
+            return Ok(Cow::Borrowed(text));
+        }
+        let skills = self.skills().await?;
+        let text = text.to_owned();
+        let expanded = tokio::task::spawn_blocking(move || expand(&text, &skills)).await??;
+        Ok(Cow::Owned(expanded))
+    }
+}
+
+fn expand(text: &str, skills: &[Skill]) -> Result<String> {
     let normalized;
     let text = if let Some(name) = piron_prompt::slash_command(text)
         && skills.iter().any(|skill| skill.name == name)

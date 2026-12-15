@@ -4,7 +4,6 @@ use std::sync::Weak;
 use std::time::Duration;
 
 use anyhow::Result;
-use serde_json::Value;
 
 use super::{Chat, Engine, Inner, State};
 use crate::watch::{Changes, Watcher};
@@ -16,13 +15,7 @@ const REPORT_WAIT: Duration = Duration::from_secs(1);
 const SENT_KEPT: usize = 64;
 
 impl Chat {
-    pub(super) fn sent(&mut self, message: &Value) {
-        let Some(at) = message["timestamp"]
-            .as_i64()
-            .filter(|_| message["role"] == "user")
-        else {
-            return;
-        };
+    pub(super) fn sent(&mut self, at: i64) {
         if !self.sent.contains(&at) {
             if self.sent.len() == SENT_KEPT {
                 self.sent.pop_front();

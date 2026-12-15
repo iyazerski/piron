@@ -155,6 +155,30 @@ pub enum Event {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input<'a> {
+    User(i64),
+    Custom { kind: &'a str, timestamp: i64 },
+}
+
+impl Event {
+    /// Both edges matter: a session file write can race either event.
+    pub fn input(&self) -> Option<Input<'_>> {
+        let (Self::MessageStart { message } | Self::MessageEnd { message }) = self else {
+            return None;
+        };
+        let timestamp = message["timestamp"].as_i64()?;
+        match message["role"].as_str()? {
+            "user" => Some(Input::User(timestamp)),
+            "custom" => Some(Input::Custom {
+                kind: message["customType"].as_str()?,
+                timestamp,
+            }),
+            _ => None,
+        }
+    }
+}
+
 impl Pi {
     pub fn start(options: &Options) -> Result<(Self, mpsc::Receiver<Event>)> {
         let mut command = Command::new(&options.program);
@@ -297,7 +321,7 @@ impl Pi {
         self.wait().await
     }
 
-    pub async fn wait(&self) -> Result<ExitStatus> {
+    async fn wait(&self) -> Result<ExitStatus> {
         let mut exit = self.exit.clone();
         let status = exit
             .wait_for(Option::is_some)

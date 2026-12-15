@@ -10,7 +10,7 @@ use crate::agent_tools;
 use crate::index::Index;
 use crate::quota;
 use piron_pi::live::Live;
-use piron_pi::{Event, Options, Pi, Reply, Session, UiMethod};
+use piron_pi::{Event, Input, Options, Pi, Reply, Session, UiMethod};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
@@ -282,17 +282,23 @@ impl Engine {
             {
                 return Ok(());
             }
-            if let Event::MessageStart { message } | Event::MessageEnd { message } = &event {
-                chat.sent(message);
-                if let Some(run) = chat.run.as_mut().filter(|run| run.key.is_none())
-                    && (message["role"] == "user"
-                        || (message["role"] == "custom"
-                            && message["customType"] == jobs::CUSTOM_TYPE))
-                {
-                    run.key = message["timestamp"].as_i64();
-                    chat.latest_turn = run.key;
-                    chat.turns_revision += 1;
+            let start = match event.input() {
+                Some(Input::User(at)) => {
+                    chat.sent(at);
+                    Some(at)
                 }
+                Some(Input::Custom {
+                    kind: jobs::CUSTOM_TYPE,
+                    timestamp,
+                }) => Some(timestamp),
+                _ => None,
+            };
+            if let Some(at) = start
+                && let Some(run) = chat.run.as_mut().filter(|run| run.key.is_none())
+            {
+                run.key = Some(at);
+                chat.latest_turn = run.key;
+                chat.turns_revision += 1;
             }
             let mut finish = false;
             let mut alert = None;

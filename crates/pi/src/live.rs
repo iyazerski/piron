@@ -1,6 +1,6 @@
 //! pi can report messages before writing them to the session file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -9,16 +9,14 @@ use serde_json::{Value, json};
 
 use crate::Event;
 use crate::skills;
-use crate::transcript::{self, NestedCall, ToolState};
+use crate::transcript::{self, NestedCall, Tail, ToolOutput, ToolState};
 
 #[derive(Debug, Default)]
 pub struct Live {
     working: bool,
     settled: u64,
-    messages: Vec<Arc<Value>>,
-    streaming: Option<Arc<Value>>,
+    tail: Tail,
     tools: BTreeMap<String, Value>,
-    calls: HashMap<String, Vec<NestedCall>>,
     steering: Vec<String>,
     follow_up: Vec<String>,
     retry: Option<Retry>,
@@ -50,7 +48,7 @@ impl Live {
     }
 
     pub fn clear_messages(&mut self) {
-        self.messages.clear();
+        self.tail.messages.clear();
     }
 
     /// Compaction can begin before prompt acceptance or `agent_start`.
@@ -76,20 +74,12 @@ impl Live {
         true
     }
 
-    pub fn messages(&self) -> &[Arc<Value>] {
-        &self.messages
+    pub fn tail(&self) -> &Tail {
+        &self.tail
     }
 
-    pub fn streaming(&self) -> Option<&Arc<Value>> {
-        self.streaming.as_ref()
-    }
-
-    pub fn tools(&self) -> &BTreeMap<String, Value> {
-        &self.tools
-    }
-
-    pub fn calls(&self) -> &HashMap<String, Vec<NestedCall>> {
-        &self.calls
+    pub fn tool_output(&self, call: &str) -> Option<ToolOutput> {
+        self.tools.get(call).map(transcript::running_tool)
     }
 
     pub fn run(&self) -> Option<Run> {
@@ -122,9 +112,9 @@ impl Live {
             Event::AgentSettled { .. } => {
                 self.working = false;
                 self.settled += 1;
-                self.streaming = None;
+                self.tail.streaming = None;
                 self.tools.clear();
-                self.calls.clear();
+                self.tail.calls.clear();
                 self.retry = None;
                 self.compacting = None;
                 // pi sends the queue again when it changes, but not when an
@@ -139,19 +129,19 @@ impl Live {
                 if !message["content"].is_array() {
                     message["content"] = json!([]);
                 }
-                self.streaming = Some(Arc::new(message));
+                self.tail.streaming = Some(Arc::new(message));
             }
             Event::MessageUpdate {
                 assistant_message_event,
             } => {
-                let Some(streaming) = &mut self.streaming else {
+                let Some(streaming) = &mut self.tail.streaming else {
                     return false;
                 };
                 return update_block(Arc::make_mut(streaming), assistant_message_event);
             }
             Event::MessageEnd { message } => {
                 if message["role"] == "assistant" {
-                    self.streaming = None;
+                    self.tail.streaming = None;
                     // A retry clears it; one that gives up sets its own.
                     match message["stopReason"].as_str() {
                         Some("error") => {
@@ -167,9 +157,9 @@ impl Live {
                 if message["role"] == "toolResult"
                     && let Some(id) = message["toolCallId"].as_str()
                 {
-                    self.calls.remove(id);
+                    self.tail.calls.remove(id);
                 }
-                self.messages.push(Arc::new(slim(message)));
+                self.tail.messages.push(Arc::new(slim(message)));
             }
             Event::ToolExecutionStart {
                 tool_call_id,
@@ -178,7 +168,8 @@ impl Live {
                 parent_tool_call_id,
             } => {
                 if let Some(parent) = parent_tool_call_id {
-                    self.calls
+                    self.tail
+                        .calls
                         .entry(parent)
                         .or_default()
                         .push(NestedCall::running(&tool_call_id, &tool_name, &args));
@@ -206,7 +197,10 @@ impl Live {
                 };
                 tool["partialResult"] = partial_result;
                 if !calls.is_empty() {
-                    transcript::merge_calls(self.calls.entry(tool_call_id).or_default(), calls);
+                    transcript::merge_calls(
+                        self.tail.calls.entry(tool_call_id).or_default(),
+                        calls,
+                    );
                 }
             }
             Event::ToolExecutionEnd {
@@ -218,6 +212,7 @@ impl Live {
             } => {
                 if let Some(parent) = parent_tool_call_id
                     && let Some(call) = self
+                        .tail
                         .calls
                         .get_mut(&parent)
                         .and_then(|calls| calls.iter_mut().find(|call| call.id == tool_call_id))

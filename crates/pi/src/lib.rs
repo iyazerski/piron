@@ -14,7 +14,9 @@ mod text;
 pub mod transcript;
 
 pub use print::generate;
-pub use rpc::{Composer, Delivery, Event, Options, Pi, Reply, Session, UiMethod, kill_group};
+pub use rpc::{
+    Composer, Delivery, Event, Input, Options, Pi, Reply, Session, UiMethod, kill_group,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

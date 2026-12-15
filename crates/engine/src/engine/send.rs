@@ -4,7 +4,6 @@ use super::{Delivery, Engine, Run, cwd_of, jobs};
 use crate::attachments::{self, Attachment};
 use crate::settings::SendBehavior;
 use piron_pi::Pi;
-use piron_pi::skills;
 
 #[derive(Debug)]
 pub(super) enum Prompt<'a> {
@@ -118,15 +117,7 @@ impl Engine {
                 return Ok(Delivery::Started);
             }
         };
-        let expanded =
-            if piron_prompt::has_skill_word(text) || piron_prompt::slash_command(text).is_some() {
-                let skills = pi.skills().await?;
-                let text = text.to_owned();
-                Some(tokio::task::spawn_blocking(move || skills::expand(&text, &skills)).await??)
-            } else {
-                None
-            };
-        let text = expanded.as_deref().unwrap_or(text);
+        let text = pi.expand_skills(text).await?;
         let images = if images.is_empty() {
             Vec::new()
         } else {
@@ -135,7 +126,7 @@ impl Engine {
             tokio::task::spawn_blocking(move || attachments::save(&root, &session, images))
                 .await??
         };
-        pi.prompt(text, images, || self.check_stops(id, stops))
+        pi.prompt(&text, images, || self.check_stops(id, stops))
             .await
     }
 

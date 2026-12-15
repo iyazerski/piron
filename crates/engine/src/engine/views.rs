@@ -9,7 +9,7 @@ use crate::quota;
 use piron_git::turns::{self, Counts, Diff};
 use piron_pi::live::{self, Live};
 use piron_pi::session::{Outcome, Summary};
-use piron_pi::transcript::{self, Page, Tail, ToolOutput, Window};
+use piron_pi::transcript::{self, Page, ToolOutput, Window};
 use piron_pi::{Image, Spent};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -130,8 +130,8 @@ impl Engine {
             let state = self.state();
             let chat = state.chats.get(id);
             let running = chat.and_then(|chat| chat.process.as_ref());
-            if let Some(tool) = running.and_then(|r| r.live.tools().get(call)) {
-                return Ok(transcript::running_tool(tool));
+            if let Some(tool) = running.and_then(|r| r.live.tool_output(call)) {
+                return Ok(tool);
             }
             file_of(&state.index, id, chat.and_then(|chat| chat.draft.as_ref()))
         };
@@ -171,8 +171,7 @@ impl Engine {
         let (
             chat,
             path,
-            messages,
-            streaming,
+            tail,
             revision,
             question,
             run,
@@ -180,7 +179,6 @@ impl Engine {
             queued,
             latest_turn,
             turns_revision,
-            calls,
             quota_revision,
         ) = {
             let state = self.state();
@@ -198,11 +196,8 @@ impl Engine {
             let running = chat.and_then(|chat| chat.process.as_ref());
             let question = running.and_then(|r| r.questions.first().cloned());
             let live = running.map(|r| &r.live);
-            // Copied, so the transcript is read without holding the state.
-            let messages = live
-                .map(|live| live.messages().to_vec())
-                .unwrap_or_default();
-            let streaming = live.and_then(|live| live.streaming().cloned());
+            // Let the transcript reader work without holding the engine lock.
+            let tail = live.map(Live::tail).cloned().unwrap_or_default();
             let run = live.and_then(Live::run);
             let failure = live.and_then(Live::failure).map(str::to_owned);
             let revision = chat.map_or(0, |chat| *chat.changes.borrow());
@@ -210,8 +205,7 @@ impl Engine {
             (
                 info,
                 path,
-                messages,
-                streaming,
+                tail,
                 revision,
                 question,
                 run,
@@ -219,19 +213,13 @@ impl Engine {
                 queued,
                 chat.and_then(|c| c.latest_turn),
                 chat.map_or(0, |c| c.turns_revision),
-                live.map(|live| live.calls().clone()).unwrap_or_default(),
                 state.quota_revision,
             )
         };
         let transcripts = self.0.transcripts.clone();
         let page = tokio::task::spawn_blocking(move || {
-            let tail = Tail {
-                messages: &messages,
-                streaming: streaming.as_deref(),
-                calls: Some(&calls),
-            };
             let mut transcripts = transcripts.lock().expect("lock poisoned");
-            transcripts.page(path.as_deref().filter(|p| p.exists()), tail, &window)
+            transcripts.page(path.as_deref().filter(|p| p.exists()), &tail, &window)
         })
         .await??;
         Ok(View {

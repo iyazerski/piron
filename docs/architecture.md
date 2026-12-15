@@ -24,7 +24,7 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 - **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The login item runs `open -g -a Piron.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
 - **Relay** (`crates/relay`): a small server the user hosts. It routes sealed messages it can't read.
 
-Only the pi client writes RPC records and decodes command replies. The engine decides when to start or stop a process, queue a message, or take a snapshot. It must finish the initial snapshot before the client sends the prompt.
+`piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. Neither depends on the engine or on the other. The engine must finish the initial snapshot before it sends the prompt.
 
 Both processes run from the same binary. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 

@@ -1,15 +1,15 @@
 use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::Engine;
 use crate::agent_tools;
-use crate::instructions::{self, Instructions};
 use crate::login;
-use crate::mcp;
-use crate::packages;
-use crate::pi_setup;
 use crate::settings::Settings;
-use crate::sign_in::{self, SignIn};
+use piron_pi::instructions::{self, Instructions};
+use piron_pi::mcp;
+use piron_pi::packages::{self, Installation};
+use piron_pi::setup::{self, Request};
+use piron_pi::sign_in::{self, SignIn};
 
 impl Engine {
     pub fn settings(&self) -> Settings {
@@ -20,8 +20,8 @@ impl Engine {
             .clone()
     }
 
-    pub fn agent_tool_context(&self) -> agent_tools::ToolContext {
-        agent_tools::ToolContext {
+    pub fn agent_tool_context(&self) -> Installation {
+        Installation {
             pi: self.0.config.pi.clone(),
             agent_dir: self.0.config.agent_dir(),
         }
@@ -39,7 +39,7 @@ impl Engine {
             agent_tools::Setup::Done(agent_tools::Status::Disabled)
         ) {
             return match async {
-                self.pi_setup(json!({"topic": "setWebAccess", "enabled": true}))
+                self.pi_setup(Request::SetWebAccess { enabled: true })
                     .await?;
                 tool.status(&ctx).await
             }
@@ -69,8 +69,7 @@ impl Engine {
 
     pub async fn set_web_access(&self, enabled: bool) -> Result<agent_tools::Status> {
         let _one = self.0.resources.lock().await;
-        self.pi_setup(json!({"topic": "setWebAccess", "enabled": enabled}))
-            .await?;
+        self.pi_setup(Request::SetWebAccess { enabled }).await?;
         agent_tools::AgentTool::Web
             .status(&self.agent_tool_context())
             .await
@@ -78,10 +77,9 @@ impl Engine {
 
     /// The user's skills and extensions, after `change` if given. Chats pick changes up when their
     /// pi next starts.
-    pub async fn resources(&self, change: Option<&pi_setup::Change>) -> Result<Value> {
+    pub async fn resources(&self, change: Option<&setup::Change>) -> Result<Value> {
         let _one = self.0.resources.lock().await;
-        self.pi_setup(json!({"topic": "resources", "change": change}))
-            .await
+        self.pi_setup(Request::Resources { change }).await
     }
 
     /// Installs a package of extensions and skills, or takes nothing back when it brought neither,
@@ -91,24 +89,13 @@ impl Engine {
         let _one = self.0.resources.lock().await;
         let ctx = self.agent_tool_context();
         let before = packages::configured(&ctx.agent_dir);
-        packages::install(&ctx, &source).await?;
-        let list = self.pi_setup(json!({"topic": "resources"})).await?;
+        agent_tools::run_package(ctx.install(&source)?, &format!("Couldn't install {source}"))
+            .await?;
+        let list = self.pi_setup(Request::Resources { change: None }).await?;
         let after = packages::configured(&ctx.agent_dir);
-        // pi replaces a package it already has, maybe under another spelling, so only a longer
-        // list holds a new one.
-        let added: Vec<&String> = if after.len() > before.len() {
-            after.iter().filter(|s| !before.contains(s)).collect()
-        } else {
-            Vec::new()
-        };
-        let listed = |group: &str| {
-            list.as_array().is_some_and(|list| {
-                list.iter()
-                    .any(|r| r["package"] == true && r["group"] == group)
-            })
-        };
-        if !added.is_empty() && !added.iter().any(|s| listed(s)) {
-            packages::remove(&ctx, &source).await?;
+        if packages::unlisted_install(&before, &after, &list) {
+            agent_tools::run_package(ctx.remove(&source)?, &format!("Couldn't remove {source}"))
+                .await?;
             bail!("{source} has no extensions or skills for pi, so it wasn't kept.");
         }
         Ok(list)
@@ -117,14 +104,8 @@ impl Engine {
     pub async fn remove_package(&self, source: &str) -> Result<Value> {
         let _one = self.0.resources.lock().await;
         let ctx = self.agent_tool_context();
-        // pi saves a local path relative to its settings, but reads one given to it from its cwd.
-        let source = if source.starts_with('.') {
-            ctx.agent_dir.join(source).display().to_string()
-        } else {
-            source.to_owned()
-        };
-        packages::remove(&ctx, &source).await?;
-        self.pi_setup(json!({"topic": "resources"})).await
+        agent_tools::run_package(ctx.remove(source)?, &format!("Couldn't remove {source}")).await?;
+        self.pi_setup(Request::Resources { change: None }).await
     }
 
     pub async fn instructions(&self) -> Result<Instructions> {
@@ -150,16 +131,16 @@ impl Engine {
     }
 
     pub async fn accounts(&self) -> Result<Value> {
-        self.pi_setup(json!({"topic": "accounts"})).await
+        self.pi_setup(Request::Accounts).await
     }
 
     pub async fn account_quota(&self) -> Result<Value> {
-        self.pi_setup(json!({"topic": "quota"})).await
+        self.pi_setup(Request::Quota).await
     }
 
-    async fn pi_setup(&self, request: Value) -> Result<Value> {
+    async fn pi_setup(&self, request: Request<'_>) -> Result<Value> {
         let config = &self.0.config;
-        pi_setup::ask(&config.pi, &config.extensions, config.grace, request).await
+        setup::ask(&config.pi, &config.extensions, config.grace, request).await
     }
 
     pub fn sign_in(&self, target: sign_in::Target) -> &SignIn {
@@ -178,8 +159,7 @@ impl Engine {
 
     /// Removes the credentials pi stored for `provider`. Environment variables and models.json stay.
     pub async fn sign_out(&self, provider: &str) -> Result<Value> {
-        self.pi_setup(json!({"topic": "signOut", "provider": provider}))
-            .await?;
+        self.pi_setup(Request::SignOut { provider }).await?;
         self.accounts().await
     }
 
@@ -199,19 +179,16 @@ impl Engine {
 
     pub async fn set_mcp_server(&self, server: &str, enabled: bool) -> Result<mcp::McpList> {
         let _one = self.0.mcp_servers.lock().await;
-        self.pi_setup(json!({"topic": "setMcpEnabled", "server": server, "enabled": enabled}))
+        self.pi_setup(Request::SetMcpEnabled { server, enabled })
             .await?;
         self.mcp_servers().await
     }
 
     pub fn start_mcp_sign_in(&self, server: &str, reauth: bool) -> Result<sign_in::State> {
         let config = &self.0.config;
-        self.0.mcp_sign_in.start_request(
-            &config.pi,
-            &config.extensions,
-            server,
-            json!({"topic": "mcpSignIn", "server": server, "reauth": reauth}),
-        )
+        self.0
+            .mcp_sign_in
+            .start_mcp(&config.pi, &config.extensions, server, reauth)
     }
 
     pub async fn mcp_sign_out(&self, server: &str) -> Result<mcp::McpList> {

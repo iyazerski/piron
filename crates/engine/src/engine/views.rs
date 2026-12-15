@@ -5,11 +5,11 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 
 use super::{Chat, Engine, Question, Queued, State, file_of, known};
-use crate::live::{self, Live};
 use crate::quota;
-use crate::session::{Outcome, Summary};
-use crate::transcript::{self, Page, Tail, ToolOutput, Window};
 use piron_git::turns::{self, Counts, Diff};
+use piron_pi::live::{self, Live};
+use piron_pi::session::{Outcome, Summary};
+use piron_pi::transcript::{self, Page, Tail, ToolOutput, Window};
 use piron_pi::{Image, Spent};
 
 #[derive(Debug, Clone, PartialEq)]

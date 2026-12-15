@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use piron_engine::engine::{ChatInfo, Engine, Status};
 use piron_engine::settings::{Notify, Settings};
-use piron_engine::transcript::Window;
+use piron_pi::transcript::Window;
 use serde_json::{Value, json};
 
 use super::{all_exited, engine, last_prompt, tool, until};

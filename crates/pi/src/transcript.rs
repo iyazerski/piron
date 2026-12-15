@@ -1,7 +1,7 @@
 mod details;
 mod nested;
 
-pub use details::{Details, PullRequest};
+pub use details::{Details, PrState, PullRequest};
 
 pub use nested::NestedCall;
 pub(crate) use nested::{merge as merge_calls, progress as call_progress};
@@ -25,8 +25,8 @@ use serde_json::Value;
 
 use crate::jsonl::{self, Mark, Reopen, read_header, read_line};
 use crate::text::clipped;
+use crate::{Image, skills};
 use piron_json_file::fix_surrogates;
-use piron_pi::{Image, skills};
 
 const MAX_FILES: usize = 8;
 /// Covers about 99% of real bash commands; longer ones are mostly heredocs writing files.

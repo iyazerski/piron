@@ -7,8 +7,8 @@ use anyhow::Result;
 use serde_json::Value;
 
 use super::{Chat, Engine, Inner, State};
-use crate::index;
 use crate::watch::{Changes, Watcher};
+use piron_pi::session;
 
 /// Allow file writes and pi's prompt events to arrive in either order.
 const REPORT_WAIT: Duration = Duration::from_secs(1);
@@ -83,7 +83,7 @@ impl Engine {
             })
         } else {
             let paths = changes.paths.into_iter();
-            let sessions = paths.filter(|path| index::is_session_file(sessions_dir, path));
+            let sessions = paths.filter(|path| session::is_session_file(sessions_dir, path));
             let refreshed = sessions.filter(|path| {
                 state.index.refresh_file(path).unwrap_or_else(|e| {
                     eprintln!("reading {}: {e:#}", path.display());

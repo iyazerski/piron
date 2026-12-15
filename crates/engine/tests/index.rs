@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use piron_engine::index::Index;
-use piron_engine::session::Outcome;
+use piron_pi::session::Outcome;
 use serde_json::{Value, json};
 
 fn header(version: u32) -> Value {

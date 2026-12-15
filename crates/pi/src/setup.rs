@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use tokio::sync::mpsc;
 
-use piron_pi::{Event, Options, Pi, Session, UiMethod};
+use crate::{Event, Options, Pi, Session, UiMethod};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -24,6 +24,27 @@ pub struct Change {
 pub enum Kind {
     Extensions,
     Skills,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "topic", rename_all = "camelCase")]
+pub enum Request<'a> {
+    Accounts,
+    Quota,
+    Resources {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        change: Option<&'a Change>,
+    },
+    SetWebAccess {
+        enabled: bool,
+    },
+    SetMcpEnabled {
+        server: &'a str,
+        enabled: bool,
+    },
+    SignOut {
+        provider: &'a str,
+    },
 }
 
 #[derive(Deserialize)]
@@ -51,7 +72,7 @@ pub(crate) fn start(program: &Path, extensions: &Path) -> Result<(Pi, mpsc::Rece
     })
 }
 
-pub(crate) async fn command(pi: &Pi, request: &Value) -> Result<()> {
+pub(crate) async fn command(pi: &Pi, request: &impl Serialize) -> Result<()> {
     pi.extension("piron-setup", request, || Ok(())).await
 }
 
@@ -77,7 +98,7 @@ pub async fn ask(
     program: &Path,
     extensions: &Path,
     grace: Duration,
-    request: Value,
+    request: Request<'_>,
 ) -> Result<Value> {
     let (pi, mut events) = start(program, extensions)?;
     // Notifications precede the RPC reply. Drain them while the call is pending.

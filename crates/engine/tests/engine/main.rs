@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use piron_engine::engine::{AlertKind, ChatInfo, Config, Engine, SecretStore, Status, View};
 use piron_engine::tools::{self, Tool};
-use piron_engine::transcript::{Part, Window};
+use piron_pi::transcript::{Part, Window};
 use serde_json::{Value, json};
 
 async fn engine(dir: &Path, idle: Duration) -> Engine {

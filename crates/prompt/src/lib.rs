@@ -1,3 +1,31 @@
+pub fn one_line(text: &str, max: usize) -> Option<String> {
+    let text = text.trim_start();
+    if text.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len().min(max.saturating_mul(4)) + 3);
+    let mut remaining = max;
+    let mut space = false;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            space = true;
+            continue;
+        }
+        if space && remaining > 0 {
+            out.push(' ');
+            remaining -= 1;
+            space = false;
+        }
+        if remaining == 0 {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+        remaining -= 1;
+    }
+    Some(out)
+}
+
 fn name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | ':' | '-')
 }

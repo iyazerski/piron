@@ -1,9 +1,45 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use serde_json::Value;
 
-use crate::agent_tools::{CommandFailed, ToolContext, pi_command, run};
+use tokio::process::Command;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installation {
+    pub pi: PathBuf,
+    pub agent_dir: PathBuf,
+}
+
+impl Installation {
+    fn command(&self, action: &str, source: &str) -> Result<Command> {
+        // pi's package commands don't accept -- to end option parsing.
+        if source.starts_with('-') {
+            bail!("{source} isn't a package.");
+        }
+        let mut cmd = Command::new(&self.pi);
+        cmd.env("PI_CODING_AGENT_DIR", &self.agent_dir)
+            .args([action, source]);
+        Ok(cmd)
+    }
+
+    pub fn install(&self, source: &str) -> Result<Command> {
+        self.command("install", source)
+    }
+
+    pub fn update(&self, source: &str) -> Result<Command> {
+        self.command("update", source)
+    }
+
+    pub fn remove(&self, source: &str) -> Result<Command> {
+        // Pi stores local paths relative to settings but resolves CLI arguments from cwd.
+        if source.starts_with('.') {
+            self.command("remove", &self.agent_dir.join(source).to_string_lossy())
+        } else {
+            self.command("remove", source)
+        }
+    }
+}
 
 pub fn source(input: &str, home: &Path) -> Result<String> {
     let input = input.trim().trim_start_matches("$ ");
@@ -62,33 +98,22 @@ pub fn configured(agent_dir: &Path) -> Vec<String> {
         .collect()
 }
 
-pub async fn install(ctx: &ToolContext, source: &str) -> Result<()> {
-    run(pi_command(ctx).args(["install", source]))
-        .await
-        .map(drop)
-        .map_err(|e| failure(e, &format!("Couldn't install {source}")))
-}
+pub fn unlisted_install(before: &[String], after: &[String], list: &Value) -> bool {
+    // pi replaces a package it already has, maybe under another spelling, so only a longer
+    // list holds a new one.
+    let added: Vec<&String> = if after.len() > before.len() {
+        after.iter().filter(|s| !before.contains(s)).collect()
+    } else {
+        Vec::new()
+    };
+    let listed = |group: &str| {
+        list.as_array().is_some_and(|list| {
+            list.iter()
+                .any(|r| r["package"] == true && r["group"] == group)
+        })
+    };
 
-pub async fn remove(ctx: &ToolContext, source: &str) -> Result<()> {
-    if source.starts_with('-') {
-        bail!("{source} isn't a package.");
-    }
-    run(pi_command(ctx).args(["remove", source]))
-        .await
-        .map(drop)
-        .map_err(|e| failure(e, &format!("Couldn't remove {source}")))
-}
-
-/// pi's own reason, which is its last line, such as `Error: Path does not exist: …`.
-fn failure(e: anyhow::Error, what: &str) -> anyhow::Error {
-    let reason = e
-        .downcast_ref::<CommandFailed>()
-        .and_then(|failed| failed.log.lines().rev().find(|l| !l.trim().is_empty()))
-        .map(|line| line.trim().trim_start_matches("Error: "));
-    match reason {
-        Some(reason) => anyhow!("{what}: {reason}"),
-        None => anyhow!("{what}: {e:#}"),
-    }
+    !added.is_empty() && !added.iter().any(|s| listed(s))
 }
 
 #[cfg(test)]

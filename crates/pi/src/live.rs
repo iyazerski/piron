@@ -7,9 +7,9 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::Event;
+use crate::skills;
 use crate::transcript::{self, NestedCall, ToolState};
-use piron_pi::Event;
-use piron_pi::skills;
 
 #[derive(Debug, Default)]
 pub struct Live {
@@ -234,7 +234,7 @@ impl Live {
                             .into_iter()
                             .flatten()
                             .filter_map(|block| block["text"].as_str())
-                            .find_map(|text| crate::text::one_line(text, 500));
+                            .find_map(|text| piron_prompt::one_line(text, 500));
                     }
                 }
                 return self.tools.remove(&tool_call_id).is_some();

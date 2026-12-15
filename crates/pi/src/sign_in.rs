@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::pi_setup;
-use piron_pi::{Event, Pi, Reply, UiMethod};
+use crate::setup;
+use crate::{Event, Pi, Reply, UiMethod};
 
 const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -181,14 +181,29 @@ impl SignIn {
         )
     }
 
-    pub fn start_request(
+    pub fn start_mcp(
+        &self,
+        program: &Path,
+        extensions: &Path,
+        server: &str,
+        reauth: bool,
+    ) -> Result<State> {
+        self.start_request(
+            program,
+            extensions,
+            server,
+            json!({"topic": "mcpSignIn", "server": server, "reauth": reauth}),
+        )
+    }
+
+    fn start_request(
         &self,
         program: &Path,
         extensions: &Path,
         target: &str,
         request: serde_json::Value,
     ) -> Result<State> {
-        let (pi, events) = pi_setup::start(program, extensions)?;
+        let (pi, events) = setup::start(program, extensions)?;
         let pi = Arc::new(pi);
         let (state, stopped) = {
             let mut inner = self.lock();
@@ -296,14 +311,14 @@ impl Relay {
     ) {
         let work = async {
             // The command's reply comes only once the sign-in ends, and pi-setup.js says how first.
-            let call = pi_setup::command(&pi, &request);
+            let call = setup::command(&pi, &request);
             tokio::pin!(call);
             let mut called = false;
             loop {
                 tokio::select! {
                     event = events.recv() => match event {
                         None => bail!("pi exited before it signed in"),
-                        Some(event) => if let Some(answer) = pi_setup::answer(&event) {
+                        Some(event) => if let Some(answer) = setup::answer(&event) {
                             return answer.map(drop);
                         } else {
                             self.step(event);

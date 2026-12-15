@@ -194,7 +194,7 @@ impl Engine {
         // Copying a large session takes a while; other chats keep the state lock meanwhile.
         let (sessions, dest) = (self.0.config.sessions_dir.clone(), cwd.to_owned());
         let (copy, target) = tokio::task::spawn_blocking(move || {
-            crate::session::relocate(&source, &sessions, &dest)
+            piron_pi::session::relocate(&source, &sessions, &dest)
         })
         .await??;
         {

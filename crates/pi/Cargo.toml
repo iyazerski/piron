@@ -1,6 +1,6 @@
 [package]
 name = "piron-pi"
-description = "Pi RPC client, models and skills"
+description = "Pi client, session history and configuration"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,13 +12,15 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+chrono.workspace = true
 libc.workspace = true
 memchr.workspace = true
 piron-json-file.workspace = true
 piron-prompt.workspace = true
+pulldown-cmark.workspace = true
+rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+tokio.workspace = true
+url.workspace = true

@@ -5,9 +5,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::{Image, Pi, Spent};
 use crate::models::{Available, Model};
 use crate::skills::Skill;
+use crate::{Image, Pi, Spent};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composer {

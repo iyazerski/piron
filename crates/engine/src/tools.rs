@@ -14,9 +14,9 @@ use crate::attachments::Attachment;
 use crate::engine::{
     ChatInfo, Composer, Config, Delivery, Dialog, Engine, JobRequest, Question, Reply, Status,
 };
-use crate::transcript::{LATEST, Message, Part, Role, Window};
 use piron_git::turns::Counts;
 use piron_pi::models::Model;
+use piron_pi::transcript::{LATEST, Message, Part, Role, Window};
 
 const DEFAULT_CHATS: usize = 50;
 const MAX_CHATS: usize = 500;
@@ -410,14 +410,14 @@ struct SignInArgs {
 #[serde(deny_unknown_fields)]
 struct SignInTargetArgs {
     #[serde(default)]
-    target: crate::sign_in::Target,
+    target: piron_pi::sign_in::Target,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AnswerArgs {
     #[serde(default)]
-    target: crate::sign_in::Target,
+    target: piron_pi::sign_in::Target,
     prompt: String,
     value: String,
 }
@@ -426,7 +426,7 @@ struct AnswerArgs {
 #[serde(deny_unknown_fields)]
 struct AttemptArgs {
     #[serde(default)]
-    target: crate::sign_in::Target,
+    target: piron_pi::sign_in::Target,
     attempt: u64,
 }
 

@@ -44,11 +44,11 @@ macro_rules! scripts {
     ($($path:literal),+ $(,)?) => {{
         const JS: &str = "text/javascript; charset=utf-8";
         const WORKER: &str = concat!(
-            include_str!("../assets/sw.js"),
+            include_str!("../../phone/src/sw.js"),
             "\nconst SCRIPTS = [", $(stringify!($path), ",",)+ "];\n",
         );
         &[
-            $(($path, JS, include_bytes!(concat!("../assets", $path))),)+
+            $(($path, JS, include_bytes!(concat!("../../phone/src", $path))),)+
             ("/sw.js", JS, WORKER.as_bytes()),
         ]
     }};
@@ -78,42 +78,42 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     (
         "/",
         "text/html; charset=utf-8",
-        include_bytes!("../assets/index.html"),
+        include_bytes!("../../phone/src/index.html"),
     ),
     (
         "/app.css",
         "text/css; charset=utf-8",
-        include_bytes!("../assets/app.css"),
+        include_bytes!("../../phone/src/app.css"),
     ),
     (
         "/manifest.webmanifest",
         "application/manifest+json",
-        include_bytes!("../assets/manifest.webmanifest"),
+        include_bytes!("../../phone/src/manifest.webmanifest"),
     ),
     (
         "/icon.svg",
         "image/svg+xml",
-        include_bytes!("../assets/icon.svg"),
+        include_bytes!("../../phone/src/icon.svg"),
     ),
     (
         "/icon-192.png",
         "image/png",
-        include_bytes!("../assets/icon-192.png"),
+        include_bytes!("../../phone/src/icon-192.png"),
     ),
     (
         "/icon-512.png",
         "image/png",
-        include_bytes!("../assets/icon-512.png"),
+        include_bytes!("../../phone/src/icon-512.png"),
     ),
     (
         "/icon-maskable.png",
         "image/png",
-        include_bytes!("../assets/icon-maskable.png"),
+        include_bytes!("../../phone/src/icon-maskable.png"),
     ),
     (
         "/badge.png",
         "image/png",
-        include_bytes!("../assets/badge.png"),
+        include_bytes!("../../phone/src/badge.png"),
     ),
 ];
 

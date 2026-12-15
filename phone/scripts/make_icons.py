@@ -1,6 +1,6 @@
 """Draw Piron's app icons: a P whose counter is a text cursor.
 
-Run: uv run --with pillow --with resvg-py python crates/relay/assets/make_icons.py crates/relay/assets assets site
+Run: uv run --with pillow --with resvg-py python phone/scripts/make_icons.py phone/src assets site
 """
 
 import io
@@ -87,11 +87,11 @@ def main() -> None:
         (site / "icon.svg").write_text(home_svg)
         render(home_svg, 512).save(site / "icon.png")
 
-    icns(home_svg, desktop / "Piron.icns")
+    icns(home_svg, desktop / "macos" / "Piron.icns")
     sizes = (16, 24, 32, 48, 64, 128, 256)
     *smaller, largest = [render(home_svg, size) for size in sizes]
     # Bitmap resources avoid loading Windows image codecs before the first frame.
-    largest.save(desktop / "Piron.ico", sizes=[(size, size) for size in sizes], append_images=smaller, bitmap_format="bmp")
+    largest.save(desktop / "windows" / "Piron.ico", sizes=[(size, size) for size in sizes], append_images=smaller, bitmap_format="bmp")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ make install   # build Piron.app and put it in /Applications
 
 The development engine and app don't touch the installed ones, but the installed app keeps the ⌃⌥Space shortcut. `make install` signs with a local identity it makes on first use, so macOS keeps the microphone grant across installs.
 
-For phone UI changes, install [Bun](https://bun.sh), run `bun install`, then `bun test crates/relay/tests`. The UI tests use a local DOM and simulated relay, not your linked Mac.
+For phone UI changes, install [Bun](https://bun.sh), then run `bun install --frozen-lockfile` and `bun test` in `phone/`. The UI tests use a local DOM and simulated relay, not your linked Mac.
 
 Before you open a pull request:
 

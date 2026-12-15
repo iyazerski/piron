@@ -33,7 +33,7 @@ embed-resource = "3"
 
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "relay"]
 
 [workspace.package]
 version = "0.2.0"
@@ -66,6 +66,7 @@ piron-json-file = { path = "crates/json-file" }
 piron-pi = { path = "crates/pi" }
 piron-process = { path = "crates/process" }
 piron-prompt = { path = "crates/prompt" }
+piron-relay-client = { path = "crates/relay-client" }
 piron-relay-proto = { path = "crates/relay-proto" }
 piron-ui = { path = "crates/ui" }
 objc2 = "0.6"

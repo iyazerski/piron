@@ -13,11 +13,6 @@ pub const PING_EVERY: Duration = Duration::from_secs(15);
 
 pub const PAIR_PATH: &str = "/pair";
 
-/// Put the pairing code and secret in the fragment so neither reaches the relay or its logs.
-pub fn pair_url(relay: &str, code: &str, secret: &str) -> String {
-    format!("{}/#/pair/{code}/{secret}", relay.trim_end_matches('/'))
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairStart {

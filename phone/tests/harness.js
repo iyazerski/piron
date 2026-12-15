@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { createContext, runInContext, SourceTextModule } from "node:vm";
 import { Window } from "happy-dom";
 
-const assets = new URL("../assets/", import.meta.url);
-const sealing = await Bun.file(new URL("../assets/seal.js", import.meta.url)).text();
+const assets = new URL("../src/", import.meta.url);
+const sealing = await Bun.file(new URL("seal.js", assets)).text();
 const SECRET = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
 export async function mountPhone({ url = "https://relay.example/#/", fetch, setup }) {

@@ -22,9 +22,9 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
   - Its plist is `engine.plist` in the state folder, not in `~/Library/LaunchAgents`. The app loads it for the login session on each start. So nothing starts at login unless **Open at login** is on.
   - launchd's environment is bare, so the engine reads the login shell's (`$SHELL -i -l -c env`, 10 s limit), as VS Code does. Without that, pi wouldn't see the tools, API keys, and proxy settings a terminal does.
 - **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The login item runs `open -g -a Piron.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
-- **Relay** (`crates/relay`): a small server the user hosts. It routes sealed messages it can't read.
+- **Relay** (`relay`): a small server the user hosts. It routes sealed messages it can't read.
 
-`piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. Neither depends on the engine or on the other. The engine must finish the initial snapshot before it sends the prompt.
+`piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. `piron-relay-client` owns phone links and authenticated transport. These three crates depend on neither the engine nor each other. The engine decides which tools a phone can call, what chat data to send and when to notify. The engine must finish the initial snapshot before it sends the prompt.
 
 Both processes run from the same binary. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
@@ -116,7 +116,7 @@ The Windows installer carries both Linux engine architectures, built without the
 
 Windows updates verify an RSA-SHA256 signature over the version and installer checksum before running the installer. The public key is pinned in the app and comes from the legacy release certificate (`MACOS_CERT_P12`). CI signs with that certificate's existing private key, never a key shipped in a download. The installer carries the matching engines, so they inherit its signature check. HTTPS and checksums alone don't authenticate an update. Manual Windows installers still lack Authenticode signing.
 
-Releases are published from `.github/workflows/release.yml` (`publish=true` on `main`). Every macOS release is signed with the Apple Developer ID Application certificate (`APPLE_CERT_P12`, Hardened Runtime with `assets/entitlements.plist`) and notarized and stapled via Apple's notary service (`APPLE_NOTARY_KEY_P8`), so Gatekeeper accepts it and macOS keeps microphone, speech, and Keychain grants across updates. The macOS updater pins Team ID `78AKVJ55P3`. Release notes use the original commit subjects of each merged PR.
+Releases are published from `.github/workflows/release.yml` (`publish=true` on `main`). Every macOS release is signed with the Apple Developer ID Application certificate (`APPLE_CERT_P12`, Hardened Runtime with `assets/macos/entitlements.plist`) and notarized and stapled via Apple's notary service (`APPLE_NOTARY_KEY_P8`), so Gatekeeper accepts it and macOS keeps microphone, speech, and Keychain grants across updates. The macOS updater pins Team ID `78AKVJ55P3`. Release notes use the original commit subjects of each merged PR.
 
 ## Rejected alternatives
 

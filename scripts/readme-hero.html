@@ -184,7 +184,7 @@
         <span>Mac · Linux · Windows</span>
       </div>
       <div class="desktop-frame">
-        <img src="captures/desktop.png" alt="Piron desktop app">
+        <img src="../assets/captures/desktop.png" alt="Piron desktop app">
       </div>
     </div>
 
@@ -210,7 +210,7 @@
               </svg>
             </span>
           </div>
-          <img id="phone-img" src="captures/phone-dark.png" alt="Piron phone web app">
+          <img id="phone-img" src="../assets/captures/phone-dark.png" alt="Piron phone web app">
           <div class="home-indicator"></div>
         </div>
       </div>
@@ -223,7 +223,7 @@
   const theme = q.get("theme") || "dark";
   document.documentElement.dataset.theme = theme;
   document.getElementById("phone-img").src =
-    theme === "light" ? "captures/phone-light.png" : "captures/phone-dark.png";
+    theme === "light" ? "../assets/captures/phone-light.png" : "../assets/captures/phone-dark.png";
 </script>
 </body>
 </html>

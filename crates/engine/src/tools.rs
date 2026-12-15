@@ -355,20 +355,20 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             let args: ProviderArgs = parse(args)?;
             engine.sign_out(&args.provider).await
         }
-        Tool::GetPhoneLink => Ok(phone_link(engine)),
+        Tool::GetPhoneLink => ok(engine.relay().status()),
         Tool::LinkPhone => {
             let args: LinkArgs = parse(args)?;
-            engine.link_phone(args.relay.as_deref())?;
-            Ok(phone_link(engine))
+            engine.relay().link(engine.clone(), args.relay.as_deref())?;
+            ok(engine.relay().status())
         }
         Tool::StopLinkingPhone => {
-            engine.stop_pairing();
-            Ok(phone_link(engine))
+            engine.relay().stop_pairing();
+            ok(engine.relay().status())
         }
         Tool::UnlinkPhone => {
             let args: UnlinkArgs = parse(args)?;
-            engine.unlink_phone(&args.phone)?;
-            Ok(phone_link(engine))
+            engine.relay().unlink(&args.phone)?;
+            ok(engine.relay().status())
         }
     }
 }
@@ -487,10 +487,6 @@ struct LinkArgs {
 #[serde(deny_unknown_fields)]
 struct UnlinkArgs {
     phone: String,
-}
-
-fn phone_link(engine: &Engine) -> Value {
-    json!({"link": engine.phone(), "phones": engine.linked_phones(), "pairing": engine.pairing(), "relay": engine.relay()})
 }
 
 #[derive(Deserialize)]

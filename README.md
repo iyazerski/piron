@@ -22,7 +22,7 @@ Native Rust alternative to Electron coding-agent apps, built on [Rune](https://g
 
 - **Ready right after install.** Guided first launch installs pi, connects your model provider (Anthropic, OpenAI, Google, and more), and lets you enable optional agent tools.
 - **Tiny and native.** GPU-accelerated on Apple Metal on macOS and native on Linux and Windows. Under 30 MB background engine, ~0% idle CPU, and idle pi processes stop after 5 minutes.
-- **Desktop, quick window, and phone.** Full window grouped by project, a floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and an end-to-end encrypted phone web app with push notifications ([self-hostable relay](crates/relay/README.md)).
+- **Desktop, quick window, and phone.** Full window grouped by project, a floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and an end-to-end encrypted phone web app with push notifications ([self-hostable relay](relay/README.md)).
 - **Local sessions, no lock-in.** Reads pi's own JSONL session files directly (including sessions started in terminal pi) with no accounts, analytics, or duplication.
 - **Optional agent tools.** Toggle **Tool routing**, **Background jobs**, **Second opinion**, **Browser use**, and **Computer use** in Settings.
 
@@ -55,7 +55,7 @@ Windows builds aren't Authenticode-signed yet: click **More info → Run anyway*
 <details>
 <summary><b>How does the phone app work?</b></summary>
 
-Choose **Link new phone** in Settings and scan the QR code to sign in with a passkey. Your computer dials out to a small relay (`piron.iyazerski.dev` by default, or [host your own](crates/relay/README.md)) so no VPN or open ports are needed, and all chat traffic is end-to-end encrypted with AES-256-GCM. See [docs/relay.md](docs/relay.md).
+Choose **Link new phone** in Settings and scan the QR code to sign in with a passkey. Your computer dials out to a small relay (`piron.iyazerski.dev` by default, or [host your own](relay/README.md)) so no VPN or open ports are needed, and all chat traffic is end-to-end encrypted with AES-256-GCM. See [docs/relay.md](docs/relay.md).
 
 </details>
 <details>

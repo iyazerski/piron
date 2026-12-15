@@ -21,18 +21,15 @@ piron-json-file.workspace = true
 piron-pi.workspace = true
 piron-process.workspace = true
 piron-prompt.workspace = true
-piron-relay-proto.workspace = true
+piron-relay-client.workspace = true
 plist.workspace = true
-ring.workspace = true
 rustc-hash.workspace = true
-rustls.workspace = true
 smallvec.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
-tokio-tungstenite.workspace = true
 toml.workspace = true
 url.workspace = true
 uuid.workspace = true
@@ -44,7 +41,9 @@ dispatch2.workspace = true
 objc2-core-foundation.workspace = true
 objc2-core-graphics.workspace = true
 objc2-core-services.workspace = true
-security-framework.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true

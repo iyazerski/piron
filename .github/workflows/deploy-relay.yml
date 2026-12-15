@@ -4,7 +4,8 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "crates/relay/**"
+      - "relay/**"
+      - "phone/src/**"
       - "crates/relay-proto/**"
       - "crates/json-file/**"
       - "Cargo.lock"
@@ -51,7 +52,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: crates/relay/Dockerfile
+          file: relay/Dockerfile
           platforms: linux/amd64
           push: true
           cache-from: type=gha
@@ -77,7 +78,7 @@ jobs:
 
       - name: Deploy
         run: |
-          k8s=crates/relay/k8s
+          k8s=relay/k8s
           host() { sed -e "s|__PUBLIC_HOST__|${PUBLIC_HOST}|g" -e "s|__APP_IMAGE__|${APP_IMAGE}|g" "$k8s/$1.yaml"; }
           kubectl -n "${NAMESPACE}" apply -f $k8s/storage.yaml -f $k8s/service.yaml -f $k8s/traefik.yaml
           host certificate | kubectl -n "${NAMESPACE}" apply -f -

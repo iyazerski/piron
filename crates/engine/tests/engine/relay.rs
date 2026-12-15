@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use piron_engine::engine::Engine;
-use piron_engine::seal::{Keys, Purpose};
+use piron_relay_client::seal::{Keys, Purpose};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
@@ -113,6 +113,39 @@ async fn until_from_mac(socket: &mut MacSocket, wanted: impl Fn(&Value) -> bool)
         .unwrap()
 }
 
+#[tokio::test]
+async fn stopping_pairing_closes_the_socket_and_clears_the_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay = format!("http://{}", listener.local_addr().unwrap());
+    tool(&engine, "link_phone", json!({"relay": relay}))
+        .await
+        .unwrap();
+    let (mut socket, _, _) = accept_mac(&listener).await;
+    from_mac(&mut socket).await;
+    to_mac(
+        &mut socket,
+        json!({"type": "code", "code": "c0de", "expiresIn": 600}),
+    )
+    .await;
+    phone_link_until(&engine, |link| link["pairing"]["state"] == "waiting").await;
+
+    let stopped = tool(&engine, "stop_linking_phone", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(stopped["pairing"], Value::Null);
+    let end = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        .await
+        .unwrap();
+    assert!(matches!(end, None | Some(Err(_) | Ok(Message::Close(_)))));
+    assert_eq!(
+        tool(&engine, "get_phone_link", json!({})).await.unwrap(),
+        stopped
+    );
+    engine.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
     let dir = tempfile::tempdir().unwrap();
@@ -167,7 +200,9 @@ async fn the_relay_link_answers_the_phones_calls_and_tells_it_what_happened() {
         (path.as_str(), bearer.as_deref()),
         ("/connect", Some("Bearer t0ken"))
     );
-    assert_eq!(from_mac(&mut socket).await["protocol"], 7);
+    let hello = from_mac(&mut socket).await;
+    assert_eq!(hello["protocol"], 7);
+    assert_eq!(hello["version"], piron_engine::VERSION);
     let linked = phone_link_until(&engine, |link| link["link"]["status"] == "connected").await;
     assert_eq!(
         linked,

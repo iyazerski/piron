@@ -3290,6 +3290,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-core-services",
  "objc2-io-kit",
+ "piron-git",
  "piron-json-file",
  "piron-prompt",
  "piron-relay-proto",
@@ -3308,6 +3309,18 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "toml",
  "url",
+ "uuid",
+]
+
+[[package]]
+name = "piron-git"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "piron-json-file",
+ "serde",
+ "tempfile",
+ "tokio",
  "uuid",
 ]
 

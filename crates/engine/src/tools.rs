@@ -15,9 +15,8 @@ use crate::engine::{
     ChatInfo, Composer, Config, Delivery, Dialog, Engine, JobRequest, Question, Reply, Status,
 };
 use crate::models::Model;
-use crate::repo;
 use crate::transcript::{LATEST, Message, Part, Role, Window};
-use crate::turns::Counts;
+use piron_git::turns::Counts;
 
 const DEFAULT_CHATS: usize = 50;
 const MAX_CHATS: usize = 500;
@@ -260,7 +259,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             };
             let files = tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                repo::search_files(&cwd, &args.query),
+                piron_git::search_files(&cwd, &args.query),
             )
             .await
             .context("File search timed out")??;
@@ -786,7 +785,7 @@ async fn composer_info(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value
         None => (args.project, None),
     };
     let checkout = match &cwd {
-        Some(cwd) => repo::checkout(cwd).await,
+        Some(cwd) => piron_git::checkout(cwd).await,
         None => None,
     };
     let mut answer = composer.as_ref().map_or_else(|| json!({}), settings);

@@ -9,7 +9,7 @@ use crate::live::{self, Live};
 use crate::quota;
 use crate::session::{Outcome, Spent, Summary};
 use crate::transcript::{self, Image, Page, Tail, ToolOutput, Window};
-use crate::turns::{self, Counts, Diff};
+use piron_git::turns::{self, Counts, Diff};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatInfo {

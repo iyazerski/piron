@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-const PLIST: &str = "assets/Info.plist";
+const PLIST: &str = "assets/macos/Info.plist";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -16,9 +16,9 @@ fn main() {
                 _ => "-Wl,--stack,4194304",
             };
             println!("cargo:rustc-link-arg-bins={stack}");
-            println!("cargo:rerun-if-changed=assets/Piron.rc");
-            println!("cargo:rerun-if-changed=assets/Piron.ico");
-            embed_resource::compile("assets/Piron.rc", embed_resource::NONE)
+            println!("cargo:rerun-if-changed=assets/windows/Piron.rc");
+            println!("cargo:rerun-if-changed=assets/windows/Piron.ico");
+            embed_resource::compile("assets/windows/Piron.rc", embed_resource::NONE)
                 .manifest_required()
                 .expect("embedding the Windows app icon");
         }
@@ -30,7 +30,7 @@ fn embed_plist() {
     // macOS needs the plist for speech and microphone access, even outside an app bundle.
     println!("cargo:rerun-if-changed={PLIST}");
     println!("cargo:rerun-if-env-changed=PIRON_VERSION");
-    let template = std::fs::read_to_string(PLIST).expect("reading assets/Info.plist");
+    let template = std::fs::read_to_string(PLIST).expect("reading assets/macos/Info.plist");
     let version = std::env::var("PIRON_VERSION")
         .or_else(|_| std::env::var("CARGO_PKG_VERSION"))
         .expect("cargo sets CARGO_PKG_VERSION");

@@ -116,7 +116,7 @@ The Windows installer carries both Linux engine architectures, built without the
 
 Windows updates verify an RSA-SHA256 signature over the version and installer checksum before running the installer. The public key is pinned in the app and comes from the legacy release certificate (`MACOS_CERT_P12`). CI signs with that certificate's existing private key, never a key shipped in a download. The installer carries the matching engines, so they inherit its signature check. HTTPS and checksums alone don't authenticate an update. Manual Windows installers still lack Authenticode signing.
 
-Releases are published from `.github/workflows/release.yml` (`publish=true` on `main`). Every macOS release is signed with the Apple Developer ID Application certificate (`APPLE_CERT_P12`, Hardened Runtime with `assets/entitlements.plist`) and notarized and stapled via Apple's notary service (`APPLE_NOTARY_KEY_P8`), so Gatekeeper accepts it and macOS keeps microphone, speech, and Keychain grants across updates. The macOS updater pins Team ID `78AKVJ55P3`. Release notes use the original commit subjects of each merged PR.
+Releases are published from `.github/workflows/release.yml` (`publish=true` on `main`). Every macOS release is signed with the Apple Developer ID Application certificate (`APPLE_CERT_P12`, Hardened Runtime with `assets/macos/entitlements.plist`) and notarized and stapled via Apple's notary service (`APPLE_NOTARY_KEY_P8`), so Gatekeeper accepts it and macOS keeps microphone, speech, and Keychain grants across updates. The macOS updater pins Team ID `78AKVJ55P3`. Release notes use the original commit subjects of each merged PR.
 
 ## Rejected alternatives
 

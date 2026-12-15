@@ -11,10 +11,10 @@ filesystem = "APFS"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 # The volume's icon in Finder.
-icon = "assets/Piron.icns"
+icon = "assets/macos/Piron.icns"
 
-# Drawn from assets/dmg-background.svg at 1x and 2x, joined with `tiffutil -cathidpicheck`.
-background = "assets/dmg-background.tiff"
+# Drawn from assets/macos/dmg-background.svg at 1x and 2x, joined with `tiffutil -cathidpicheck`.
+background = "assets/macos/dmg-background.tiff"
 window_rect = ((200, 120), (540, 360))
 default_view = "icon-view"
 show_status_bar = False

@@ -901,13 +901,8 @@ fn failure(e: anyhow::Error, what: &str) -> anyhow::Error {
 }
 
 async fn run(command: &mut Command) -> Result<String> {
-    let child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let output = tokio::time::timeout(SETUP_TIMEOUT, child.wait_with_output())
+    let run = command.stdin(Stdio::null()).kill_on_drop(true).output();
+    let output = tokio::time::timeout(SETUP_TIMEOUT, run)
         .await
         .with_context(|| format!("it took over {} minutes", SETUP_TIMEOUT.as_secs() / 60))??;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();

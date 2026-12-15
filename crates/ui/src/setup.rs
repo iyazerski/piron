@@ -1,24 +1,18 @@
-use anyhow::Result;
-
-#[cfg(unix)]
-use std::time::Duration;
-
-#[cfg(unix)]
-use anyhow::{Context, bail};
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
 use std::process::Stdio;
+use std::time::Duration;
+
+use anyhow::Result;
 #[cfg(unix)]
+use anyhow::{Context, bail};
 use tokio::io::AsyncWriteExt;
-#[cfg(unix)]
 use tokio::process::Command;
 
 #[cfg(unix)]
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(unix)]
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
-#[cfg(unix)]
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 #[cfg(unix)]
 const MARK: &str = "_PIRON_PATH_";
@@ -125,31 +119,36 @@ pub async fn inspect_pi() -> Result<Option<PiInfo>> {
     }
 }
 
-pub async fn install_pi(distribution: Option<&str>) -> std::result::Result<PiInfo, InstallError> {
+pub async fn install_pi(distribution: Option<&str>) -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
-    {
-        crate::wsl::install_pi(distribution).await
-    }
+    let command = crate::wsl::pi_shell(distribution);
     #[cfg(unix)]
-    {
+    let command = {
         let _ = distribution;
         let mut command = Command::new("/bin/sh");
-        command.arg("-s").stdin(Stdio::piped());
-        run_pi_setup(
-            command,
-            Some(include_bytes!("../../../scripts/pi-install.sh")),
-            "pi's installer",
-        )
-        .await
-    }
+        command.arg("-s");
+        command
+    };
+    run_pi_setup(
+        command,
+        Some(include_bytes!("../../../scripts/pi-install.sh")),
+        "pi's installer",
+    )
+    .await
 }
 
 /// Runs `pi update`, which knows how this pi was installed: by pi's installer, npm, Bun, or a
 /// command the user set up.
-pub async fn update_pi() -> std::result::Result<PiInfo, InstallError> {
+pub async fn update_pi() -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
     {
-        crate::wsl::update_pi().await
+        let script = crate::wsl::pi_update_script();
+        run_pi_setup(
+            crate::wsl::pi_shell(None),
+            Some(script.as_bytes()),
+            "pi update",
+        )
+        .await
     }
     #[cfg(unix)]
     {
@@ -158,49 +157,47 @@ pub async fn update_pi() -> std::result::Result<PiInfo, InstallError> {
             log: None,
         })?;
         let mut command = Command::new(pi);
-        command.args(["update", "--self"]).stdin(Stdio::null());
+        command.args(["update", "--self"]);
         run_pi_setup(command, None, "pi update").await
     }
 }
 
-#[cfg(unix)]
 async fn run_pi_setup(
     mut command: Command,
     script: Option<&[u8]>,
     what: &str,
-) -> std::result::Result<PiInfo, InstallError> {
-    command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(path) = login_path().await {
-        command.env("PATH", path);
-    }
-    // SAFETY: `setsid` is async-signal-safe and detaches from any controlling terminal so
-    // pi's installer runs non-interactively even when Piron is launched from a terminal.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let mut child = command.spawn().map_err(|e| InstallError {
-        message: format!("starting {what}: {e}"),
-        log: None,
-    })?;
-    if let Some(script) = script {
-        let mut stdin = child.stdin.take().ok_or_else(|| InstallError {
-            message: format!("opening {what} input"),
-            log: None,
-        })?;
-        if let Err(e) = stdin.write_all(script).await {
-            return Err(InstallError {
-                message: format!("sending {what} script: {e}"),
-                log: None,
+) -> Result<PiInfo, InstallError> {
+    command.kill_on_drop(true);
+    #[cfg(unix)]
+    {
+        if let Some(path) = login_path().await {
+            command.env("PATH", path);
+        }
+        // SAFETY: `setsid` is async-signal-safe and detaches from any controlling terminal so
+        // pi's installer runs non-interactively even when Piron is launched from a terminal.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
             });
         }
     }
-    let output = tokio::time::timeout(INSTALL_TIMEOUT, child.wait_with_output())
+    let run = async {
+        let Some(script) = script else {
+            return command.stdin(Stdio::null()).output().await;
+        };
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stdin = child.stdin.take().expect("piped installer input");
+        // Drain output while writing the script, and close stdin before waiting for exit.
+        let send = async move { stdin.write_all(script).await };
+        let ((), output) = tokio::try_join!(send, child.wait_with_output())?;
+        Ok(output)
+    };
+    let output = tokio::time::timeout(INSTALL_TIMEOUT, run)
         .await
         .map_err(|_| InstallError {
             message: format!(
@@ -266,8 +263,6 @@ async fn run_pi_version(pi: &Path, path: Option<&str>) -> Result<String> {
     command
         .arg("--version")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .kill_on_drop(true);
     if let Some(path) = path {
         command.env("PATH", path);
@@ -297,7 +292,6 @@ async fn login_path() -> Option<String> {
                 &format!("printf '{MARK}'; /usr/bin/env -0; printf '{MARK}'"),
             ])
             .stdin(Stdio::null())
-            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .output(),

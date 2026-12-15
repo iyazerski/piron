@@ -270,17 +270,14 @@ async fn run(
     args: &[&str],
     timeout: Duration,
 ) -> Result<std::process::Output> {
-    let child = Command::new(program)
+    let run = Command::new(program)
         .args(args)
         .env("PI_CODING_AGENT_DIR", agent_dir)
         .current_dir("/")
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .spawn()
-        .with_context(|| format!("starting {}", program.display()))?;
-    tokio::time::timeout(timeout, child.wait_with_output())
+        .output();
+    tokio::time::timeout(timeout, run)
         .await
         .map_err(|_| anyhow!("pi mcp didn't finish in {timeout:?}"))?
         .with_context(|| format!("running {}", program.display()))

@@ -2,6 +2,8 @@
 
 A tiny server that lets your phone reach the Piron engines on your Macs. Each Mac dials out to it, so the Macs need no open port. You sign in on the phone with a passkey. The relay keeps a few KB of state: passkeys, sessions, Mac tokens, and Web Push subscriptions. It never stores chats, and can't read them: what the phone and a Mac say is end-to-end encrypted with a key the relay never sees. It still serves the phone app's code, so run it yourself or trust whoever does.
 
+The phone app uses native Base64URL encoding. It needs Safari 18.2+, Chrome 140+, Firefox 133+, or another browser with `Uint8Array.toBase64` and `Uint8Array.fromBase64`.
+
 ## Run it
 
 It serves plain HTTP on `BIND_ADDR` (default `0.0.0.0:8080`). It needs a TLS-terminating proxy in front, since passkeys and Web Push need HTTPS. Settings, as flags or environment variables:

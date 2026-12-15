@@ -15,9 +15,9 @@ install:
 	cp -R target/Piron.app "$(APP)"
 	open "$(APP)"
 
-test:
+test: extensions
 	cargo test --workspace --locked
-	cd extensions && bun install --frozen-lockfile && bun run typecheck && bun test
+	cd extensions && bun run typecheck && bun test
 
 # Development engines load the extensions from target/pi.
 extensions:

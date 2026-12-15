@@ -104,7 +104,7 @@ async fn each_run_keeps_what_it_changed_without_touching_the_repo() {
     assert_eq!(run["after"], messages.last().unwrap()["id"]);
     until(&engine, |chats| chats[0].title.is_some()).await;
     append(
-        &dir.path().join(format!("sessions/--fake--/{id}.jsonl")),
+        &super::session_file(dir.path(), &id),
         &json!({
             "type": "compaction", "id": "footer-compaction", "parentId": run["after"],
             "timestamp": chrono::Utc::now().to_rfc3339(), "summary": "Earlier work",
@@ -153,7 +153,7 @@ async fn each_run_keeps_what_it_changed_without_touching_the_repo() {
     tool(
         &engine,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "red"}),
+        json!({"chat": id, "id": engine.question(&id).unwrap().id, "value": "red"}),
     )
     .await
     .unwrap();
@@ -271,7 +271,7 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
     tool(
         &engine,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "red"}),
+        json!({"chat": id, "id": engine.question(&id).unwrap().id, "value": "red"}),
     )
     .await
     .unwrap();
@@ -314,7 +314,7 @@ async fn chat_changes_and_details_show_live_edits_during_a_running_turn() {
     tool(
         &engine,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "blue"}),
+        json!({"chat": id, "id": engine.question(&id).unwrap().id, "value": "blue"}),
     )
     .await
     .unwrap();

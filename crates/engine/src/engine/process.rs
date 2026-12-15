@@ -94,6 +94,8 @@ impl Engine {
             match state.chats.get(id).and_then(|chat| chat.process.as_ref()) {
                 Some(running)
                     if running.sources != sources
+                        // Pi can create auth.json at startup. A draft exists only in this process.
+                        && state.index.find(id).is_some()
                         && !running.live.working()
                         && running.questions.is_empty() =>
                 {

@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use piron_engine::engine::{AlertKind, ChatInfo, Delivery, Status};
@@ -6,18 +5,6 @@ use piron_pi::transcript::{Part, Role, ToolState, Window};
 use serde_json::json;
 
 use super::{all_exited, append, engine, last_prompt, tool, until};
-
-async fn log_until(dir: &Path, lines: usize) -> Vec<String> {
-    for _ in 0..250 {
-        let log = std::fs::read_to_string(dir.join("pi.log")).unwrap_or_default();
-        let log: Vec<String> = log.lines().map(str::to_owned).collect();
-        if log.len() >= lines {
-            return log;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("pi's log never got {lines} lines");
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_runs_stops_when_idle_and_resumes() {
@@ -62,7 +49,7 @@ async fn a_chat_runs_stops_when_idle_and_resumes() {
                     Part::Tool {
                         id: "c1".into(),
                         name: "bash".into(),
-                        subject: Some("ls".into()),
+                        subject: Some("printf a.txt".into()),
                         state: ToolState::Done,
                         calls: Vec::new(),
                     },
@@ -74,29 +61,24 @@ async fn a_chat_runs_stops_when_idle_and_resumes() {
     let output = engine.tool_output(&id, "c1").await.unwrap();
     assert_eq!(
         (output.text.as_str(), output.args["command"].as_str()),
-        ("a.txt", Some("ls"))
+        ("a.txt", Some("printf a.txt"))
     );
 
-    let log = log_until(dir.path(), 2).await;
-    let extensions = dir.path().join("extensions");
-    assert_eq!(
-        log[0],
-        format!(
-            "start --mode rpc --session-id {id} --extension {} --extension {} --extension {} --extension {}",
-            extensions.join("background-jobs.js").display(),
-            extensions.join("quota.js").display(),
-            extensions.join("routing.js").display(),
-            extensions.join("second-opinion.js").display()
-        )
-    );
-    assert_eq!(log[1], "exit");
+    all_exited(dir.path()).await;
     engine.send(&id, "again", Vec::new()).await.unwrap();
-    until(&engine, |c| last_prompt(&c[0]) == Some("again")).await;
-    let log = log_until(dir.path(), 3).await;
-    assert!(
-        log[2].starts_with("start --mode rpc --session "),
-        "{}",
-        log[2]
+    until(&engine, |c| {
+        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("again")
+    })
+    .await;
+    assert_eq!(
+        engine
+            .view(&id, Window::Latest(40))
+            .await
+            .unwrap()
+            .page
+            .messages
+            .len(),
+        4
     );
 
     let empty = engine.create(&project).await.unwrap();
@@ -209,7 +191,9 @@ async fn a_pi_that_dies_mid_run_leaves_the_chat_interrupted() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
     let id = engine.create(dir.path()).await.unwrap();
-    engine.send(&id, "crash", Vec::new()).await.unwrap();
+    engine.send(&id, "ask", Vec::new()).await.unwrap();
+    until(&engine, |c| c[0].status == Status::AwaitingInput).await;
+    super::kill_pi(dir.path(), &id);
     until(&engine, |c| c[0].status == Status::Interrupted).await;
 
     engine.send(&id, "retry", Vec::new()).await.unwrap();

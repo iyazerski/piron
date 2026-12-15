@@ -32,9 +32,12 @@ impl Installation {
     }
 
     pub fn remove(&self, source: &str) -> Result<Command> {
-        // Pi stores local paths relative to settings but resolves CLI arguments from cwd.
-        if source.starts_with('.') {
-            self.command("remove", &self.agent_dir.join(source).to_string_lossy())
+        // Pi can save a path inside the agent directory without a leading ./.
+        let local = self.agent_dir.join(source);
+        if source.starts_with('.')
+            || (!source.contains(':') && !source.starts_with('-') && local.exists())
+        {
+            self.command("remove", &local.to_string_lossy())
         } else {
             self.command("remove", source)
         }

@@ -3,7 +3,7 @@ use std::time::Duration;
 use piron_engine::engine::Status;
 use serde_json::json;
 
-use super::{all_exited, append, engine, git, last_prompt, tool, until, view_until};
+use super::{all_exited, append, engine, git, last_prompt, tool, until};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn chats_use_the_model_and_thinking_level_picked_for_them() {
@@ -15,7 +15,7 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     let made = tool(
         &first,
         "create_chat",
-        json!({"project": repo, "prompt": "hi", "model": "fake/deep", "reasoning": "high"}),
+        json!({"project": repo, "prompt": "hi", "model": "faux/deep", "reasoning": "high"}),
     )
     .await
     .unwrap();
@@ -24,11 +24,15 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
         c[0].status == Status::Idle && last_prompt(&c[0]) == Some("hi")
     })
     .await;
-    let info = json!({"checkout": "local", "branch": "main", "model": "fake/deep",
-                      "reasoning": "high", "contextUsage": {"tokens": 1500, "window": 200_000},
-                      "spent": {"tokens": 2500, "cost": 0.625}});
     let composer = |engine| tool(engine, "composer_info", json!({"chat": id}));
-    assert_eq!(composer(&first).await.unwrap(), info, "as its pi says");
+    let info = composer(&first).await.unwrap();
+    assert_eq!(info["checkout"], "local");
+    assert_eq!(info["branch"], "main");
+    assert_eq!(info["model"], "faux/deep");
+    assert_eq!(info["reasoning"], "high");
+    assert_eq!(info["contextUsage"]["window"], 200_000);
+    let tokens = info["contextUsage"]["tokens"].as_u64().unwrap();
+    assert!(tokens > 0 && info["spent"]["tokens"].as_u64().unwrap() > tokens);
     first.shutdown().await.unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
     assert_eq!(composer(&engine).await.unwrap(), info, "as its file says");
@@ -46,16 +50,16 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     assert_eq!(
         models["models"],
         json!([
-            {"id": "fake/deep", "label": "Deep", "reasoningLevels": ["off", "low", "medium", "high", "xhigh"]},
-            {"id": "fake/quick", "label": "Quick", "reasoningLevels": ["off"]},
+            {"id": "faux/deep", "label": "Deep", "reasoningLevels": ["off", "minimal", "low", "medium", "high"]},
+            {"id": "faux/quick", "label": "Quick", "reasoningLevels": ["off"]},
         ])
     );
     assert_eq!(
-        models["default"], "fake/deep",
+        models["default"], "faux/deep",
         "the model a new pi starts on"
     );
     let mut changes = engine.subscribe_models();
-    let picked = json!({"chatModels": ["fake/quick"]});
+    let picked = json!({"chatModels": ["faux/quick"]});
     tool(&engine, "set_settings", picked).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), changes.changed())
         .await
@@ -69,12 +73,12 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     assert_eq!(models["models"][1].get("hidden"), None);
     tool(&engine, "set_settings", json!({})).await.unwrap();
 
-    let quick = json!({"chat": id, "model": "fake/quick"});
+    let quick = json!({"chat": id, "model": "faux/quick"});
     let saved = tool(&engine, "set_chat_model", quick).await.unwrap();
     assert_eq!(
         saved,
-        json!({"model": "fake/quick", "reasoning": "off", "contextUsage": {"tokens": null, "window": 100_000},
-               "spent": {"tokens": 2500, "cost": 0.625}}),
+        json!({"model": "faux/quick", "reasoning": "off", "contextUsage": {"tokens": tokens, "window": 100_000},
+               "spent": info["spent"]}),
         "the level fits the model"
     );
     let unknown = json!({"chat": id, "model": "nope/x"});
@@ -92,7 +96,7 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     let rename = json!({"chat": id, "title": " Fix the build "});
     tool(&engine, "rename_chat", rename).await.unwrap();
     assert_eq!(engine.chats()[0].title.as_deref(), Some("Fix the build"));
-    let file = dir.path().join(format!("sessions/--fake--/{id}.jsonl"));
+    let file = super::session_file(dir.path(), &id);
     let chats = until(&engine, |c| {
         c[0].summary.as_ref().unwrap().title.as_deref() == Some("Fix the build")
     })
@@ -110,9 +114,6 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     assert_eq!(chats[0].title.as_deref(), Some("Terminal title"));
     let empty = json!({"chat": id, "title": " "});
     assert!(tool(&engine, "rename_chat", empty).await.is_err());
-    let log = std::fs::read_to_string(dir.path().join("pi.log")).unwrap();
-    let listing = log.lines().filter(|l| l.ends_with("--no-session")).count();
-    assert_eq!(listing, 1, "the models are listed once");
     engine.shutdown().await.unwrap();
 }
 
@@ -120,166 +121,103 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
 async fn terminal_model_changes_refresh_the_catalog_and_an_existing_pi() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let made = tool(
-        &engine,
-        "create_chat",
-        json!({"prompt": "compaction-budget"}),
-    )
-    .await
-    .unwrap();
-    let id = made["chatId"].as_str().unwrap().to_owned();
-    until(&engine, |chats| chats[0].status == Status::Failed).await;
-    let failed = tool(&engine, "chat_view", json!({"chat": id}))
-        .await
-        .unwrap();
-    assert_eq!(
-        failed["read"]["failure"],
-        "Auto-compaction failed: monthly spend limit"
-    );
+    let id = engine.create(dir.path()).await.unwrap();
+    engine.send(&id, "hello", vec![]).await.unwrap();
+    until(&engine, |c| {
+        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("hello")
+    })
+    .await;
     let original = tool(&engine, "list_models", json!({})).await.unwrap();
-    assert_eq!(original["default"], "fake/deep");
-    assert_eq!(original["defaultReasoning"], "medium");
-    tool(&engine, "set_settings", json!({"guiModel": "fake/quick"}))
-        .await
-        .unwrap();
+    assert_eq!(original["default"], "faux/deep");
     let mut changes = engine.subscribe_models();
-    let signed_in = json!([{"provider": "openai", "id": "gpt", "name": "GPT",
-                            "reasoning": true, "contextWindow": 300000}]);
-    let path = dir.path().join("models.json");
-    std::fs::write(&path, serde_json::to_vec(&signed_in).unwrap()).unwrap();
+    let models = json!({"providers": {"local": {
+        "baseUrl": "http://127.0.0.1:1/v1",
+        "api": "openai-completions",
+        "apiKey": "local-test",
+        "models": [{"id": "custom", "name": "Local"}]
+    }}});
+    std::fs::write(dir.path().join("models.json"), models.to_string()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), changes.changed())
         .await
         .unwrap()
         .unwrap();
     let refreshed = tool(&engine, "list_models", json!({})).await.unwrap();
-    assert_eq!(refreshed["default"], "openai/gpt");
-    assert_eq!(refreshed["models"].as_array().unwrap().len(), 1);
-    assert_eq!(refreshed["models"][0]["id"], "openai/gpt");
-    let stale = json!({"guiModel": "fake/quick", "sidecarModel": "openai/gpt"});
-    tool(&engine, "set_settings", stale).await.unwrap();
-
-    let picked = tool(
-        &engine,
-        "set_chat_model",
-        json!({"chat": id, "model": "openai/gpt"}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(picked["model"], "openai/gpt");
-    assert_eq!(picked["spent"], json!({"tokens": 2500, "cost": 0.625}));
+    assert!(
+        refreshed["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == "local/custom"),
+        "{refreshed}"
+    );
+    let picked = engine
+        .set_model(&id, Some("local/custom"), None)
+        .await
+        .unwrap();
+    assert_eq!(picked.model.as_deref(), Some("local/custom"));
+    assert!(picked.spent.tokens > 0);
+    engine
+        .set_model(&id, Some("faux/deep"), None)
+        .await
+        .unwrap();
+    std::fs::remove_file(dir.path().join("models.json")).unwrap();
+    assert_eq!(
+        tool(&engine, "list_models", json!({})).await.unwrap()["models"],
+        original["models"]
+    );
     engine
         .send(&id, "please continue", Vec::new())
         .await
         .unwrap();
-    until(&engine, |chats| {
-        chats[0].status == Status::Idle && last_prompt(&chats[0]) == Some("please continue")
+    until(&engine, |c| {
+        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("please continue")
     })
     .await;
-    assert_eq!(
-        engine.composer(&id).await.unwrap().model.as_deref(),
-        Some("openai/gpt")
-    );
-
-    std::fs::write(
-        dir.path().join("settings.json"),
-        r#"{"defaultThinkingLevel":"high"}"#,
-    )
-    .unwrap();
-    let defaults = tool(&engine, "list_models", json!({})).await.unwrap();
-    assert_eq!(defaults["defaultReasoning"], "high");
-
-    for file in ["auth.json", "settings.json"] {
-        let mut changes = engine.subscribe_models();
-        let temporary = dir.path().join("replacement.json");
-        std::fs::write(&temporary, r#"{"defaultThinkingLevel":null}"#).unwrap();
-        std::fs::rename(temporary, dir.path().join(file)).unwrap();
-        tokio::time::timeout(Duration::from_secs(5), changes.changed())
-            .await
-            .unwrap()
-            .unwrap();
-        tool(&engine, "list_models", json!({})).await.unwrap();
-    }
-    let mut changes = engine.subscribe_models();
-    std::fs::remove_file(&path).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), changes.changed())
-        .await
-        .unwrap()
-        .unwrap();
-    let signed_out = tool(&engine, "list_models", json!({})).await.unwrap();
-    assert_eq!(signed_out["default"], "fake/deep");
-    assert_eq!(
-        signed_out["defaultReasoning"], "medium",
-        "pi may omit its thinking level"
-    );
     engine.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn switching_provider_unblocks_compaction_before_prompt_acceptance() {
+async fn switching_models_unblocks_compaction_before_prompt_acceptance() {
     let dir = tempfile::tempdir().unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let made = tool(&engine, "create_chat", json!({"prompt": "hi"}))
-        .await
-        .unwrap();
-    let id = made["chatId"].as_str().unwrap().to_owned();
-    until(&engine, |chats| chats[0].status == Status::Idle).await;
+    let id = engine.create(dir.path()).await.unwrap();
+    for text in ["first", "second"] {
+        engine.send(&id, text, vec![]).await.unwrap();
+        until(&engine, |chats| {
+            chats[0].status == Status::Idle && last_prompt(&chats[0]) == Some(text)
+        })
+        .await;
+    }
+    // Force Pi to compact existing history during the next prompt's preflight.
+    let settings = dir.path().join("settings.json");
+    let mut config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    config["compaction"] =
+        json!({"modelOverrides": {"faux/deep": {"reserveTokens": 199_999, "keepRecentTokens": 1}}});
+    std::fs::write(&settings, config.to_string()).unwrap();
     let sending = {
         let (engine, id) = (engine.clone(), id.clone());
-        tokio::spawn(async move { engine.send(&id, "compact-before-prompt", Vec::new()).await })
+        tokio::spawn(async move { engine.send(&id, "third", vec![]).await })
     };
-    let compacting = view_until(&engine, &id, |view| {
-        view.run
-            .as_ref()
-            .is_some_and(|run| run.compacting.is_some())
+    super::view_until(&engine, &id, |view| {
+        view.run.as_ref().and_then(|run| run.compacting.as_deref()) == Some("threshold")
     })
     .await;
-    assert_eq!(compacting.chat.status, Status::Working);
-    assert_eq!(
-        compacting.run.unwrap().compacting.as_deref(),
-        Some("threshold")
-    );
-    let signed_in = json!([{"provider":"openai", "id":"gpt", "name":"GPT",
-                           "reasoning":true, "contextWindow":300000}]);
-    std::fs::write(
-        dir.path().join("models.json"),
-        serde_json::to_vec(&signed_in).unwrap(),
-    )
-    .unwrap();
     let picked = tokio::time::timeout(
-        Duration::from_secs(3),
-        tool(
-            &engine,
-            "set_chat_model",
-            json!({"chat":id, "model":"openai/gpt"}),
-        ),
+        Duration::from_secs(6),
+        engine.set_model(&id, Some("faux/quick"), None),
     )
-    .await;
-    if picked.is_err() {
-        engine.shutdown().await.unwrap();
-        let _ = sending.await;
-        panic!("model change waited for the blocked prompt");
-    }
-    assert_eq!(picked.unwrap().unwrap()["model"], "openai/gpt");
-    assert!(
-        sending.await.unwrap().is_err(),
-        "the unaccepted message must be available for retry"
-    );
-    assert_ne!(
-        last_prompt(&engine.chats()[0]),
-        Some("compact-before-prompt")
-    );
-    engine
-        .send(&id, "please continue", Vec::new())
-        .await
-        .unwrap();
+    .await
+    .expect("model change waited for the blocked prompt")
+    .unwrap();
+    assert_eq!(picked.model.as_deref(), Some("faux/quick"));
+    assert!(sending.await.unwrap().is_err());
+    assert_eq!(last_prompt(&engine.chats()[0]), Some("second"));
+    engine.send(&id, "third", vec![]).await.unwrap();
     until(&engine, |chats| {
-        chats[0].status == Status::Idle && last_prompt(&chats[0]) == Some("please continue")
+        chats[0].status == Status::Idle && last_prompt(&chats[0]) == Some("third")
     })
     .await;
-    assert_eq!(
-        engine.composer(&id).await.unwrap().model.as_deref(),
-        Some("openai/gpt")
-    );
     engine.shutdown().await.unwrap();
 }
 

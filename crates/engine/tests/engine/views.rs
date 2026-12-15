@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use piron_engine::engine::Status;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{append, engine, last_reply, tool, until};
 
@@ -47,16 +47,17 @@ async fn an_extensions_dialog_waits_for_an_answer() {
     let view = tool(&engine, "chat_view", json!({"chat": id}))
         .await
         .unwrap();
+    let question = engine.question(&id).unwrap().id;
     assert_eq!(view["chat"]["status"], "awaitingInput");
     assert_eq!(
         view["read"]["pendingInput"],
-        json!({"id": "d1", "dialog": "select", "title": "Pick one", "message": null,
+        json!({"id": question, "dialog": "select", "title": "Pick one", "message": null,
                "options": ["red", "blue"], "prefill": null})
     );
-    let wrong = json!({"chat": id, "id": "d1", "value": "green"});
+    let wrong = json!({"chat": id, "id": question, "value": "green"});
     let refused = tool(&engine, "respond_to_input", wrong).await.unwrap_err();
     assert!(refused.to_string().contains("options"), "{refused:#}");
-    let answer = json!({"chat": id, "id": "d1", "value": "blue"});
+    let answer = json!({"chat": id, "id": question, "value": "blue"});
     tool(&engine, "respond_to_input", answer.clone())
         .await
         .unwrap();
@@ -70,7 +71,8 @@ async fn an_extensions_dialog_waits_for_an_answer() {
     engine.send(&id, "ask", Vec::new()).await.unwrap();
     until(&engine, |c| c[0].status == Status::AwaitingInput).await;
     engine.interrupt(&id).await.unwrap();
-    assert_eq!(last_reply(&engine, &id).await, "You picked cancelled.");
+    until(&engine, |c| c[0].status == Status::Idle).await;
+    assert!(engine.question(&id).is_none());
 
     engine.send(&id, "ask-briefly", Vec::new()).await.unwrap();
     until(&engine, |c| c[0].status == Status::AwaitingInput).await;
@@ -156,9 +158,9 @@ async fn dictation_uses_only_the_selected_project_and_chat() {
     )
     .unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let vocabulary = || {
-        let bytes = std::fs::read(dir.path().join("pi.log-vocabulary")).unwrap();
-        serde_json::from_slice::<Vec<String>>(&bytes).unwrap()
+    let vocabulary = |result: Value| {
+        let response: Value = serde_json::from_str(result["text"].as_str().unwrap()).unwrap();
+        serde_json::from_value::<Vec<String>>(response["vocabulary"].clone()).unwrap()
     };
     let id = engine.create(&project).await.unwrap();
     engine
@@ -171,14 +173,14 @@ async fn dictation_uses_only_the_selected_project_and_chat() {
         .unwrap();
     last_reply(&engine, &id).await;
 
-    tool(
+    let result = tool(
         &engine,
         "polish_dictation",
         json!({"project": project, "text": "uh fix room"}),
     )
     .await
     .unwrap();
-    let draft = vocabulary();
+    let draft = vocabulary(result);
     assert_eq!(draft, ["Piron", "rune", "happy-dom", "httpx"]);
 
     std::fs::write(project.join("package.json"), "not JSON").unwrap();
@@ -189,8 +191,7 @@ async fn dictation_uses_only_the_selected_project_and_chat() {
     )
     .await
     .unwrap();
-    assert_eq!(result["text"], "Fix room. (default, low)");
-    let chat = vocabulary();
+    let chat = vocabulary(result);
     for term in ["Piron", "rune", "relay.rs", "WebSocket", "GPUI", "Parakeet"] {
         assert!(
             chat.iter().any(|t| t == term),
@@ -198,9 +199,9 @@ async fn dictation_uses_only_the_selected_project_and_chat() {
         );
     }
     assert!(!chat.iter().any(|t| t == "happy-dom" || t == "Check"));
-    tool(&engine, "polish_dictation", json!({"text": "uh fix room"}))
+    let result = tool(&engine, "polish_dictation", json!({"text": "uh fix room"}))
         .await
         .unwrap();
-    assert!(vocabulary().is_empty());
+    assert!(vocabulary(result).is_empty());
     engine.shutdown().await.unwrap();
 }

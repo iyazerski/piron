@@ -73,6 +73,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - uses: oven-sh/setup-bun@v2
+      - run: make extensions
       - name: Test
         run: cargo test --workspace --locked
       - name: Test offline WSL engine setup
@@ -92,9 +94,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
       - name: Clippy
         run: cargo clippy --workspace --exclude piron-relay --all-targets --locked -- -D warnings
+      - uses: oven-sh/setup-bun@v2
+      - run: make extensions
       - name: Test
         run: cargo test --workspace --exclude piron-relay --locked
-      - uses: oven-sh/setup-bun@v2
       - name: Bundle
         run: |
           cargo build --locked

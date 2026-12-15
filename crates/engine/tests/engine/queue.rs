@@ -28,7 +28,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
     );
     let image = piron_pi::Image {
         mime_type: "image/png".into(),
-        data: "aGk=".into(),
+        data: super::PNG.into(),
     };
     assert_eq!(
         tool(
@@ -131,7 +131,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
     tool(
         &engine,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "blue"}),
+        json!({"chat": id, "id": engine.question(&id).unwrap().id, "value": "blue"}),
     )
     .await
     .unwrap();
@@ -180,10 +180,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
 
     engine.send(&id, "ask", Vec::new()).await.unwrap();
     until(&engine, |c| c[0].status == Status::AwaitingInput).await;
-    engine
-        .send(&id, "compaction-budget", Vec::new())
-        .await
-        .unwrap();
+    engine.send(&id, "budget", Vec::new()).await.unwrap();
     engine
         .send(&id, "after budget failure", Vec::new())
         .await
@@ -191,7 +188,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
     tool(
         &engine,
         "respond_to_input",
-        json!({"chat": id, "id": "d1", "value": "blue"}),
+        json!({"chat": id, "id": engine.question(&id).unwrap().id, "value": "blue"}),
     )
     .await
     .unwrap();
@@ -199,10 +196,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
         view.chat.status == Status::Failed && view.queued.len() == 1
     })
     .await;
-    assert_eq!(
-        failed.failure.as_deref(),
-        Some("Auto-compaction failed: monthly spend limit")
-    );
+    assert_eq!(failed.failure.as_deref(), Some("monthly spend limit"));
     assert_eq!(failed.queued[0].text, "after budget failure");
     let mut alerts = engine.alerts();
     job(

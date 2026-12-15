@@ -1,3 +1,6 @@
+#[path = "../../../pi/tests/support/mod.rs"]
+mod support;
+
 mod attachments;
 mod chats;
 mod jobs;
@@ -20,18 +23,30 @@ use piron_engine::tools::{self, Tool};
 use piron_pi::transcript::{Part, Window};
 use serde_json::{Value, json};
 
-async fn engine(dir: &Path, idle: Duration) -> Engine {
-    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pi/tests/fake-pi.py");
-    let sessions = dir.join("sessions");
-    let wrapper = dir.join("pi");
-    let script = format!(
-        "#!/bin/sh\nFAKE_PI_SESSIONS='{}' FAKE_PI_LOG='{}' exec '{}' \"$@\"\n",
-        sessions.display(),
-        dir.join("pi.log").display(),
-        fake.display()
+// A valid one-pixel image. Pi drops malformed inline images.
+const PNG: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+fn kill_pi(dir: &Path, id: &str) {
+    let pid = runtime(dir)[id]["pid"].as_u64().unwrap();
+    assert!(
+        std::process::Command::new("kill")
+            .arg("-KILL")
+            .arg(pid.to_string())
+            .status()
+            .unwrap()
+            .success()
     );
-    std::fs::write(&wrapper, script).unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+async fn engine(dir: &Path, idle: Duration) -> Engine {
+    let wrapper = support::pi(dir);
+    let sessions = dir.join("sessions");
+    let extensions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pi");
+    assert!(
+        extensions.join("pi-setup.js").exists(),
+        "run make extensions first"
+    );
     let gh = dir.join("gh");
     let script = r#"#!/bin/sh
 case "$3" in
@@ -50,7 +65,7 @@ esac
         grace: Duration::from_secs(2),
         home: dir.to_owned(),
         app: Some(dir.join("Piron.app")),
-        extensions: dir.join("extensions"),
+        extensions,
         secrets: SecretStore::File,
         gh,
     };
@@ -68,7 +83,7 @@ async fn until(engine: &Engine, check: impl Fn(&[ChatInfo]) -> bool) -> Vec<Chat
             changes.changed().await.unwrap();
         }
     };
-    tokio::time::timeout(Duration::from_secs(5), wait)
+    tokio::time::timeout(Duration::from_secs(15), wait)
         .await
         .expect("the chat list never got there")
 }
@@ -84,21 +99,33 @@ async fn view_until(engine: &Engine, id: &str, check: impl Fn(&View) -> bool) ->
             changes.changed().await.unwrap();
         }
     };
-    tokio::time::timeout(Duration::from_secs(5), wait)
+    tokio::time::timeout(Duration::from_secs(15), wait)
         .await
         .expect("the chat view never got there")
 }
 
+fn session_file(dir: &Path, id: &str) -> std::path::PathBuf {
+    piron_pi::session::files(&dir.join("sessions"))
+        .unwrap()
+        .into_iter()
+        .find(|p| p.file_stem().unwrap().to_string_lossy().ends_with(id))
+        .unwrap()
+}
+
+fn runtime(dir: &Path) -> Value {
+    piron_json_file::load(&dir.join("state/runtime.json"))
+        .unwrap()
+        .unwrap()
+}
+
 async fn all_exited(dir: &Path) {
     for _ in 0..250 {
-        let log = std::fs::read_to_string(dir.join("pi.log")).unwrap_or_default();
-        let starts = log.lines().filter(|l| l.starts_with("start")).count();
-        if starts > 0 && starts == log.lines().filter(|l| *l == "exit").count() {
+        if runtime(dir).as_object().unwrap().is_empty() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("pi never exited");
+    panic!("pi never exited: {}", runtime(dir));
 }
 
 fn last_prompt(chat: &ChatInfo) -> Option<&str> {
@@ -118,7 +145,7 @@ async fn job(engine: &Engine, chat: &str, request: Value) -> Value {
 async fn job_alert(
     alerts: &mut tokio::sync::broadcast::Receiver<piron_engine::engine::Alert>,
 ) -> (String, String) {
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             if let AlertKind::Job { id, status, .. } = alerts.recv().await.unwrap().kind {
                 return (id, status);

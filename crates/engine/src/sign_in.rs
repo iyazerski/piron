@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::pi::{Event, Pi, Reply, UiMethod};
 use crate::pi_setup;
+use piron_pi::{Event, Pi, Reply, UiMethod};
 
 const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 

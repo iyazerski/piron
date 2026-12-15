@@ -4,9 +4,9 @@ use anyhow::{Context, Result, bail};
 use tokio::sync::watch;
 
 use super::{Composer, Engine, cwd_of, known};
-use crate::models::Available;
-use crate::pi::Pi;
-use crate::skills::Skill;
+use piron_pi::Pi;
+use piron_pi::models::Available;
+use piron_pi::skills::Skill;
 
 impl Engine {
     pub async fn models(&self) -> Result<Available> {

@@ -17,7 +17,8 @@ use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
 use super::{AlertKind, Engine, cwd_of, known};
-use crate::runtime::{Runtime, kill_group};
+use crate::runtime::Runtime;
+use piron_pi::kill_group;
 
 const MAX_RUNNING: usize = 8;
 const MAX_RETAINED: usize = 32;

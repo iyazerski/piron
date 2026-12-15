@@ -1,3 +1,4 @@
+use piron_pi::kill_group;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -150,14 +151,5 @@ fn signal(pid: u32, signal: libc::c_int) {
     {
         // SAFETY: kill only takes plain integers; pid > 0 targets one process.
         unsafe { libc::kill(pid, signal) };
-    }
-}
-
-pub(crate) fn kill_group(pid: u32) {
-    if let Ok(pid) = libc::pid_t::try_from(pid)
-        && pid > 0
-    {
-        // SAFETY: killpg only takes plain integers; pid > 0 never targets our own group.
-        unsafe { libc::killpg(pid, libc::SIGKILL) };
     }
 }

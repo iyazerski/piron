@@ -9,9 +9,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-use crate::jsonl::{self, Mark, Reopen, fix_surrogates, open, read_header, read_line};
-use crate::skills;
+use crate::jsonl::{self, Mark, Reopen, open, read_header, read_line};
 use crate::text::one_line;
+use piron_json_file::fix_surrogates;
+use piron_pi::{Spent, skills};
 
 const PREVIEW_CHARS: usize = 200;
 
@@ -73,20 +74,6 @@ pub struct Summary {
     #[serde(default)]
     pub spent: Spent,
     progress: Progress,
-}
-
-/// Include tool, compaction, branch-summary and explicit usage entries, not just assistant answers.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct Spent {
-    pub tokens: u64,
-    pub cost: f64,
-}
-
-impl Spent {
-    fn add(&mut self, usage: &Usage) {
-        self.tokens += usage.token_sum();
-        self.cost += usage.cost.total;
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,7 +247,8 @@ impl Summary {
 
     fn add_usage(&mut self, usage: Option<&Usage>) {
         if let Some(usage) = usage {
-            self.spent.add(usage);
+            self.spent.tokens += usage.token_sum();
+            self.spent.cost += usage.cost.total;
         }
     }
 

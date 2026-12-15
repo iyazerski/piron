@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use tokio::sync::mpsc;
 
-use crate::pi::{Event, Options, Pi, Session, UiMethod};
+use piron_pi::{Event, Options, Pi, Session, UiMethod};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 

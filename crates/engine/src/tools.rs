@@ -14,9 +14,9 @@ use crate::attachments::Attachment;
 use crate::engine::{
     ChatInfo, Composer, Config, Delivery, Dialog, Engine, JobRequest, Question, Reply, Status,
 };
-use crate::models::Model;
 use crate::transcript::{LATEST, Message, Part, Role, Window};
 use piron_git::turns::Counts;
+use piron_pi::models::Model;
 
 const DEFAULT_CHATS: usize = 50;
 const MAX_CHATS: usize = 500;

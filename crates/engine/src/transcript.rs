@@ -23,9 +23,10 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::jsonl::{self, Mark, Reopen, fix_surrogates, read_header, read_line};
-use crate::skills;
+use crate::jsonl::{self, Mark, Reopen, read_header, read_line};
 use crate::text::clipped;
+use piron_json_file::fix_surrogates;
+use piron_pi::{Image, skills};
 
 const MAX_FILES: usize = 8;
 /// Covers about 99% of real bash commands; longer ones are mostly heredocs writing files.
@@ -120,13 +121,6 @@ pub struct ToolOutput {
     pub failed: bool,
     pub running: bool,
     pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Image {
-    pub mime_type: String,
-    pub data: String,
 }
 
 pub const MAX_OUTPUT: usize = 1 << 20;

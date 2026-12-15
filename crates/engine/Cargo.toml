@@ -19,6 +19,7 @@ libc.workspace = true
 memchr.workspace = true
 piron-json-file.workspace = true
 piron-git.workspace = true
+piron-pi.workspace = true
 piron-prompt.workspace = true
 piron-relay-proto.workspace = true
 plist.workspace = true

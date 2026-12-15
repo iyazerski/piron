@@ -5,11 +5,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::Pi;
+use super::{Image, Pi, Spent};
 use crate::models::{Available, Model};
-use crate::session::Spent;
 use crate::skills::Skill;
-use crate::transcript::Image;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composer {
@@ -35,14 +33,14 @@ pub enum Reply {
 }
 
 impl Pi {
-    pub(crate) async fn session_file(&self) -> Result<PathBuf> {
+    pub async fn session_file(&self) -> Result<PathBuf> {
         self.call(json!({"type": "get_state"})).await?["sessionFile"]
             .as_str()
             .map(PathBuf::from)
             .context("pi didn't name the new chat's session file")
     }
 
-    pub(crate) async fn has_name(&self) -> Result<bool> {
+    pub async fn has_name(&self) -> Result<bool> {
         Ok(
             self.call(json!({"type": "get_state"})).await?["sessionName"]
                 .as_str()
@@ -50,13 +48,13 @@ impl Pi {
         )
     }
 
-    pub(crate) async fn rename(&self, title: &str) -> Result<()> {
+    pub async fn rename(&self, title: &str) -> Result<()> {
         self.call(json!({"type": "set_session_name", "name": title}))
             .await?;
         Ok(())
     }
 
-    pub(crate) async fn set_model(&self, model: &str) -> Result<()> {
+    pub async fn set_model(&self, model: &str) -> Result<()> {
         let (provider, model) = model
             .split_once('/')
             .with_context(|| format!("model {model} isn't provider/model"))?;
@@ -65,13 +63,13 @@ impl Pi {
         Ok(())
     }
 
-    pub(crate) async fn set_thinking(&self, level: &str) -> Result<()> {
+    pub async fn set_thinking(&self, level: &str) -> Result<()> {
         self.call(json!({"type": "set_thinking_level", "level": level}))
             .await?;
         Ok(())
     }
 
-    pub(crate) async fn composer(&self) -> Result<Composer> {
+    pub async fn composer(&self) -> Result<Composer> {
         let (state, stats) = tokio::try_join!(
             self.call(json!({"type": "get_state"})),
             self.call(json!({"type": "get_session_stats"})),
@@ -116,22 +114,18 @@ impl Pi {
         })
     }
 
-    pub(crate) async fn skills(&self) -> Result<Vec<Skill>> {
+    pub async fn skills(&self) -> Result<Vec<Skill>> {
         Ok(from_commands(
             &self.call(json!({"type": "get_commands"})).await?,
         ))
     }
 
-    pub(crate) async fn skills_in(
-        program: &Path,
-        cwd: &Path,
-        grace: Duration,
-    ) -> Result<Vec<Skill>> {
+    pub async fn skills_in(program: &Path, cwd: &Path, grace: Duration) -> Result<Vec<Skill>> {
         let answer = Self::ask(program, cwd, grace, json!({"type": "get_commands"})).await?;
         Ok(from_commands(&answer))
     }
 
-    pub(crate) async fn prompt(
+    pub async fn prompt(
         &self,
         text: &str,
         images: Vec<Image>,
@@ -155,7 +149,7 @@ impl Pi {
         }
     }
 
-    pub(crate) async fn extension(
+    pub async fn extension(
         &self,
         name: &str,
         argument: impl serde::Serialize,
@@ -170,7 +164,7 @@ impl Pi {
         Ok(())
     }
 
-    pub(crate) async fn respond(&self, question: &str, reply: Option<Reply>) -> Result<()> {
+    pub async fn respond(&self, question: &str, reply: Option<Reply>) -> Result<()> {
         let mut answer = json!({"type": "extension_ui_response", "id": question});
         match reply {
             Some(Reply::Value(value)) => answer["value"] = value.into(),
@@ -180,7 +174,7 @@ impl Pi {
         self.send(&answer).await
     }
 
-    pub(crate) async fn interrupt(&self) -> Result<()> {
+    pub async fn interrupt(&self) -> Result<()> {
         self.call(json!({"type": "clear_queue"})).await?;
         self.call(json!({"type": "abort"})).await?;
         Ok(())

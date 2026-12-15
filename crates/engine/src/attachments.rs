@@ -13,8 +13,8 @@ use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor
 use uuid::Uuid;
 
 use crate::index;
-use crate::jsonl::fix_surrogates;
-use crate::transcript::Image;
+use piron_json_file::fix_surrogates;
+use piron_pi::Image;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

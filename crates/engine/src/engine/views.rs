@@ -7,9 +7,10 @@ use chrono::{DateTime, Utc};
 use super::{Chat, Engine, Question, Queued, State, file_of, known};
 use crate::live::{self, Live};
 use crate::quota;
-use crate::session::{Outcome, Spent, Summary};
-use crate::transcript::{self, Image, Page, Tail, ToolOutput, Window};
+use crate::session::{Outcome, Summary};
+use crate::transcript::{self, Page, Tail, ToolOutput, Window};
 use piron_git::turns::{self, Counts, Diff};
+use piron_pi::{Image, Spent};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatInfo {

@@ -13,12 +13,10 @@ mod jsonl;
 pub mod live;
 pub mod login;
 pub mod mcp;
-pub mod models;
 #[cfg_attr(target_os = "macos", path = "notify/libsystem.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "notify/none.rs")]
 mod notify;
 pub mod packages;
-pub mod pi;
 pub mod pi_setup;
 #[cfg_attr(target_os = "macos", path = "power/iokit.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "power/none.rs")]
@@ -32,7 +30,6 @@ pub mod server;
 pub mod session;
 pub mod settings;
 pub mod sign_in;
-pub mod skills;
 mod text;
 pub mod title;
 pub mod tools;

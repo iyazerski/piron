@@ -2,9 +2,9 @@ use anyhow::{Context, Result, bail};
 
 use super::{Delivery, Engine, Run, cwd_of, jobs};
 use crate::attachments::{self, Attachment};
-use crate::pi::Pi;
 use crate::settings::SendBehavior;
-use crate::skills;
+use piron_pi::Pi;
+use piron_pi::skills;
 
 #[derive(Debug)]
 pub(super) enum Prompt<'a> {

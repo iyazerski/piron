@@ -26,7 +26,7 @@ async fn queued_prompts_can_be_edited_deleted_and_sent_in_order() {
         .await
         .is_err()
     );
-    let image = piron_engine::transcript::Image {
+    let image = piron_pi::Image {
         mime_type: "image/png".into(),
         data: "aGk=".into(),
     };

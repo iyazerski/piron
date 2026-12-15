@@ -8,7 +8,7 @@ use anyhow::Result;
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
-use crate::pi::Pi;
+use crate::Pi;
 
 const FRESH: Duration = Duration::from_mins(10);
 
@@ -57,7 +57,7 @@ impl Catalog {
         self.changes.send_modify(|revision| *revision += 1);
     }
 
-    pub(crate) fn sources(&self) -> Result<Sources> {
+    pub fn sources(&self) -> Result<Sources> {
         let sources = Sources::read(&self.files)?;
         let mut observed = self.observed.lock().expect("lock poisoned");
         if *observed != sources {
@@ -67,7 +67,7 @@ impl Catalog {
         Ok(sources)
     }
 
-    pub(crate) fn watches(&self, path: &Path) -> bool {
+    pub fn watches(&self, path: &Path) -> bool {
         self.files.iter().any(|file| file == path)
     }
 
@@ -104,7 +104,7 @@ pub struct Available {
 
 /// File identities and write times, without keeping credentials in memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Sources([Option<(u64, u64, i64, i64)>; 3]);
+pub struct Sources([Option<(u64, u64, i64, i64)>; 3]);
 
 impl Sources {
     fn read(files: &[PathBuf; 3]) -> Result<Self> {

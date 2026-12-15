@@ -1,4 +1,6 @@
 mod commands;
+pub mod models;
+pub mod skills;
 #[cfg(test)]
 mod tests;
 
@@ -13,13 +15,27 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::jsonl::fix_surrogates;
+use piron_json_file::fix_surrogates;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    pub mime_type: String,
+    pub data: String,
+}
+
+/// Include tool, compaction, branch-summary and explicit usage entries, not just assistant answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spent {
+    pub tokens: u64,
+    pub cost: f64,
+}
 
 /// Backpressure stalls pi's stdout rather than growing the engine's memory.
 const EVENT_QUEUE: usize = 256;
@@ -293,7 +309,7 @@ impl Pi {
         if let Ok(status) = tokio::time::timeout(grace, graceful).await {
             return status;
         }
-        crate::runtime::kill_group(self.pid);
+        kill_group(self.pid);
         self.wait().await
     }
 
@@ -310,7 +326,7 @@ impl Pi {
 impl Drop for Pi {
     fn drop(&mut self) {
         if self.exit.borrow().is_none() {
-            crate::runtime::kill_group(self.pid);
+            kill_group(self.pid);
         }
     }
 }
@@ -325,7 +341,7 @@ async fn reap(mut child: Child, exited: watch::Sender<Option<Option<ExitStatus>>
     if let Some(pid) = pid
         && !status.as_ref().is_ok_and(ExitStatus::success)
     {
-        crate::runtime::kill_group(pid);
+        kill_group(pid);
     }
     exited.send_replace(Some(status.ok()));
 }
@@ -396,5 +412,15 @@ fn respond(pending: &Pending, record: &[u8]) {
         .and_then(|pending| pending.remove(id));
     if let Some(waiting) = waiting {
         let _ = waiting.send(response);
+    }
+}
+
+/// Stop the entire child process group, including any tools it started.
+pub fn kill_group(pid: u32) {
+    if let Ok(pid) = libc::pid_t::try_from(pid)
+        && pid > 0
+    {
+        // SAFETY: killpg only takes plain integers; pid > 0 never targets our own group.
+        unsafe { libc::killpg(pid, libc::SIGKILL) };
     }
 }

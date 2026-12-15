@@ -3292,6 +3292,7 @@ dependencies = [
  "objc2-io-kit",
  "piron-git",
  "piron-json-file",
+ "piron-pi",
  "piron-prompt",
  "piron-relay-proto",
  "plist",
@@ -3329,8 +3330,24 @@ name = "piron-json-file"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "memchr",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "piron-pi"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "memchr",
+ "piron-json-file",
+ "piron-prompt",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

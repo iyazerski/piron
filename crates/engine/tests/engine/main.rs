@@ -21,7 +21,7 @@ use piron_engine::transcript::{Part, Window};
 use serde_json::{Value, json};
 
 async fn engine(dir: &Path, idle: Duration) -> Engine {
-    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-pi.py");
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pi/tests/fake-pi.py");
     let sessions = dir.join("sessions");
     let wrapper = dir.join("pi");
     let script = format!(

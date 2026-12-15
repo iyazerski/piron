@@ -6,7 +6,7 @@ use chrono::Utc;
 
 use super::{Draft, Engine, State};
 use crate::attachments;
-use crate::pi::Pi;
+use piron_pi::Pi;
 
 impl Engine {
     /// Keep a new chat as a draft until pi writes its first message.

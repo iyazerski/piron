@@ -3,10 +3,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use piron_engine::live::Live;
-use piron_engine::pi::Event;
 use piron_engine::transcript::{
-    Image, MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window,
+    MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window,
 };
+use piron_pi::{Event, Image};
 use serde_json::{Value, json};
 
 const HEADER: &str = r#"{"type":"session","version":3,"id":"s1","timestamp":"2026-05-01T10:00:00.000Z","cwd":"/tmp"}"#;

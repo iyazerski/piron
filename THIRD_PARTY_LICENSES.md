@@ -9997,6 +9997,7 @@ Used by:
 - serde_path_to_error 0.1.20
 - serde_repr 0.1.21
 - serde_urlencoded 0.7.1
+- shlex 2.0.1
 - spirv 0.4.0+sdk-1.4.341.0
 - syn 2.0.119
 - syn 3.0.10

@@ -3309,6 +3309,7 @@ dependencies = [
  "toml",
  "url",
  "uuid",
+ "walkdir",
 ]
 
 [[package]]
@@ -3321,6 +3322,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+ "walkdir",
 ]
 
 [[package]]
@@ -3421,6 +3423,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "shlex",
  "tempfile",
  "tokio",
  "unicode-segmentation",

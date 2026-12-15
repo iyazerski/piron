@@ -56,6 +56,7 @@ libc = "0.2"
 linkify = "0.12"
 memchr = "2"
 rustc-hash = "2"
+shlex = "2"
 smallvec = "1"
 notify = { version = "9", default-features = false }
 piron-git = { path = "crates/git" }
@@ -99,6 +100,7 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 unicode-segmentation = "1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
 web-push-native = { version = "0.6", default-features = false }
 webauthn-rs = "0.6"
 webpki-root-certs = "1"

@@ -35,6 +35,7 @@ tokio-tungstenite.workspace = true
 toml.workspace = true
 url.workspace = true
 uuid.workspace = true
+walkdir.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2.workspace = true

@@ -111,28 +111,6 @@ fn search_tool_url(tool: &SearchTool, version: &str, target: &str) -> (String, S
     (asset, url)
 }
 
-fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let path = entry.path();
-            if kind.is_file() && entry.file_name().to_str() == Some(name) {
-                return Some(path);
-            }
-            if kind.is_dir() {
-                stack.push(path);
-            }
-        }
-    }
-    None
-}
-
 async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> Result<()> {
     if has_command(tool.binary, bin_dir) {
         return Ok(());
@@ -178,7 +156,11 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
     .await
     .with_context(|| format!("extracting {asset}"))?;
 
-    let found = find_file(&extract, tool.binary)
+    let found = walkdir::WalkDir::new(&extract)
+        .into_iter()
+        .flatten()
+        .find(|entry| entry.file_type().is_file() && entry.file_name() == tool.binary)
+        .map(walkdir::DirEntry::into_path)
         .with_context(|| format!("{} not found inside {asset}", tool.binary))?;
     std::fs::set_permissions(&found, std::fs::Permissions::from_mode(0o755))
         .with_context(|| format!("marking {} executable", tool.binary))?;

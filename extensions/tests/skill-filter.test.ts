@@ -36,7 +36,7 @@ test("filters skills by metadata.when-cwd and metadata.when-files up to git root
 		const skills = [
 			await writeSkill(skillsDir, "always", ""),
 			await writeSkill(skillsDir, "work-only", `metadata:\n  when-cwd: ${workDir}\n`),
-			await writeSkill(skillsDir, "rust", "metadata:\n  when-files: Cargo.toml, *.rs\n"),
+			await writeSkill(skillsDir, "rust", "metadata:\n  when-files: Cargo.[tT]oml, *.rs\n"),
 			await writeSkill(skillsDir, "python", "metadata:\n  when-files: pyproject.toml, *.py\n"),
 			await writeSkill(skillsDir, "git-work", `metadata:\n  when-cwd: ${workDir}\n  when-files: .git\n`),
 		];

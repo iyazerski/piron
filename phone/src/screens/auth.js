@@ -1,6 +1,7 @@
-import { h, haptic, icon, isIOS, isStandalone, sheet, toast } from "./ui.js";
-import { b64, loadLinks, post, refreshPush } from "./transport.js";
-import { route } from "./navigation.js";
+import { icon } from "../ui/icons.js";
+import { h, haptic, isIOS, isStandalone, sheet, toast } from "../ui/components.js";
+import { b64, loadLinks, post, refreshPush } from "../data/transport.js";
+import { route } from "../navigation.js";
 
 async function createPasskey(pair) {
   const { flow, options } = await post("/auth/register/start", { pair });

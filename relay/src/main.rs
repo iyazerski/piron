@@ -1,6 +1,7 @@
 mod auth;
 mod hub;
 mod pair;
+mod phone;
 mod push;
 mod store;
 
@@ -38,84 +39,6 @@ use store::{Machine, Store};
 const MAX_CALL: usize = 20 << 20;
 const MAX_WS_MESSAGE: usize = 24 << 20;
 const MAX_PAIR_MESSAGE: usize = 64 << 10;
-
-// Use the same paths for the relay routes and the worker's offline shell.
-macro_rules! scripts {
-    ($($path:literal),+ $(,)?) => {{
-        const JS: &str = "text/javascript; charset=utf-8";
-        const WORKER: &str = concat!(
-            include_str!("../../phone/src/sw.js"),
-            "\nconst SCRIPTS = [", $(stringify!($path), ",",)+ "];\n",
-        );
-        &[
-            $(($path, JS, include_bytes!(concat!("../../phone/src", $path))),)+
-            ("/sw.js", JS, WORKER.as_bytes()),
-        ]
-    }};
-}
-
-const SCRIPTS: &[(&str, &str, &[u8])] = scripts!(
-    "/app.js",
-    "/auth.js",
-    "/chat.js",
-    "/details.js",
-    "/list.js",
-    "/markdown.js",
-    "/messages.js",
-    "/models.js",
-    "/navigation.js",
-    "/settings.js",
-    "/store.js",
-    "/transport.js",
-    "/ui.js",
-    "/hljs.js",
-    "/file-icons.js",
-    "/provider-marks.js",
-    "/seal.js",
-);
-
-const ASSETS: &[(&str, &str, &[u8])] = &[
-    (
-        "/",
-        "text/html; charset=utf-8",
-        include_bytes!("../../phone/src/index.html"),
-    ),
-    (
-        "/app.css",
-        "text/css; charset=utf-8",
-        include_bytes!("../../phone/src/app.css"),
-    ),
-    (
-        "/manifest.webmanifest",
-        "application/manifest+json",
-        include_bytes!("../../phone/src/manifest.webmanifest"),
-    ),
-    (
-        "/icon.svg",
-        "image/svg+xml",
-        include_bytes!("../../phone/src/icon.svg"),
-    ),
-    (
-        "/icon-192.png",
-        "image/png",
-        include_bytes!("../../phone/src/icon-192.png"),
-    ),
-    (
-        "/icon-512.png",
-        "image/png",
-        include_bytes!("../../phone/src/icon-512.png"),
-    ),
-    (
-        "/icon-maskable.png",
-        "image/png",
-        include_bytes!("../../phone/src/icon-maskable.png"),
-    ),
-    (
-        "/badge.png",
-        "image/png",
-        include_bytes!("../../phone/src/badge.png"),
-    ),
-];
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -157,21 +80,6 @@ async fn main() -> Result<()> {
     if !app.store.has_any_passkey() {
         eprintln!("no passkeys yet: link a phone from Piron Settings to get started");
     }
-    let mut router = Router::new();
-    for &(path, mime, bytes) in ASSETS.iter().chain(SCRIPTS) {
-        router = router.route(
-            path,
-            get(move || async move {
-                (
-                    [
-                        (header::CONTENT_TYPE, mime),
-                        (header::CACHE_CONTROL, "no-cache"),
-                    ],
-                    bytes,
-                )
-            }),
-        );
-    }
     let signed_in = Router::new()
         .route("/api/machines", post(machines))
         .route("/api/machines/remove", post(remove_machine))
@@ -186,7 +94,7 @@ async fn main() -> Result<()> {
         .route("/push/test", post(push_test))
         .route("/api/pair/claim", post(claim_pairing))
         .route_layer(middleware::from_fn_with_state(app.clone(), require_session));
-    let router = router
+    let router = phone::router()
         .merge(signed_in)
         .route("/healthz", get(|| async { "ok" }))
         .route("/auth/status", post(auth_status))

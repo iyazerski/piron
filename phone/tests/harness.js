@@ -18,7 +18,6 @@ export async function mountPhone({ url = "https://relay.example/#/", fetch, setu
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
     setInterval: () => 0, clearInterval() {},
     crypto, TextEncoder, TextDecoder, TextDecoderStream, AbortSignal, AbortController, URL,
-    PROVIDER_MARKS: {},
   });
   runInContext(sealing, context);
   const seal = runInContext("Seal", context);
@@ -58,11 +57,11 @@ export async function mountPhone({ url = "https://relay.example/#/", fetch, setu
   await app.link(load);
   await app.evaluate();
   const navigation = load("./navigation.js").namespace;
-  const transport = load("./transport.js").namespace;
+  const transport = load("./data/transport.js").namespace;
   return {
     window, document, link,
     route: navigation.route, call: transport.call, links: transport.links,
-    store: load("./store.js").namespace.store,
+    store: load("./data/store.js").namespace.store,
     waitFor: check => new Promise(resolve => {
       if (check()) return resolve();
       const observer = new window.MutationObserver(() => {

@@ -1,4 +1,89 @@
-import { glyph, h, haptic, icon } from "./ui.js";
+import { FILE_ICONS } from "../generated/file-icons.js";
+import { glyph, h, haptic } from "../ui/components.js";
+import { icon } from "../ui/icons.js";
+import { markdownBody } from "./markdown.js";
+
+export const textOf = m => m.parts.filter(p => p.kind === "text").map(p => p.text).join("\n\n");
+// A link to a file on the Mac, such as a pasted image, which the phone
+// can't open: its label stays, and the image chips open the images.
+const MAC_LINK = /\[([^\]]+)\]\((?:<\/[^>]*>|\/[^)\s]*)\)/g;
+
+function grouped(parts) {
+  const out = [];
+  parts.forEach((p, at) => {
+    if (p.kind === "thinking") return;
+    const last = out[out.length - 1];
+    if (p.kind === "tool" && last?.kind === "tools") last.tools.push(p);
+    else out.push(p.kind === "tool" ? { kind: "tools", tools: [p], at } : p);
+  });
+  return out;
+}
+
+export function messageRenderer({ chatUrl, openImage, isWorking }) {
+  const openGroups = new Map();
+  const changeButtons = new Map();
+  function changesButton(c) {
+    const sig = `${c.files}|${c.additions}|${c.deletions}`;
+    let kept = changeButtons.get(c.turn);
+    if (!kept || kept.sig !== sig) {
+      kept = { sig, node: h("a", { class: "turn-changes", href: `${chatUrl}/changes/${encodeURIComponent(c.turn)}` },
+        icon("diff"), h("span", {}, plural(c.files, "file", "files")),
+        h("span", { class: "plus" }, `+${c.additions}`), h("span", { class: "minus" }, `−${c.deletions}`), icon("chevRight", "chev")) };
+      changeButtons.set(c.turn, kept);
+    }
+    return kept.node;
+  }
+
+  const isOpen = (key, byDefault) => openGroups.get(key) ?? byDefault;
+
+  function toolsBlock(m, g, byDefault = false) {
+    const key = `${m.id}#${g.at}`;
+    return toolGroup(g.tools, isOpen(key, byDefault), on => openGroups.set(key, on), isOpen, (key, on) => openGroups.set(key, on));
+  }
+
+  function userBubble(m, isPending = false) {
+    const images = m.parts.filter(p => p.kind === "image");
+    const tools = grouped(m.parts).filter(p => p.kind === "tools");
+    const text = textOf(m);
+    return h("div", { class: `msg user${isPending ? " pending new" : ""}` },
+      ...tools.map(g => toolsBlock(m, g)),
+      text || images.length ? h("div", { class: "bubble" },
+        text ? markdownBody(text.replace(MAC_LINK, "$1")) : null,
+        images.length ? h("div", { class: "shots" }, images.map(p => h("button", { class: "chip", onclick: () => !isPending && openImage(m, p.index) }, icon("image"), `Image ${p.index + 1}`))) : null) : null);
+  }
+
+  function assistantMessage(m, isLast, startedAt, changes, expandTools) {
+    const streaming = m.status === "streaming" || (isLast && isWorking());
+    const parts = grouped(m.parts);
+    const blocks = parts.map((p, i) => {
+      if (p.kind === "error") {
+        const fate = i < parts.length - 1 ? "recovered" : streaming ? "retrying" : "ended";
+        return errorBlock(p.error, p.attempts, fate, fate === "ended" && isLast);
+      }
+      if (p.kind === "note") return h("div", { class: "turn-note" }, p.text);
+      if (p.kind === "tools") return toolsBlock(m, p, streaming && expandTools && i === parts.length - 1);
+      const body = markdownBody(p.text);
+      if (streaming && i === parts.length - 1) {
+        const lastBlock = body.lastElementChild;
+        (lastBlock && !lastBlock.classList.contains("code") ? lastBlock : body).append(h("span", { class: "caret" }));
+      }
+      return body;
+    });
+    const answer = parts.findLastIndex(p => p.kind === "text");
+    if (!streaming && answer > 0) {
+      const key = `${m.id}#worked`;
+      const fold = workedFold(startedAt ? m.endedAt - startedAt : 0, blocks.slice(0, answer),
+        isOpen(key, false), on => openGroups.set(key, on), changes && changesButton(changes));
+      blocks.splice(0, answer, fold, h("div", { class: "worked-rule" }));
+    } else if (!streaming && changes) {
+      blocks.unshift(h("div", { class: "work-head" }, changesButton(changes)));
+    }
+    return h("div", { class: "msg assistant" }, ...blocks,
+      m.status === "aborted" ? h("div", { class: "aborted" }, "Stopped") : null);
+  }
+
+  return { userBubble, assistantMessage };
+}
 
 const TOOL_VIEW = {
   bash: ["Run", "terminal"], read: ["Read", "read"], write: ["Write", "edit"], edit: ["Edit", "edit"],
@@ -52,7 +137,7 @@ function toolSummary(tools) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
+function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
   const live = tools.some(t => t.state === "running");
   const block = h("div", { class: `tools${open ? " open" : ""}` });
   const head = h("button", { onclick: () => { block.classList.toggle("open"); onToggle(block.classList.contains("open")); haptic(4); } },
@@ -94,7 +179,7 @@ function workedFor(ms) {
   return `${Math.floor(secs / 3600)}h ${Math.floor(secs / 60) % 60}m`;
 }
 
-export function workedFold(ms, blocks, open, onToggle, changes) {
+function workedFold(ms, blocks, open, onToggle, changes) {
   const fold = h("div", { class: `worked${open ? " open" : ""}` });
   const head = h("button", { onclick: () => { fold.classList.toggle("open"); onToggle(fold.classList.contains("open")); haptic(4); } },
     h("span", {}, ms > 0 ? `Worked for ${workedFor(ms)}` : "Worked"), icon("chevDown", "chev"));

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// Bump when messages or tool answers change shape; the relay rejects mismatched clients.
+/// Bump for incompatible changes to messages or tool answers; the relay rejects mismatched clients.
 pub const PROTOCOL: u32 = 7;
 
 pub const CONNECT_PATH: &str = "/connect";
@@ -79,24 +79,8 @@ pub enum Up {
     Notify {
         notices: Vec<Sealed>,
     },
-    Power {
-        battery: Option<Battery>,
-    },
     Forget,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Battery {
-    pub percent: u8,
-    pub state: BatteryState,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BatteryState {
-    Charging,
-    /// On power, but not charging (full, or holding its charge).
-    Plugged,
-    Unplugged,
+    // Engines on the same protocol may send optional events the relay no longer uses.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }

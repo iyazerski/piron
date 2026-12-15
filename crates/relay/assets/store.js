@@ -15,13 +15,6 @@ export const macState = m => !m.status.online ? "offline" : links.has(m.id) ? "r
 export const stateText = m => ({ ready: versions(m), offline: "Offline", unlinked: "Not linked on this phone" })[macState(m)];
 export const ready = () => (store.machines || []).filter(m => macState(m) === "ready");
 export const versions = m => `Piron ${m.status.version}`;
-function batteryText(m) {
-  const b = m.status.battery;
-  if (!b) return null;
-  const state = { charging: ", charging", plugged: ", plugged in" }[b.state] || "";
-  return `Battery ${b.percent}%${state}`;
-}
-export const withBattery = (m, text) => [text, batteryText(m)].filter(Boolean).join(" · ");
 
 export function selectedMac() {
   const machines = store.machines || [];

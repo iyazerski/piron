@@ -1,4 +1,4 @@
-import { showSignIn } from "./navigation.js";
+import { showSignIn } from "../navigation.js";
 
 export const net = { online: true, listeners: new Set() };
 function setOnline(online) {

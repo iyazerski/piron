@@ -1,8 +1,9 @@
-import { h, haptic, icon } from "./ui.js";
-import { call, poller } from "./transport.js";
-import { store } from "./store.js";
+import { icon } from "../ui/icons.js";
+import { h, haptic } from "../ui/components.js";
+import { call, poller } from "../data/transport.js";
+import { store } from "../data/store.js";
 import { fileIcon, plural } from "./messages.js";
-import { chatHash, go, offlineBanner } from "./navigation.js";
+import { chatHash, go, offlineBanner } from "../navigation.js";
 
 function prIcon(url) {
   let host = "";

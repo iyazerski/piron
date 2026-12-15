@@ -1,9 +1,10 @@
-import { $, h, icon } from "./ui.js";
-import { net } from "./transport.js";
-import { pairView, signInView } from "./auth.js";
-import { listView } from "./list.js";
-import { changesView, detailsView } from "./details.js";
-import { chatView } from "./chat.js";
+import { icon } from "./ui/icons.js";
+import { $, h } from "./ui/components.js";
+import { net } from "./data/transport.js";
+import { pairView, signInView } from "./screens/auth.js";
+import { listView } from "./screens/chats.js";
+import { changesView, detailsView } from "./chat/details.js";
+import { chatView } from "./chat/view.js";
 
 export let current = null;
 

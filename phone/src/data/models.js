@@ -1,17 +1,4 @@
-import { icon } from "./ui.js";
 import { call } from "./transport.js";
-
-export function modelMark(model) {
-  const [provider, name = provider] = (model || "").split(/\/(.*)/);
-  // A gateway like bifrost has no mark, so the model's family stands in.
-  const family = [["claude", "anthropic"], ["gpt", "openai"], ["gemini", "google"], ["grok", "xai"]]
-    .find(([prefix]) => name.startsWith(prefix))?.[1];
-  const mark = PROVIDER_MARKS[provider] || PROVIDER_MARKS[family];
-  if (!mark) return icon("bot");
-  const wrap = document.createElement("span");
-  wrap.innerHTML = `<svg class="i" viewBox="0 0 ${mark[0]} ${mark[0]}" fill="currentColor" aria-hidden="true">${mark[1]}</svg>`;
-  return wrap.firstChild;
-}
 
 export const shortModel = m => (m || "").split("/").pop();
 export const modelProvider = m => {

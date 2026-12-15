@@ -1,0 +1,90 @@
+.msgs {
+  display: flex; flex-direction: column; gap: 32px;
+  padding: calc(var(--top) + 74px) 18px calc(var(--dock, 80px) + 24px);
+  max-width: 760px; margin: 0 auto;
+}
+.msgs.blank { min-height: 100%; justify-content: center; }
+.hero { text-align: center; font-size: 24px; font-weight: 600; color: var(--secondary); }
+.older { align-self: center; font-size: 13.5px; color: var(--secondary); padding: 8px 14px; border-radius: 16px; background: var(--control); }
+
+.msg.user { align-self: flex-end; max-width: 86%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.msg.user .bubble {
+  background: var(--bubble); padding: 10px 15px; border-radius: 20px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: light) { .msg.user .bubble { box-shadow: 0 0 0 1px var(--hairline); } }
+.msg.user.pending { opacity: .6; }
+.msg.user.queued::after { content: "Queued"; font-size: 12px; color: var(--tertiary); margin-right: 6px; }
+.msg.user .shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.msg.user .shots:first-child { margin-top: 0; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 14px; background: var(--well); color: inherit; font: inherit; font-size: 13.5px;
+}
+.chip .i { width: 15px; height: 15px; }
+
+.msg.assistant { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.aborted { font-size: 13.5px; color: var(--tertiary); }
+.turn-note { font-size: 13px; color: var(--tertiary); text-align: center; }
+.err { font-size: 14px; color: var(--text); }
+.err.quiet { font-size: 13.5px; color: var(--tertiary); }
+.err .head { display: flex; align-items: center; gap: 8px; min-height: 26px; list-style: none; cursor: default; }
+.err .head::-webkit-details-marker { display: none; }
+.err .head .i { width: 15px; height: 15px; color: var(--danger); }
+.err.quiet .head .i { color: var(--tertiary); }
+.err .sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.err .head .chev { color: var(--tertiary); transform: rotate(-90deg); transition: transform .14s ease-out; }
+.err[open] .head .chev { transform: none; }
+.err .note { font-size: 12.5px; color: var(--tertiary); padding-left: 23px; }
+.err .raw { font-size: 13px; color: var(--secondary); padding: 4px 0 0 23px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+.tools { font-size: 13.5px; line-height: 18px; color: var(--secondary); }
+.tools > button { display: flex; align-items: center; height: 26px; max-width: 100%; text-align: left; }
+.tools > button .sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tools .chev { width: 14px; height: 14px; margin: 0 8.5px 0 5.5px; transform: rotate(-90deg); transition: transform .14s ease-out; flex: none; }
+.tools.open > button .chev, .tools .nested.open > button .chev { transform: none; }
+.tools .nested > .children { display: none; padding-left: 32px; }
+.tools .nested.open > .children { display: block; }
+.tools .nested > button { width: 100%; color: inherit; font: inherit; text-align: left; }
+.tools .call-note { padding: 0 8px 4px 56px; font-size: 12px; overflow-wrap: anywhere; }
+.tools .call-note.err { color: var(--danger); }
+.tools .cancelled { color: var(--tertiary); }
+.tools .rail { display: none; padding-top: 2px; }
+.work-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.work-head > .turn-changes { margin-left: auto; }
+.work-head > button { display: flex; align-items: center; height: 26px; font-size: 13.5px; color: var(--secondary); }
+.work-head > button .chev { width: 14px; height: 14px; margin-left: 4px; transform: rotate(-90deg); transition: transform .14s ease-out; flex: none; }
+.worked.open > .work-head > button .chev { transform: none; }
+.worked > .body { display: none; }
+.worked.open > .body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+.worked-rule { height: 1px; background: var(--rail); }
+.tools.open .rail { display: block; }
+.tools .item { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 32px; min-width: 0; }
+.tools .item::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; border-left: 1px solid var(--rail); }
+.tools .item:last-child::before { bottom: auto; height: 10px; }
+.tools .item::after {
+  content: ""; position: absolute; left: 12px; top: 10px; width: 16px; height: 6px;
+  border-left: 1px solid var(--rail); border-bottom: 1px solid var(--rail); border-bottom-left-radius: 6px;
+}
+.tools .item .lead { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+.tools .item .lead .i { width: 16px; height: 16px; }
+.tools .item .verb { flex: none; }
+.tools .item .arg { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tools .item .badge {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; min-width: 0; padding: 0 6px 0 1px;
+  border-radius: 5px; background: rgb(from var(--text) r g b / .06); color: rgb(from var(--text) r g b / .85);
+}
+.tools .item .well { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 4px; background: var(--well); }
+.tools .item .fi { width: 14px; height: 14px; display: block; }
+.tools .item .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tools .item.err, .tools .item.err .badge { color: var(--danger); }
+.shimmer {
+  background: linear-gradient(90deg, var(--secondary) 0%, var(--secondary) 35%, var(--text) 50%, var(--secondary) 65%, var(--secondary) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer-text 1.8s linear infinite;
+}
+@keyframes shimmer-text { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+.working { display: flex; align-items: center; gap: 9px; font-size: 14.5px; color: var(--secondary); }
+.working .secs { color: var(--tertiary); font-variant-numeric: tabular-nums; }

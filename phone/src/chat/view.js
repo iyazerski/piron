@@ -1,12 +1,11 @@
-import { $, glyph, h, haptic, icon, itemRow, popover, reconcile, ring, sheet, tile, toast } from "./ui.js";
-import { call, chatStream, eventStream } from "./transport.js";
-import { chatTitle, machineName, ready, seen, selectedMac, severalMacs, statusOf, store } from "./store.js";
+import { icon, modelMark } from "../ui/icons.js";
+import { $, glyph, h, haptic, itemRow, popover, reconcile, ring, sheet, tile, toast } from "../ui/components.js";
+import { call, chatStream, eventStream } from "../data/transport.js";
+import { chatTitle, machineName, ready, seen, selectedMac, severalMacs, statusOf, store } from "../data/store.js";
 import { copyText, markdownBody } from "./markdown.js";
-import {
-  catalog, levelsOf, modelLabel, modelMark, modelProvider, reasoningName, scoreQuery, shortModel,
-} from "./models.js";
+import { catalog, levelsOf, modelLabel, modelProvider, reasoningName, scoreQuery, shortModel } from "../data/models.js";
 import { errorBlock, plural, toolGroup, workedFold } from "./messages.js";
-import { chatHash, go, offlineBanner } from "./navigation.js";
+import { chatHash, go, offlineBanner } from "../navigation.js";
 
 const POLISH_TIMEOUT = 20000;
 

@@ -1,10 +1,11 @@
-import { glyph, h, haptic, icon, isIOS, isStandalone, itemRow, sheet, toast } from "./ui.js";
+import { icon } from "../ui/icons.js";
+import { glyph, h, haptic, isIOS, isStandalone, itemRow, sheet, toast } from "../ui/components.js";
 import {
   NOT_LINKED, currentSubscription, disablePush, enablePush, loadLinks, post, pushSupported, refreshPush,
-} from "./transport.js";
-import { macState, stateText, store, versions } from "./store.js";
+} from "../data/transport.js";
+import { macState, stateText, store, versions } from "../data/store.js";
 import { pasteLinkSheet } from "./auth.js";
-import { showSignIn } from "./navigation.js";
+import { showSignIn } from "../navigation.js";
 
 const INSTALL_DISMISSED = "piron.installDismissed";
 let installPrompt = null;

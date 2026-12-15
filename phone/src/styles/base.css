@@ -1,0 +1,173 @@
+:root {
+  color-scheme: dark light;
+  --bg: #060606;
+  --elevated: #111113;
+  --text: #e8e8ea;
+  --secondary: #a9a9ae;
+  --tertiary: #6b6b72;
+  --hairline: #1e1e22;
+  --accent: #8b7cf6;
+  --accent-soft: rgb(139 124 246 / .12);
+  --control: rgb(232 232 234 / .075);
+  --danger: #f87171;
+  --pr-open: #3fb950;
+  --pr-draft: #9198a1;
+  --pr-merged: #ab7df8;
+  --pr-closed: #f85149;
+  --success: #34d399;
+  --warning: #facc15;
+  --bubble: #19191c;
+  --code-bg: #0b0b0d;
+  --code-border: #1f1f23;
+  --chip: #1c1c20;
+  --tk-keyword: #c678dd;
+  --tk-string: #98c379;
+  --tk-number: #d19a66;
+  --tk-comment: #7f848e;
+  --tk-type: #e5c07b;
+  --tk-function: #61afef;
+  --tk-property: #e06c75;
+  --rail: rgb(255 255 255 / .12);
+  --well: rgb(0 0 0 / .16);
+  --solid: #e8e8ea;
+  --on-solid: #0e0e0e;
+  --tone-working: rgb(139 124 246 / .55);
+  --tone-input: rgb(139 124 246 / .6);
+  --tone-failed: rgb(248 113 113 / .65);
+  --tone-done: rgb(52 211 153 / .9);
+  --tone-time: rgb(169 169 174 / .5);
+  --glass: rgb(28 28 31 / .55);
+  --glass-strong: rgb(24 24 27 / .78);
+  --glass-edge: rgb(255 255 255 / .09);
+  --glass-shine: rgb(255 255 255 / .07);
+  --glass-shadow: 0 10px 34px rgb(0 0 0 / .45);
+  --scrim: rgb(0 0 0 / .5);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f3f3f5;
+    --elevated: #ffffff;
+    --text: #27272c;
+    --secondary: #62626a;
+    --tertiary: #97979f;
+    --hairline: #e2e2e6;
+    --accent: #5b43e8;
+    --accent-soft: rgb(91 67 232 / .12);
+    --control: rgb(39 39 44 / .075);
+    --danger: #dc2626;
+    --pr-open: #1a7f37;
+    --pr-draft: #59636e;
+    --pr-merged: #8250df;
+    --pr-closed: #d1242f;
+    --success: #15803d;
+    --warning: #a16207;
+    --bubble: #ffffff;
+    --code-bg: #fafafb;
+    --code-border: #e4e4e8;
+    --chip: #e7e7eb;
+    --tk-keyword: #a626a4;
+    --tk-string: #50a14f;
+    --tk-number: #986801;
+    --tk-comment: #a0a1a7;
+    --tk-type: #c18401;
+    --tk-function: #4078f2;
+    --tk-property: #e45649;
+    --rail: rgb(0 0 0 / .162);
+    --well: rgb(255 255 255 / .16);
+    --solid: #27272c;
+    --on-solid: #fafafa;
+    --tone-working: rgb(91 67 232 / .55);
+    --tone-input: rgb(91 67 232 / .6);
+    --tone-failed: rgb(220 38 38 / .65);
+    --tone-done: rgb(21 128 61 / .9);
+    --tone-time: rgb(98 98 106 / .5);
+    --glass: rgb(255 255 255 / .62);
+    --glass-strong: rgb(255 255 255 / .82);
+    --glass-edge: rgb(0 0 0 / .07);
+    --glass-shine: rgb(255 255 255 / .8);
+    --glass-shadow: 0 10px 30px rgb(0 0 0 / .08);
+    --scrim: rgb(0 0 0 / .25);
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+body {
+  font: 16px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+.hide { display: none !important; }
+
+.i { width: 20px; height: 20px; flex: none; display: block; }
+
+.glass, .bar.solid .bar-card {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-shine), var(--glass-shadow);
+}
+
+.circle {
+  width: 42px; height: 42px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  color: var(--text);
+  transition: transform .2s var(--ease);
+}
+.circle:active { transform: scale(.92); }
+.circle:disabled { opacity: .4; }
+.circle .i { width: 22px; height: 22px; }
+
+#app { position: fixed; inset: 0; }
+.view { position: absolute; inset: 0; background: var(--bg); }
+/* Entry animations keep `backwards` fill: Chrome won't blur behind glass
+   inside an element that still holds a transform. */
+.view.enter { animation: view-in .32s var(--ease) backwards; }
+.view.leave { animation: view-out .2s ease forwards; pointer-events: none; }
+@keyframes view-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes view-out { to { opacity: 0; } }
+.view.enter.back { animation-name: view-in-back; }
+@keyframes view-in-back { from { opacity: 0; transform: translateX(-24px); } }
+
+.scroll {
+  position: absolute; inset: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.bar {
+  position: absolute; z-index: 5; left: 0; right: 0; top: 0;
+  padding: calc(var(--top) + 8px) 12px 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.bar .grow { flex: 1; min-width: 0; text-align: center; }
+.bar .t { font-weight: 600; font-size: 16.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .s { font-size: 12.5px; color: var(--tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .fade { opacity: 0; transition: opacity .2s; }
+.bar.solid .fade { opacity: 1; }
+.bar.floating { pointer-events: none; }
+.bar-card {
+  display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0;
+  max-width: 760px; margin: 0 auto; padding: 3px; border-radius: 24px;
+  pointer-events: auto;
+  transition: background-color .2s, border-color .2s, box-shadow .2s;
+}
+.bar-card:not(.glass) { border: 1px solid transparent; }
+.bar-card .circle.glass { transition: transform .2s var(--ease), background-color .2s, border-color .2s, box-shadow .2s; }
+/* Nested backdrop filters don't blur through the card's. */
+.bar.solid .bar-card .circle.glass {
+  background: transparent; border-color: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.bar-card .circle { width: 40px; height: 40px; }

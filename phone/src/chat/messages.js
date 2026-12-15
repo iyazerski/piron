@@ -1,4 +1,6 @@
-import { glyph, h, haptic, icon } from "./ui.js";
+import { icon } from "../ui/icons.js";
+import { FILE_ICONS } from "../generated/file-icons.js";
+import { glyph, h, haptic } from "../ui/components.js";
 
 const TOOL_VIEW = {
   bash: ["Run", "terminal"], read: ["Read", "read"], write: ["Write", "edit"], edit: ["Edit", "edit"],

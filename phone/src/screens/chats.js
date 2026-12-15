@@ -1,12 +1,12 @@
-import { dark, glyph, h, haptic, icon, reconcile, solidOnScroll, tile } from "./ui.js";
-import { NOT_LINKED, poller } from "./transport.js";
+import { icon, modelMark } from "../ui/icons.js";
+import { dark, glyph, h, haptic, reconcile, solidOnScroll, tile } from "../ui/components.js";
+import { NOT_LINKED, poller } from "../data/transport.js";
 import {
   chatTitle, isStale, loadChats, loadMachines, macState, seen, selectedMac, statusOf, store,
-} from "./store.js";
-import { modelMark } from "./models.js";
+} from "../data/store.js";
 import { pasteLinkSheet } from "./auth.js";
 import { installBanner, settingsSheet } from "./settings.js";
-import { chatHash, go, offlineBanner } from "./navigation.js";
+import { chatHash, go, offlineBanner } from "../navigation.js";
 
 function ago(when) {
   const t = Date.parse(when);

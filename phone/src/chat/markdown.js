@@ -1,4 +1,5 @@
-import { esc, h, haptic, icon } from "./ui.js";
+import { icon } from "../ui/icons.js";
+import { esc, h, haptic } from "../ui/components.js";
 
 function highlight(code, lang) {
   lang = (lang || "").toLowerCase();

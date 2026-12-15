@@ -1,6 +1,6 @@
-import { toast } from "./ui.js";
-import { loadLinks, post, refreshPush } from "./transport.js";
-import { loadMachines, settle } from "./store.js";
+import { toast } from "./ui/components.js";
+import { loadLinks, post, refreshPush } from "./data/transport.js";
+import { loadMachines, settle } from "./data/store.js";
 import { chatHash, current, go, route, showSignIn } from "./navigation.js";
 
 if ("serviceWorker" in navigator) {

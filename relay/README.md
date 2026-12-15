@@ -2,7 +2,7 @@
 
 A tiny server that lets your phone reach the Piron engines on your Macs. Each Mac dials out to it, so the Macs need no open port. You sign in on the phone with a passkey. The relay keeps a few KB of state: passkeys, sessions, Mac tokens, and Web Push subscriptions. It never stores chats, and can't read them: what the phone and a Mac say is end-to-end encrypted with a key the relay never sees. It still serves the phone app's code, so run it yourself or trust whoever does.
 
-The phone app uses native Base64URL encoding. It needs Safari 18.2+, Chrome 140+, Firefox 133+, or another browser with `Uint8Array.toBase64` and `Uint8Array.fromBase64`.
+The relay embeds the [phone app](../phone/src) at compile time. No separate frontend build or server is needed. The phone app uses native Base64URL encoding. It needs Safari 18.2+, Chrome 140+, Firefox 133+, or another browser with `Uint8Array.toBase64` and `Uint8Array.fromBase64`.
 
 ## Run it
 
@@ -16,14 +16,14 @@ It serves plain HTTP on `BIND_ADDR` (default `0.0.0.0:8080`). It needs a TLS-ter
 Each change to the relay on `main` publishes `ghcr.io/iyazerski/piron/relay:latest` for linux/amd64, tagged with its commit too. To build it yourself, run this from the repository root. It's a static binary in an empty image, and it cross-compiles, so an amd64 image builds on an arm64 Mac without emulation:
 
 ```sh
-docker build -f crates/relay/Dockerfile --platform linux/amd64 -t piron-relay .
+docker build -f relay/Dockerfile --platform linux/amd64 -t piron-relay .
 ```
 
 Or run it from source: `cargo run -p piron-relay -- --public-url https://piron.example.com`.
 
 ## Kubernetes
 
-`k8s/` has the manifests for a cluster with Traefik and cert-manager. They assume a ClusterIssuer named `letsencrypt-prod` (see `k8s/certificate.yaml`). Fill in the image and host:
+`k8s/` has the manifests for a cluster with Traefik and cert-manager. They assume a ClusterIssuer named `letsencrypt-prod` (see `k8s/certificate.yaml`). From `relay/`, fill in the image and host:
 
 ```sh
 export APP_IMAGE=ghcr.io/iyazerski/piron/relay:latest PUBLIC_HOST=piron.example.com

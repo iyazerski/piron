@@ -1,6 +1,6 @@
 """Draw Piron's app icons: a P whose counter is a text cursor.
 
-Run: uv run --with pillow --with resvg-py python crates/relay/assets/make_icons.py crates/relay/assets assets site
+Run: uv run --with pillow --with resvg-py python phone/scripts/make_icons.py phone/src assets site
 """
 
 import io

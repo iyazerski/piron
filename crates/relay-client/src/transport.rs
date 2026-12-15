@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
 use piron_relay_proto::{
-    CONNECT_PATH, Down, PAIR_PATH, PING_EVERY, PROTOCOL, PairStart, Paired, Up, pair_url,
+    CONNECT_PATH, Down, PAIR_PATH, PING_EVERY, PROTOCOL, PairStart, Paired, Up,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -96,6 +96,11 @@ pub async fn run(
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }
+}
+
+/// Put the pairing code and secret in the fragment so neither reaches the relay or its logs.
+fn pair_url(relay: &str, code: &str, secret: &str) -> String {
+    format!("{}/#/pair/{code}/{secret}", relay.trim_end_matches('/'))
 }
 
 pub async fn pair(

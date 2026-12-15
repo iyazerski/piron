@@ -1,4 +1,4 @@
-// Run: bun make_file_icons.ts <rune checkout>/themes/opencode/src/file_icons/catalog.rs
+// Run: bun phone/scripts/make_file_icons.ts <rune checkout>/themes/opencode/src/file_icons/catalog.rs
 
 const NAMES = [
   "readme.md", "license", "package.json", "dockerfile", "makefile", ".gitignore", "cargo.toml", "cargo.lock",
@@ -41,5 +41,5 @@ const FILE_ICONS = {
   exts: ${JSON.stringify(exts)},
 };
 `;
-await Bun.write(new URL("file-icons.js", import.meta.url), out);
+await Bun.write(new URL("../src/file-icons.js", import.meta.url), out);
 console.log(`${used.size} icons, ${out.length} bytes`);

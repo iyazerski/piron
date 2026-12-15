@@ -33,7 +33,7 @@ embed-resource = "3"
 
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "relay"]
 
 [workspace.package]
 version = "0.2.0"

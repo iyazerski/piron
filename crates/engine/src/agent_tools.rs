@@ -83,15 +83,6 @@ const fn search_tool_target() -> Option<&'static str> {
     }
 }
 
-fn is_executable(path: &Path) -> bool {
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-fn has_command(name: &str, bin_dir: &Path) -> bool {
-    is_executable(&bin_dir.join(name)) || on_path(name).is_some()
-}
-
 fn parse_github_release_tag(redirect_url: &str) -> Option<String> {
     let (_, rest) = redirect_url.split_once("/releases/tag/")?;
     let raw = rest.split(['?', '#']).next()?.trim().trim_end_matches('/');
@@ -112,7 +103,7 @@ fn search_tool_url(tool: &SearchTool, version: &str, target: &str) -> (String, S
 }
 
 async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> Result<()> {
-    if has_command(tool.binary, bin_dir) {
+    if which::which(bin_dir.join(tool.binary)).is_ok() || which::which_global(tool.binary).is_ok() {
         return Ok(());
     }
     // Newer fd releases dropped macOS x86_64 binaries; match pi's pinned version.
@@ -416,7 +407,7 @@ impl AgentTool {
         match self {
             Self::Web => Ok(web_status(&ctx.agent_dir)),
             Self::Browser => {
-                let Some(program) = on_path("browse") else {
+                let Ok(program) = which::which_global("browse") else {
                     return Ok(Status::Missing);
                 };
                 let paired = run(Command::new(program).args(["pair", "--list"]))
@@ -429,7 +420,7 @@ impl AgentTool {
                 })
             }
             Self::Computer => {
-                let Some(program) = on_path("cua-driver") else {
+                let Ok(program) = which::which_global("cua-driver") else {
                     return Ok(Status::Missing);
                 };
                 let output = run(Command::new(program).args(["permissions", "status", "--json"]))
@@ -477,12 +468,12 @@ impl AgentTool {
                 "curl -fsSL https://cua.ai/driver/install.sh | bash",
             ),
         };
-        if on_path(command).is_none() {
+        if which::which_global(command).is_err() {
             run(Command::new("/bin/bash").args(["-c", installer]))
                 .await
                 .with_context(|| format!("{command}'s installer failed"))?;
         }
-        let Some(program) = on_path(command) else {
+        let Ok(program) = which::which_global(command) else {
             bail!(
                 "{command} installed, but it isn't on PATH. Add its folder to PATH in your shell profile, then restart Piron."
             );
@@ -552,7 +543,7 @@ impl AgentTool {
         match self {
             Self::Web => check_web_update(&ctx.agent_dir).await,
             Self::Browser => {
-                let Some(program) = on_path("browse") else {
+                let Ok(program) = which::which_global("browse") else {
                     return UpdateCheck::default();
                 };
                 let installed = cli_version_of(&program, "browse").await;
@@ -568,7 +559,7 @@ impl AgentTool {
                 }
             }
             Self::Computer => {
-                let Some(program) = on_path("cua-driver") else {
+                let Ok(program) = which::which_global("cua-driver") else {
                     return UpdateCheck::default();
                 };
                 let installed = cli_version_of(&program, "cua-driver").await;
@@ -637,13 +628,14 @@ impl AgentTool {
                     .context("pi-web-access update failed")?;
             }
             Self::Browser => {
-                let program = on_path("browse").context("browse isn't installed")?;
+                let program = which::which_global("browse").context("browse isn't installed")?;
                 run(Command::new(&program).arg("update"))
                     .await
                     .context("browse update failed")?;
             }
             Self::Computer => {
-                let program = on_path("cua-driver").context("cua-driver isn't installed")?;
+                let program =
+                    which::which_global("cua-driver").context("cua-driver isn't installed")?;
                 run(Command::new(&program).args(["update", "--apply"]))
                     .await
                     .context("cua-driver update failed")?;
@@ -667,7 +659,7 @@ fn failure_parts(mut e: anyhow::Error) -> (String, Option<String>) {
 }
 
 async fn cli_version(command: &str) -> Option<String> {
-    let program = on_path(command)?;
+    let program = which::which_global(command).ok()?;
     cli_version_of(&program, command).await
 }
 
@@ -889,13 +881,6 @@ fn parse_browse_available(output: &str) -> Option<String> {
     })
 }
 
-fn on_path(command: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(command))
-        .find(|program| is_executable(program))
-}
-
 pub(crate) async fn run_package(mut command: Command, what: &str) -> Result<()> {
     run(&mut command)
         .await
@@ -930,38 +915,11 @@ async fn run(command: &mut Command) -> Result<String> {
         let both = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));
         return Err(CommandFailed {
             status: output.status,
-            log: plain(&both),
+            log: piron_process::plain(&both),
         }
         .into());
     }
     Ok(stdout)
-}
-
-/// Terminal output as plain text: no color codes, and of the lines a progress bar redraws with
-/// `\r`, only the last.
-fn plain(output: &str) -> String {
-    let mut text = String::with_capacity(output.len());
-    let mut chars = output.chars();
-    while let Some(c) = chars.next() {
-        if c != '\x1b' {
-            text.push(c);
-        } else if chars.next() == Some('[') {
-            // A CSI sequence ends at its first byte in @..=~.
-            for c in chars.by_ref() {
-                if ('@'..='~').contains(&c) {
-                    break;
-                }
-            }
-        }
-    }
-    text.lines()
-        .map(|line| {
-            line.rsplit('\r')
-                .find(|part| !part.is_empty())
-                .unwrap_or("")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[cfg(test)]

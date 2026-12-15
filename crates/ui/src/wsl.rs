@@ -7,7 +7,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 
-use crate::setup::{InstallError, PiInfo, Status, parse_version, plain};
+use crate::setup::{InstallError, PiInfo, Status, parse_version};
 
 const PI_INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -280,7 +280,7 @@ async fn run_pi_setup(
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let log = plain(&both);
+        let log = piron_process::plain(&both);
         let message = match output.status.code() {
             Some(code) => format!("{what} failed in WSL (exit code {code})"),
             None => format!("{what} was stopped in WSL"),

@@ -127,8 +127,7 @@ fn target() -> String {
 }
 
 fn domain() -> String {
-    // SAFETY: `getuid` has no preconditions and can't fail.
-    format!("gui/{}", unsafe { libc::getuid() })
+    format!("gui/{}", nix::unistd::Uid::current())
 }
 
 fn launchctl(args: &[&str]) -> Result<()> {

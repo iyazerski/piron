@@ -17,6 +17,7 @@ chrono.workspace = true
 image.workspace = true
 linkify.workspace = true
 piron-json-file.workspace = true
+piron-process.workspace = true
 piron-prompt.workspace = true
 pulldown-cmark.workspace = true
 qrcode.workspace = true
@@ -36,6 +37,7 @@ uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+which.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true

@@ -51,7 +51,7 @@ fn quick(s: &State, cx: &Cx<State>) -> El {
     let mut layer = Vec::new();
     let page = match &s.page {
         Page::List | Page::Settings(_) => widgets::page(list::view(s, k), "list-page"),
-        Page::Chat(page) => chat::view(s, page, k, &mut layer),
+        Page::Chat(page) => chat::view(s, page, k, cx, &mut layer),
     };
     overlays(s, k, cx, CORNER, &mut layer);
     // Rune drops the fill of an element that hosts a native material, so the tint goes on a child.
@@ -317,7 +317,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         .chat()
         .and_then(ChatPage::existing)
         .is_some_and(|c| c.changes.is_some());
-    if changes && s.diff_mut().key(key, tx) {
+    if changes && s.diff_page_mut().diff.key(key, tx) {
         return true;
     }
     if key.key != Key::Escape {

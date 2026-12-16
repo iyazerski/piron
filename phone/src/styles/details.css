@@ -26,7 +26,20 @@
 .meter > div { height: 100%; border-radius: 2px; }
 .chat-details .limit p { font-size: 12px; color: var(--tertiary); margin-top: 6px; }
 .dempty { padding: 24px 18px; text-align: center; color: var(--secondary); font-size: 14.5px; }
-.dfile { border-bottom: 1px solid var(--rail); }
+.dtree button, .dtree summary {
+  display: flex; align-items: center; gap: 8px; padding: 8px 4px; min-height: 44px;
+  font-size: 15px; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.dtree button { width: 100%; }
+.dtree .name { flex: 1; min-width: 0; }
+.dtree .plus, .dtree .minus { flex: none; }
+.dtree summary { list-style: none; color: var(--secondary); margin-left: -16px; }
+.dtree summary::-webkit-details-marker { display: none; }
+.dtree details:not([open]) > summary .i { transform: rotate(-90deg); }
+.dtree details { padding-left: 16px; }
+.dtree .i, .dtree .fi { width: 16px; height: 16px; flex: none; }
+.dtree button:active, .dtree summary:active { background: var(--control); }
+.dfile { border-bottom: 1px solid var(--rail); scroll-margin-top: calc(var(--top) + 74px); }
 .dfile summary {
   position: sticky; top: 0; z-index: 1; list-style: none; display: flex; align-items: center; gap: 8px;
   height: 44px; padding: 0 14px; background: var(--bg); font-size: 14px; cursor: pointer;

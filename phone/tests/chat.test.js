@@ -7,6 +7,41 @@ function bootMac(phone) {
   phone.route();
 }
 
+test("changed files opens the selected folded diff, not a matching basename", async () => {
+  const patch = "diff --git a/src/lib.rs b/src/lib.rs\n@@ -1,401 +0,0 @@\n" + "-line\n".repeat(401)
+    + "diff --git a/tests/lib.rs b/tests/lib.rs\n@@ -1 +1,400 @@\n-old\n" + "+line\n".repeat(400)
+    + "diff --git a/new.txt b/new.txt\n@@ -0,0 +1 @@\n+added\n";
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test/changes/1",
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) return new Promise(() => {});
+      const { data } = await openCall(options);
+      return reply(data, { ok: { patch } });
+    },
+  });
+  try {
+    bootMac(phone);
+    const { document } = phone;
+    await phone.waitFor(() => document.querySelector(".dfile"));
+    const [first, second] = document.querySelectorAll(".dfile");
+    expect(second.open).toBe(false);
+    document.querySelector('[aria-label="Show changed files"]').click();
+    expect([...document.querySelectorAll(".sheet summary")].map(el => el.textContent)).toEqual(["src", "tests"]);
+    const target = document.querySelector('[aria-label="tests/lib.rs"]');
+    expect(target.querySelector(".plus").textContent).toBe("+400");
+    expect(target.querySelector(".minus").textContent).toBe("−1");
+    expect(document.querySelector('[aria-label="src/lib.rs"] .plus')).toBeNull();
+    expect(document.querySelector('[aria-label="new.txt"] .minus')).toBeNull();
+    expect(first.querySelector(".plus")).toBeNull();
+    target.click();
+    expect(first.open).toBe(false);
+    expect(second.open).toBe(true);
+    expect(second.querySelectorAll(".dl")).toHaveLength(401);
+  } finally {
+    await phone.close();
+  }
+});
+
 test("phone dictation cleans up the transcript in the active chat", async () => {
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",

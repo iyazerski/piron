@@ -96,6 +96,7 @@ pub struct Summary {
     /// pi's epoch-millisecond timestamp identifies which process submitted the prompt.
     pub last_user_at: Option<i64>,
     pub last_activity: Option<DateTime<Utc>>,
+    last_turn_end: Option<DateTime<Utc>>,
     pub outcome: Option<Outcome>,
     pub leaf: Option<String>,
     #[serde(default)]
@@ -142,6 +143,11 @@ impl Summary {
         self.last_activity.unwrap_or(self.created)
     }
 
+    /// A fork can inherit answers older than its own session header.
+    pub fn turn_recency(&self) -> DateTime<Utc> {
+        self.last_turn_end.unwrap_or(self.created).max(self.created)
+    }
+
     pub fn modified(&self) -> SystemTime {
         self.progress.modified
     }
@@ -162,6 +168,7 @@ impl Summary {
             last_prompt: None,
             last_user_at: None,
             last_activity: None,
+            last_turn_end: None,
             outcome: None,
             leaf: None,
             model: None,
@@ -292,12 +299,13 @@ impl Summary {
             return;
         };
         self.add_usage(message.usage.as_ref());
-        self.outcome = Some(match (message.role, message.stop_reason) {
+        let outcome = match (message.role, message.stop_reason) {
             (Role::Assistant, Some(StopReason::Stop)) => Outcome::Done,
             (Role::Assistant, Some(StopReason::Error | StopReason::Length)) => Outcome::Failed,
             (Role::Assistant, Some(StopReason::Aborted)) => Outcome::Aborted,
             _ => Outcome::Unfinished,
-        });
+        };
+        self.outcome = Some(outcome);
         if message.role == Role::ToolResult {
             return;
         }
@@ -318,12 +326,11 @@ impl Summary {
                 self.context_tokens = Some(tokens);
             }
         }
-        let time = message
-            .timestamp
-            .and_then(DateTime::from_timestamp_millis)
-            .or(entry_time);
-        if let Some(time) = time {
-            self.last_activity = self.last_activity.max(Some(time));
+        let message_time = message.timestamp.and_then(DateTime::from_timestamp_millis);
+        self.last_activity = self.last_activity.max(message_time.or(entry_time));
+        // The entry is stamped when pi saves the reply, not when it starts streaming.
+        if outcome != Outcome::Unfinished {
+            self.last_turn_end = self.last_turn_end.max(entry_time.or(message_time));
         }
         if message.role == Role::User {
             self.last_user_at = message.timestamp;

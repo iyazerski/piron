@@ -69,17 +69,24 @@ impl Engine {
             Draft(&'a str, &'a Chat),
         }
         let state = self.state();
-        let mut entries: Vec<(DateTime<Utc>, Entry<'_>)> = state
+        let mut entries: Vec<_> = state
             .index
             .chats()
-            .map(|(_, summary)| (summary.activity(), Entry::Indexed(summary)))
+            .map(|(_, summary)| {
+                let at = state
+                    .chats
+                    .get(&summary.id)
+                    .and_then(|chat| chat.process.as_ref()?.pinned_recency)
+                    .unwrap_or_else(|| summary.turn_recency());
+                ((at, summary.id.as_str()), Entry::Indexed(summary))
+            })
             .collect();
         entries.extend(state.chats.iter().filter_map(|(id, chat)| {
             let draft = chat.draft.as_ref()?;
             let written = draft.path.as_deref().and_then(|path| state.index.get(path));
             written
                 .is_none()
-                .then_some((draft.created, Entry::Draft(id, chat)))
+                .then_some(((draft.created, id.as_str()), Entry::Draft(id, chat)))
         }));
         let total = entries.len();
         if limit == 0 || total == 0 {

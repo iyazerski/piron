@@ -56,6 +56,7 @@ The Codex and Antigravity sources aren't documented, so either may change withou
 
 - The first line is the header, with `id` and `cwd`.
 - The latest `session_info` entry's `name` is the title.
+- pi stamps an assistant entry when it saves the reply at `message_end`. The nested message's timestamp can be earlier, before streaming finishes.
 - Entries form a tree (`id`, `parentId`). `/tree` leaves old branches in the file, so the transcript is the path from the last entry appended.
 - `/fork` and `/clone` copy entries, with their ids, into a new file.
 - pi loads a session once and then only appends (`session-manager.js`). It may still rewrite a whole file, for example when it migrates an old version on load.

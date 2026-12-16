@@ -167,6 +167,7 @@ impl Engine {
             pi: pi.clone(),
             sources,
             live: Live::new(),
+            pinned_recency: None,
             questions: Vec::new(),
         });
         tokio::spawn(self.clone().watch(id.to_owned(), pi.clone(), events));
@@ -371,9 +372,18 @@ impl Engine {
                     let mut view_changed = running.live.apply(event);
                     let mut list_changed = running.live.working() != working;
                     match side {
-                        Side::Start => runtime.set_running(id, true)?,
+                        Side::Start => {
+                            if running.pinned_recency.is_none() {
+                                running.pinned_recency = index
+                                    .find(id)
+                                    .map(|(_, summary)| summary.turn_recency())
+                                    .or_else(|| chat.draft.as_ref().map(|d| d.created));
+                            }
+                            runtime.set_running(id, true)?;
+                        }
                         Side::Compaction => runtime.set_running(id, running.live.working())?,
                         Side::Settled(aborted) => {
+                            running.pinned_recency = None;
                             settled = Some(aborted);
                             if !aborted {
                                 let failed = running.live.failure().is_some();

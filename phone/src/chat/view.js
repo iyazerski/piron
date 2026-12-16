@@ -2,7 +2,7 @@ import { catalog, levelsOf, reasoningName, shortModel } from "../data/models.js"
 import { chatTitle, machineName, ready, seen, selectedMac, severalMacs, statusOf, store } from "../data/store.js";
 import { call, chatStream, eventStream } from "../data/transport.js";
 import { chatHash, go, offlineBanner } from "../navigation.js";
-import { $, glyph, h, haptic, itemRow, reconcile, ring, sheet, tile, toast } from "../ui/components.js";
+import { glyph, h, haptic, itemRow, reconcile, ring, sheet, tile, toast } from "../ui/components.js";
 import { icon, modelMark } from "../ui/icons.js";
 import { messageComposer } from "./composer.js";
 import { copyText } from "./markdown.js";
@@ -39,8 +39,12 @@ export function chatView(machine, id, fromList) {
   const older = h("button", { class: "older hide", onclick: () => loadEarlier() }, "Load earlier messages");
   const started = !isDraft && handoff?.chat === id ? handoff.text : null;
   if (started) handoff = null;
+  const projectChip = isDraft && machine && h("button", { class: "project-chip", "aria-label": "Project", onclick: projectSheet });
+  const hero = isDraft && h("div", { class: "hero" }, projectChip
+    ? ["What are we building in", h("span", {}, projectChip, "?")]
+    : "No Mac is ready");
   const msgs = h("div", { class: `msgs${isDraft ? " blank" : ""}` }, older,
-    isDraft ? h("div", { class: "hero" }, machine ? "What are we building?" : "No Mac is ready")
+    isDraft ? hero
       : started ? null
       : [h("div", { class: "skeleton", style: { margin: "0", alignSelf: "flex-end", width: "60%" } }), h("div", { class: "skeleton", style: { margin: "0", height: "120px" } })]);
   const secs = h("span", { class: "secs" });
@@ -61,8 +65,8 @@ export function chatView(machine, id, fromList) {
     send: isDraft ? create : send,
     interrupt: async () => { await api("interrupt_chat"); feed.now(); },
   });
-  const queuePanel = messageQueue({ api, refresh: () => feed.now(), withSkillRefs: composer.withSkillRefs, isWorking });
-  const dock = h("div", { class: "dock" }, jump, composer.skillMenu, h("div", { class: "dock-base" },
+  const queuePanel = messageQueue({ api, refresh: () => feed.now(), isWorking });
+  const dock = h("div", { class: "dock" }, jump, composer.menu, h("div", { class: "dock-base" },
     queuePanel.el, composer.el,
     footer));
   const offline = offlineBanner();
@@ -359,26 +363,17 @@ export function chatView(machine, id, fromList) {
       showReasoning ? h("span", { class: "lvl" }, reasoningName(reasoning)) : "",
       icon("chevDown", "chev"),
     );
-    const project = isDraft && draft.projects.find(p => p.id === draft.project);
-    const projectChip = isDraft && machine && h("button", { class: "project-chip", "aria-label": "Project", onclick: () => projectSheet() },
-      tile(project || null), h("span", { class: "txt" }, project?.name || "No project"));
-    if (!info) {
-      meta.replaceChildren(projectChip || "");
-      ctxSlot.replaceChildren();
-      footer.classList.toggle("hide", !projectChip);
-      return;
-    }
-    const usage = info.contextUsage;
+    const usage = info?.contextUsage;
     const fraction = usage?.window > 0 && usage.tokens != null ? usage.tokens / usage.window : null;
     const tone = fraction >= 0.9 ? "var(--danger)" : fraction >= 0.75 ? "var(--warning)" : "var(--secondary)";
-    const left = info.checkout && h("span", { class: "branch-ref" }, icon("branch"), h("span", { class: "txt" }, info.branch || "No ref"));
+    const left = info?.checkout && h("span", { class: "branch-ref" }, icon("branch"), h("span", { class: "txt" }, info.branch || "No ref"));
     const percent = fraction == null ? "—" : `${Math.round(fraction * 100)}%`;
     const right = usage?.window > 0 && h("span", { class: "ctx", style: { color: fraction == null ? "var(--tertiary)" : tone },
       role: "img", "aria-label": `${percent} of the context window used` },
       ring(fraction || 0, tone), percent);
-    meta.replaceChildren(projectChip || "", left || "");
+    meta.replaceChildren(left || "");
     ctxSlot.replaceChildren(right || "");
-    footer.classList.toggle("hide", !projectChip && !left && !right);
+    footer.classList.toggle("hide", !left && !right);
   }
 
   function modelSheet() {
@@ -480,7 +475,7 @@ export function chatView(machine, id, fromList) {
     const picks = { machine: target, project: draft.project, model: draft.model, reasoning: draft.reasoning };
     const bubble = userBubble({ parts }, true);
     msgs.classList.remove("blank");
-    $(".hero", msgs).classList.add("hide");
+    hero.classList.add("hide");
     msgs.insertBefore(bubble, working);
     workLabel.textContent = "Starting chat…";
     working.classList.remove("hide");
@@ -504,7 +499,7 @@ export function chatView(machine, id, fromList) {
       bubble.remove();
       working.classList.add("hide");
       msgs.classList.add("blank");
-      $(".hero", msgs).classList.remove("hide");
+      hero.classList.remove("hide");
       throw e;
     }
   }
@@ -512,7 +507,9 @@ export function chatView(machine, id, fromList) {
   function drawHeader() {
     if (isDraft) {
       const project = draft.projects.find(p => p.id === draft.project);
-      subEl.textContent = machine ? [project?.name, severalMacs() && machineName(machine)].filter(Boolean).join(" · ") || " " : " ";
+      if (projectChip) projectChip.replaceChildren(tile(project), h("span", { class: "txt" }, project?.name || "No project"), icon("chevDown"));
+      subEl.textContent = machine && severalMacs() ? machineName(machine) : " ";
+      composer.refreshMenu();
     } else {
       titleEl.textContent = chatTitle(chat);
       subEl.textContent = chat.project?.name || " ";

@@ -117,6 +117,7 @@ impl Tool {
                 | Self::SetChatModel
                 | Self::ComposerInfo
                 | Self::ListSkills
+                | Self::SearchFiles
                 | Self::PolishDictation
                 | Self::GetSettings
         )

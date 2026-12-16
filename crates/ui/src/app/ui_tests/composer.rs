@@ -26,6 +26,7 @@ fn project_picker_navigates_filtered_paths_and_wraps_to_no_project() {
     settle(&mut ui);
     let draft = ui.state.chat().unwrap().draft().unwrap();
     assert_eq!(draft.project.as_deref(), Some("/work/app"));
+    assert!(super::has_label(&ui.elements(), "Open in"));
 
     click_key(&mut ui, "project-chip");
     ui.key(rune::Key::Up.into());
@@ -33,6 +34,7 @@ fn project_picker_navigates_filtered_paths_and_wraps_to_no_project() {
     settle(&mut ui);
     assert!(ui.state.chat().unwrap().draft().unwrap().project.is_none());
     assert!(super::has_text(&ui.elements(), "What are we building?"));
+    assert!(!super::has_label(&ui.elements(), "Open in"));
 }
 
 #[test]

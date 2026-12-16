@@ -13,8 +13,8 @@ use super::attach::Attached;
 use super::draft::Draft;
 use crate::client::Subscription;
 use crate::data::{
-    Chat, ComposerInfo, Dialog, DialogKind, Message, Part, Queued, Role, Run, Skill, ToolState,
-    TurnChanges,
+    Chat, ComposerInfo, Dialog, DialogKind, Message, Part, Project, Queued, Role, Run, Skill,
+    ToolState, TurnChanges,
 };
 use crate::dictation::Listening;
 const INFO_EVERY: Duration = Duration::from_secs(8);
@@ -183,10 +183,11 @@ impl DiffPage {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub enum Overlay {
     Closed,
     Menu,
+    OpenIn(Vec<super::open_in::Editor>),
 }
 
 #[derive(Default)]
@@ -276,6 +277,13 @@ impl ChatPage {
             scratch: TextEdit::default(),
             next_dictation: 0,
             composer_markup: RefCell::default(),
+        }
+    }
+
+    pub fn project(&self) -> Option<&Project> {
+        match &self.target {
+            Target::New(draft) => draft.selected_project(),
+            Target::Existing(chat) => chat.chat.as_ref()?.project.as_ref(),
         }
     }
 

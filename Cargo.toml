@@ -70,6 +70,7 @@ piron-relay-client = { path = "crates/relay-client" }
 piron-relay-proto = { path = "crates/relay-proto" }
 piron-ui = { path = "crates/ui" }
 objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "block2", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioNode", "AVAudioTime", "AVAudioTypes"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFString", "std"] }

@@ -3,12 +3,14 @@ mod messages;
 mod tools;
 mod transcript;
 
-use rune::{Cx, El, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Menu, MenuItem};
+use rune::{Cx, El, ScrollSpec, TextStyle, Transition, Tx, col, icon, row, text};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem,
+};
 
 use super::widgets::{engine_note, head, head_titles, hide_button};
 use super::{icons, widgets};
-use crate::app::{ChatPage, Draft, Existing, Overlay, State, Target, Window};
+use crate::app::{ChatPage, Draft, Overlay, State, Target, Window};
 use crate::data::Part;
 use crate::labels;
 use disclosure::{Fate, error_row};
@@ -203,30 +205,15 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(composer)
 }
 
-fn project_name(draft: &Draft) -> Option<&str> {
-    let id = draft.project.as_ref()?;
-    draft
-        .projects
-        .iter()
-        .find(|p| &p.id == id)
-        .map(|p| p.name.as_str())
-}
-
 pub fn titles(page: &ChatPage) -> (String, String) {
-    match &page.target {
-        Target::New(draft) => (
-            "New chat".to_owned(),
-            project_name(draft).unwrap_or_default().to_owned(),
-        ),
-        Target::Existing(Existing { chat: Some(c), .. }) => (
-            c.title().to_owned(),
-            c.project
-                .as_ref()
-                .map(|p| p.name.clone())
-                .unwrap_or_default(),
-        ),
-        Target::Existing(_) => (String::new(), String::new()),
-    }
+    let title = match &page.target {
+        Target::New(_) => "New chat",
+        Target::Existing(chat) => chat.chat.as_ref().map_or("", |c| c.title()),
+    };
+    (
+        title.to_owned(),
+        page.project().map(|p| p.name.clone()).unwrap_or_default(),
+    )
 }
 
 fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -251,7 +238,10 @@ fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 .color(k.c.text_faint)
                 .truncate(),
         );
-    let mut bar = head("chat-head").child(back).child(titles);
+    let mut bar = head("chat-head")
+        .child(back)
+        .child(titles)
+        .children(open_in(page, Window::Quick, k, layer));
     if let Some(chat) = page.existing() {
         let id = chat.id.clone();
         bar = bar
@@ -269,6 +259,55 @@ fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     bar.child(hide_button(k))
 }
 
+pub fn open_in(page: &ChatPage, window: Window, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
+    page.project()?;
+    let open = matches!(page.overlay, Overlay::OpenIn(_));
+    let trigger = match window {
+        Window::Main => Button::new("Open in")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .trailing(icon(&icons::CHEV_DOWN, 13.0).color(k.c.icon_muted))
+            .expanded(open)
+            .on_press(State::toggle_open_in)
+            .build(k),
+        Window::Quick => IconButton::new(&icons::FOLDER_OPEN)
+            .variant(IconButtonVariant::Ghost)
+            .label("Open in")
+            .help("Open project in…")
+            .expanded(open)
+            .on_press(State::toggle_open_in)
+            .build(k),
+    };
+    let mut menu = Menu::new("open-in")
+        .trigger(trigger)
+        .open(open)
+        .on_close(close_menu);
+    if let Overlay::OpenIn(editors) = &page.overlay {
+        let files = if cfg!(target_os = "macos") {
+            "Finder"
+        } else if cfg!(windows) {
+            "Explorer"
+        } else {
+            "File Manager"
+        };
+        menu = menu.item(MenuItem::new(files).icon(&icons::FOLDER_OPEN).on_select_tx(
+            |s: &mut State, tx| {
+                close_menu(s);
+                s.open_project(None, tx);
+            },
+        ));
+        for editor in editors.iter().cloned() {
+            menu = menu.item(MenuItem::new(editor.name).icon(&icons::CODE).on_select_tx(
+                move |s: &mut State, tx| {
+                    close_menu(s);
+                    s.open_project(Some(&editor), tx);
+                },
+            ));
+        }
+    }
+    Some(menu.build(k, layer))
+}
+
 pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let trigger = IconButton::new(&icons::MORE)
         .variant(IconButtonVariant::Ghost)
@@ -278,7 +317,7 @@ pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             if let Some(p) = s.chat_mut() {
                 p.overlay = match p.overlay {
                     Overlay::Menu => Overlay::Closed,
-                    Overlay::Closed => Overlay::Menu,
+                    _ => Overlay::Menu,
                 };
             }
         })
@@ -332,7 +371,7 @@ pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 fn close_menu(s: &mut State) {
-    if let Some(p) = s.chat_mut().filter(|p| p.overlay == Overlay::Menu) {
+    if let Some(p) = s.chat_mut() {
         p.overlay = Overlay::Closed;
     }
 }
@@ -345,7 +384,7 @@ fn hero(draft: &Draft, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
         },
         Window::Quick => k.ty.body_medium,
     };
-    let (prompt, name) = match project_name(draft) {
+    let (prompt, name) = match draft.selected_project().map(|p| p.name.as_str()) {
         Some(name) => ("What are we building in", name),
         None => ("What are we building?", "No project"),
     };

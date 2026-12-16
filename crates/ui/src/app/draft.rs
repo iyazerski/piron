@@ -55,6 +55,11 @@ pub enum Catalog {
 }
 
 impl Draft {
+    pub fn selected_project(&self) -> Option<&Project> {
+        let id = self.project.as_ref()?;
+        self.projects.iter().find(|p| &p.id == id)
+    }
+
     pub(super) fn new(saved: NewChat) -> Self {
         let NewChat {
             project,
@@ -124,10 +129,7 @@ impl State {
                 };
                 match result {
                     Ok(mut got) => {
-                        if let Some(selected) = draft
-                            .projects
-                            .iter()
-                            .find(|p| Some(&p.id) == draft.project.as_ref())
+                        if let Some(selected) = draft.selected_project()
                             && !got.projects.iter().any(|p| p.id == selected.id)
                         {
                             got.projects.push(selected.clone());
@@ -137,11 +139,7 @@ impl State {
                         if draft.use_recent_project {
                             draft.project = recent;
                         }
-                        if !draft
-                            .projects
-                            .iter()
-                            .any(|p| Some(&p.id) == draft.project.as_ref())
-                        {
+                        if draft.selected_project().is_none() {
                             draft.project = None;
                         }
                         draft.load = Load::Ready;

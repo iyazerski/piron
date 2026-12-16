@@ -3,6 +3,7 @@ mod attach;
 mod chats;
 mod details;
 mod draft;
+mod open_in;
 mod page;
 mod queue;
 mod settings;

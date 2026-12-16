@@ -256,46 +256,61 @@ jobs:
           if-no-files-found: error
 
   windows:
-    needs: [version, linux]
+    needs: version
     runs-on: windows-2025
     timeout-minutes: 20
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
       - name: Build app
-        run: PIRON_VERSION="$VERSION" cargo build --release --locked -p piron
+        env:
+          PIRON_VERSION: ${{ needs.version.outputs.version }}
+        run: cargo build --release --locked -p piron
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-app
+          path: target/release/piron.exe
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  # Only the installer needs the WSL engines from both Linux runners.
+  windows-installer:
+    needs: [version, windows, linux]
+    runs-on: windows-2025
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-app
+          path: target/release
       - uses: actions/download-artifact@v8
         with:
           pattern: wsl-engine-*
           path: target/wsl
           merge-multiple: true
       - name: Build installer
-        shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" scripts/windows.iss
-      - name: Package
-        run: cp target/Piron-Setup.exe Piron-Setup.exe
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: Piron-Setup.exe
+          path: target/Piron-Setup.exe
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
 
   publish:
-    needs: [version, macos, linux, windows]
+    needs: [version, macos, linux, windows-installer]
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.publish
       && needs.macos.result == 'success' && needs.linux.result == 'success'
-      && needs.windows.result == 'success' }}
+      && needs.windows-installer.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

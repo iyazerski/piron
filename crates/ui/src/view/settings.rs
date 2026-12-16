@@ -107,18 +107,21 @@ pub fn sidebar(s: &State, page: &SettingsPage, k: &Kit) -> El {
             Sidebar::new().label("Settings").header(back),
             |bar, section| {
                 let (title, key, _, icon) = section_meta(section);
-                let mut row = SidebarRow::new(title)
-                    .icon(icon)
-                    .selected(page.section == section)
-                    .on_select(move |s: &mut State, _| s.show_settings_section(section))
-                    .build(k)
-                    .key(key);
-                if section == Section::About && s.prefs.borrow().available_release.is_some() {
-                    row = row
-                        .description("Piron update available")
-                        .child(widgets::update_dot(k));
-                }
-                bar.child(row)
+                let selected = page.section == section;
+                let row =
+                    if section == Section::About && s.prefs.borrow().available_release.is_some() {
+                        super::sidebar::update_row(k, title, icon, selected)
+                    } else {
+                        SidebarRow::new(title)
+                            .icon(icon)
+                            .selected(selected)
+                            .build(k)
+                    };
+                bar.child(
+                    row.key(key)
+                        .on_press(move |s: &mut State| s.show_settings_section(section))
+                        .role("listitem"),
+                )
             },
         )
         .build(k)

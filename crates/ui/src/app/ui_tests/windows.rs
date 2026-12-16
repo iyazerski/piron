@@ -131,7 +131,15 @@ fn dismissed_update_marks_settings_and_about_until_piron_is_current() {
     let dot_color = |elements: &[ElementInfo], key: &str| {
         let row = by_key(elements, key).unwrap();
         let dot = by_key(elements, "update-dot").unwrap();
+        let label = elements
+            .iter()
+            .find(|e| e.path.starts_with(&row.path) && e.text == row.label)
+            .unwrap();
         assert!(dot.path.starts_with(&row.path));
+        let gap = dot.rect[0] - label.rect[0] - label.rect[2];
+        assert!((4.0..=8.0).contains(&gap), "{key} dot gap: {gap}");
+        let center_y = |e: &ElementInfo| e.rect[1] + e.rect[3] / 2.0;
+        assert!((center_y(dot) - center_y(label)).abs() <= 1.0);
         dot.fill
     };
     let blue = dot_color(&ui.elements(), "settings");
@@ -142,6 +150,8 @@ fn dismissed_update_marks_settings_and_about_until_piron_is_current() {
 
     click_key(&mut ui, "settings");
     assert_eq!(dot_color(&ui.elements(), "about"), green);
+    click_key(&mut ui, "about");
+    assert_eq!(ui.state.settings_page().unwrap().section, Section::About);
 
     ui.update(|s, _| s.prefs.borrow_mut().available_release = None);
     settle(&mut ui);

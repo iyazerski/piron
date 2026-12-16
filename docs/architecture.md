@@ -28,7 +28,7 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 
 Both processes run from the same binary. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
-Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps folders it picks into WSL with `wslpath`, refuses folders in another distribution, and doesn't open files inside WSL.
+Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
 
 ## Sources of truth
 

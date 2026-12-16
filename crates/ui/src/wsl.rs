@@ -64,6 +64,23 @@ fn detail(output: &Output) -> String {
     }
 }
 
+/// Map both mounted drives and Linux folders through the engine's default distribution.
+pub async fn windows_folder(path: &str) -> Result<std::path::PathBuf> {
+    let output = command()
+        .args(["--exec", "wslpath", "-w", path])
+        .output()
+        .await?;
+    if !output.status.success() {
+        bail!("{}", detail(&output));
+    }
+    let path = String::from_utf8(output.stdout)?;
+    let folder = std::path::PathBuf::from(path.trim_end_matches(['\r', '\n']));
+    if !folder.is_absolute() || !tokio::fs::metadata(&folder).await?.is_dir() {
+        bail!("Expected a project folder");
+    }
+    Ok(folder)
+}
+
 pub async fn inspect() -> Result<Status> {
     let script = format!(
         "set -eu\n{FIND_PI_SNIPPET}\n{}",

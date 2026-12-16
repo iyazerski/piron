@@ -35,14 +35,18 @@ tokio = { workspace = true, features = ["fs"] }
 unicode-segmentation.workspace = true
 url.workspace = true
 uuid.workspace = true
+which.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+freedesktop-icons.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-which.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
 objc2.workspace = true
+objc2-app-kit.workspace = true
 objc2-av-foundation.workspace = true
 objc2-avf-audio.workspace = true
 objc2-foundation.workspace = true
@@ -50,6 +54,7 @@ objc2-speech.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tempfile.workspace = true
+windows-icons.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
 
 # Keep the software startup and GPU-less fallback on Windows and Linux.

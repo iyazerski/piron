@@ -3,6 +3,7 @@ mod attach;
 mod chats;
 mod details;
 mod draft;
+mod open_in;
 mod page;
 mod queue;
 mod settings;
@@ -13,6 +14,7 @@ mod ui_tests;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rune::{ImageCache, PopupMenuRequest, ShortcutId, TextEdit, Tx, WindowHandle};
@@ -28,6 +30,7 @@ pub use self::actions::Answer;
 pub use self::attach::Prep;
 pub use self::chats::{ChatDialog, project_drop_key};
 pub use self::draft::{Catalog, Config, Draft, Load, Pick};
+pub use self::open_in::ProjectApp;
 pub use self::page::{
     ChangeTarget, Changes, ChatPage, DiffPage, Existing, FileLinks, LEVELS_KEPT, Overlay, Pending,
     PreparedText, QuestionForm, SkillList, Target, Top, Voice,
@@ -134,7 +137,8 @@ pub struct State {
     /// Edits aimed at a model selector search field once its page is gone land here.
     pub(crate) scratch_search: TextEdit,
     pub catalog: Catalog,
-    pub images: Option<ImageCache>,
+    pub images: Option<Arc<ImageCache>>,
+    pub project_apps: Vec<ProjectApp>,
     /// Unsent drafts (`new` for a new chat), kept while moving between chats.
     drafts: HashMap<String, MessageDraft>,
     /// Unique across pages so an image finishing preparation can find its saved draft.
@@ -252,6 +256,7 @@ impl State {
             scratch_search: TextEdit::default(),
             catalog: Catalog::default(),
             images: None,
+            project_apps: vec![ProjectApp::files()],
             drafts: HashMap::new(),
             next_attached: 0,
             nav: 0,

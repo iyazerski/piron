@@ -6,6 +6,57 @@ use crate::client::EngineState;
 use crate::data::{Message, MessageStatus, Part, Role};
 
 #[test]
+fn open_in_remembers_the_selected_app_for_the_open_button() {
+    let path = std::env::temp_dir();
+    let chat = serde_json::from_value(serde_json::json!({
+        "id": "test", "status": "idle", "createdAt": "2026-01-01T00:00:00Z",
+        "cwd": path, "project": {"id": path, "name": "app", "path": path},
+    }))
+    .unwrap();
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.state.project_apps.push(crate::app::ProjectApp::editor(
+        "VS Code",
+        path.join("code"),
+        None,
+    ));
+    let chat = Existing::new("test".into(), Some(chat));
+    ui.state.page = Page::Chat(Box::new(ChatPage::new(
+        0,
+        Target::Existing(chat),
+        TextEdit::default(),
+    )));
+    settle(&mut ui);
+
+    assert!(super::has_label(&ui.elements(), "Open project in VS Code"));
+    super::click_label(&mut ui, "Open in");
+    #[cfg(windows)]
+    assert!(super::has_text(&ui.elements(), "Explorer"));
+    #[cfg(not(windows))]
+    {
+        let files = if cfg!(target_os = "macos") {
+            "Finder"
+        } else {
+            "File Manager"
+        };
+        super::click_text(&mut ui, files);
+        assert_eq!(
+            ui.take_path_requests(),
+            [rune::PathRequest {
+                path,
+                action: rune::PathAction::Open
+            }]
+        );
+        assert!(!super::has_text(&ui.elements(), files));
+        assert!(super::has_label(
+            &ui.elements(),
+            &format!("Open project in {files}")
+        ));
+        super::click_text(&mut ui, "Open");
+        assert_eq!(ui.take_path_requests()[0].path, std::env::temp_dir());
+    }
+}
+
+#[test]
 fn release_and_updated_notices_fit_one_line_and_dismiss() {
     let center_y = |e: &ElementInfo| e.rect[1] + e.rect[3] / 2.0;
     let (_rt, mut ui) = runtime(420.0, Window::Quick);

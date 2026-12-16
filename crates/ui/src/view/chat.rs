@@ -3,12 +3,14 @@ mod messages;
 mod tools;
 mod transcript;
 
-use rune::{Cx, El, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Menu, MenuItem};
+use rune::{Cx, El, ScrollSpec, TextStyle, Transition, Tx, col, icon, row, text};
+use rune_kit::{
+    Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Menu, MenuItem, Placement,
+};
 
 use super::widgets::{engine_note, head, head_titles, hide_button};
 use super::{icons, widgets};
-use crate::app::{ChatPage, Draft, Existing, Overlay, State, Target, Window};
+use crate::app::{ChatPage, Draft, Overlay, ProjectApp, State, Target, Window};
 use crate::data::Part;
 use crate::labels;
 use disclosure::{Fate, error_row};
@@ -203,30 +205,15 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(composer)
 }
 
-fn project_name(draft: &Draft) -> Option<&str> {
-    let id = draft.project.as_ref()?;
-    draft
-        .projects
-        .iter()
-        .find(|p| &p.id == id)
-        .map(|p| p.name.as_str())
-}
-
 pub fn titles(page: &ChatPage) -> (String, String) {
-    match &page.target {
-        Target::New(draft) => (
-            "New chat".to_owned(),
-            project_name(draft).unwrap_or_default().to_owned(),
-        ),
-        Target::Existing(Existing { chat: Some(c), .. }) => (
-            c.title().to_owned(),
-            c.project
-                .as_ref()
-                .map(|p| p.name.clone())
-                .unwrap_or_default(),
-        ),
-        Target::Existing(_) => (String::new(), String::new()),
-    }
+    let title = match &page.target {
+        Target::New(_) => "New chat",
+        Target::Existing(chat) => chat.chat.as_ref().map_or("", |c| c.title()),
+    };
+    (
+        title.to_owned(),
+        page.project().map(|p| p.name.clone()).unwrap_or_default(),
+    )
 }
 
 fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -251,7 +238,10 @@ fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 .color(k.c.text_faint)
                 .truncate(),
         );
-    let mut bar = head("chat-head").child(back).child(titles);
+    let mut bar = head("chat-head")
+        .child(back)
+        .child(titles)
+        .children(open_in(s, page, k, layer));
     if let Some(chat) = page.existing() {
         let id = chat.id.clone();
         bar = bar
@@ -269,6 +259,79 @@ fn header(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     bar.child(hide_button(k))
 }
 
+fn app_icon(app: &ProjectApp, size: f32, k: &Kit) -> El {
+    match app.icon.as_ref().filter(|image| image.error().is_none()) {
+        Some(image) => rune::el()
+            .size(size, size)
+            .pixels_fit(image.pixels(), rune::SurfaceFit::Fit),
+        None => icon(&icons::FOLDER_OPEN, size - 4.0).color(k.c.icon_base),
+    }
+}
+
+pub fn open_in(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
+    page.project()?;
+    let open = page.overlay == Overlay::OpenIn;
+    let preferred = s.preferred_project_app();
+    let name = preferred.name;
+    let trigger = k
+        .interactive(row().h(28.0).center_y().justify_center())
+        .label("Open in")
+        .help("Choose an app")
+        .on_press(State::toggle_open_in);
+    let trigger = match s.window {
+        Window::Main => trigger
+            .w(26.0)
+            .pr(5.0)
+            .corners([0.0, 13.0, 13.0, 0.0])
+            .child(icon(&icons::CHEV_DOWN, 14.0).color(k.c.icon_base)),
+        Window::Quick => trigger
+            .w(28.0)
+            .radius(8.0)
+            .child(app_icon(preferred, 22.0, k)),
+    };
+    let mut menu = Menu::new("open-in")
+        .trigger(trigger)
+        .placement(Placement::BottomEnd)
+        .open(open)
+        .on_close(close_menu);
+    if open {
+        for app in &s.project_apps {
+            let name = app.name;
+            menu = menu.item(
+                MenuItem::new(name)
+                    .lead(app_icon(app, 20.0, k))
+                    .checked(name == preferred.name)
+                    .on_select_tx(move |s: &mut State, tx| {
+                        close_menu(s);
+                        s.open_project(name, tx);
+                    }),
+            );
+        }
+    }
+    let selector = menu.build(k, layer);
+    if s.window == Window::Quick {
+        return Some(selector);
+    }
+    let label = format!("Open project in {name}");
+    let launch = k
+        .interactive(row().h(28.0).pl(5.0).pr(2.0).gap(5.0).center_y())
+        .corners([13.0, 0.0, 0.0, 13.0])
+        .child(app_icon(preferred, 24.0, k))
+        .child(text("Open").font(k.ty.ui_medium).color(k.c.text_base))
+        .label(label.clone())
+        .help(label)
+        .on_press(move |s: &mut State, tx: &mut Tx| s.open_project(name, tx));
+    Some(
+        row()
+            .h(30.0)
+            .center_y()
+            .radius(13.0)
+            .border(1.0, k.c.border_muted)
+            .child(launch)
+            .child(selector),
+    )
+}
+
 pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let trigger = IconButton::new(&icons::MORE)
         .variant(IconButtonVariant::Ghost)
@@ -278,7 +341,7 @@ pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             if let Some(p) = s.chat_mut() {
                 p.overlay = match p.overlay {
                     Overlay::Menu => Overlay::Closed,
-                    Overlay::Closed => Overlay::Menu,
+                    _ => Overlay::Menu,
                 };
             }
         })
@@ -332,7 +395,7 @@ pub fn more_menu(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 fn close_menu(s: &mut State) {
-    if let Some(p) = s.chat_mut().filter(|p| p.overlay == Overlay::Menu) {
+    if let Some(p) = s.chat_mut() {
         p.overlay = Overlay::Closed;
     }
 }
@@ -345,7 +408,7 @@ fn hero(draft: &Draft, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
         },
         Window::Quick => k.ty.body_medium,
     };
-    let (prompt, name) = match project_name(draft) {
+    let (prompt, name) = match draft.selected_project().map(|p| p.name.as_str()) {
         Some(name) => ("What are we building in", name),
         None => ("What are we building?", "No project"),
     };

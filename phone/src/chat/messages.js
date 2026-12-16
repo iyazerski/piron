@@ -138,10 +138,9 @@ function toolSummary(tools) {
 }
 
 function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
-  const live = tools.some(t => t.state === "running");
   const block = h("div", { class: `tools${open ? " open" : ""}` });
   const head = h("button", { onclick: () => { block.classList.toggle("open"); onToggle(block.classList.contains("open")); haptic(4); } },
-    icon("chevDown", "chev"), h("span", { class: "sum" }, toolSummary(tools)), live && glyph("pulse"));
+    icon("chevDown", "chev"), h("span", { class: "sum" }, toolSummary(tools)));
   const toolRow = t => {
     const [verb, iconName] = TOOL_VIEW[t.name] || ["Tool", "tool"];
     const arg = TOOL_VIEW[t.name] ? t.subject || "" : [t.name, t.subject].filter(Boolean).join(" · ");

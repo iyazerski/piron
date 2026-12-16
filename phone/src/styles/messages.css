@@ -51,7 +51,6 @@
 
 .tools { font-size: 13.5px; line-height: 18px; color: var(--secondary); }
 .tools > button { display: flex; align-items: center; height: 26px; max-width: 100%; text-align: left; }
-.tools > button .glyph { margin-left: 6px; }
 .tools > button .sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools .chev { width: 14px; height: 14px; margin: 0 8.5px 0 5.5px; transform: rotate(-90deg); transition: transform .14s ease-out; flex: none; }
 .tools.open > button .chev, .tools .nested.open > button .chev { transform: none; }

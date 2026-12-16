@@ -591,8 +591,7 @@ impl State {
                     s.load_chats();
                 }
                 match result {
-                    Ok(mut got) => {
-                        got.chats.sort_by_key(|c| std::cmp::Reverse(c.active_at()));
+                    Ok(got) => {
                         let mut prefs = s.prefs.borrow_mut();
                         let mut changed = prefs.prime(&got.chats);
                         if got.total == got.chats.len() {

@@ -5,7 +5,7 @@ use piron_engine::settings::{Notify, Settings};
 use piron_pi::transcript::Window;
 use serde_json::{Value, json};
 
-use super::{all_exited, engine, last_prompt, tool, until};
+use super::{all_exited, append, engine, last_prompt, tool, until};
 
 async fn listed(engine: &Engine, args: Value) -> Vec<String> {
     let chats = tool(engine, "list_chats", args).await.unwrap();
@@ -34,6 +34,82 @@ async fn groups(engine: &Engine, args: Value) -> Vec<(Value, u64, Vec<String>)> 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn chats_and_projects_move_on_turn_completion_not_tool_activity() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("sessions/--app--");
+    std::fs::create_dir_all(&folder).unwrap();
+    let at = |seconds| chrono::DateTime::from_timestamp(seconds, 0).unwrap();
+    for (id, created, cwd) in [("a", 1, "/app"), ("b", 3, "/app"), ("c", 5, "/other")] {
+        let header = json!({"type": "session", "version": 3, "id": id, "timestamp": at(created), "cwd": cwd});
+        std::fs::write(folder.join(format!("{id}.jsonl")), format!("{header}\n")).unwrap();
+    }
+    let path = folder.join("a.jsonl");
+    let reply = |start: i64, end, reason: &str| {
+        json!({"type": "message", "id": format!("a{end}"), "timestamp": at(end),
+               "message": {"role": "assistant", "timestamp": start * 1000, "stopReason": reason}})
+    };
+    append(&path, &reply(2, 4, "stop"));
+    append(
+        &path,
+        &json!({
+            "type": "message", "id": "u", "timestamp": at(6),
+            "message": {"role": "user", "timestamp": 6000, "content": "continue"}
+        }),
+    );
+    append(&path, &reply(7, 8, "toolUse"));
+
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let list = tool(&engine, "list_chats", json!({})).await.unwrap();
+    assert_eq!(ids(&list["chats"]), ["c", "a", "b"]);
+    assert_eq!(list["chats"][1]["lastMessageAt"], json!(at(7)));
+    assert_eq!(listed(&engine, json!({"limit": 1})).await, ["c"]);
+    assert_eq!(groups(&engine, json!({})).await[0].0, "/other");
+
+    append(&path, &reply(9, 10, "stop"));
+    until(&engine, |chats| chats[0].id == "a").await;
+    assert_eq!(listed(&engine, json!({})).await, ["a", "c", "b"]);
+    assert_eq!(groups(&engine, json!({})).await[0].0, "/app");
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_chats_and_stopped_or_failed_runs_move_to_the_top() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let older = engine.create(dir.path()).await.unwrap();
+    engine.send(&older, "hi", Vec::new()).await.unwrap();
+    until(&engine, |c| {
+        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("hi")
+    })
+    .await;
+
+    let newer = engine.create(dir.path()).await.unwrap();
+    assert_eq!(engine.chats()[0].id, newer);
+    engine.send(&older, "ask", Vec::new()).await.unwrap();
+    let chats = until(&engine, |c| {
+        c.iter()
+            .any(|chat| chat.status == Status::AwaitingInput && last_prompt(chat) == Some("ask"))
+    })
+    .await;
+    assert_eq!(chats[0].id, newer);
+
+    engine.interrupt(&older).await.unwrap();
+    let chats = until(&engine, |c| {
+        c.iter().all(|chat| chat.status == Status::Idle)
+    })
+    .await;
+    assert_eq!(chats[0].id, older);
+
+    engine.send(&newer, "budget", Vec::new()).await.unwrap();
+    let chats = until(&engine, |c| {
+        c.iter().any(|chat| chat.status == Status::Failed)
+    })
+    .await;
+    assert_eq!(chats[0].id, newer);
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn chats_list_by_project_until_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("sessions/--app--");
@@ -49,7 +125,7 @@ async fn chats_list_by_project_until_deleted() {
         ("c", 3_000, "/work/app"),
         ("d", 4_000, home.as_str()),
     ] {
-        let header = json!({"type": "session", "version": 3, "id": id, "timestamp": "2026-05-01T10:00:00.000Z", "cwd": cwd});
+        let header = json!({"type": "session", "version": 3, "id": id, "timestamp": chrono::DateTime::from_timestamp_millis(at), "cwd": cwd});
         std::fs::write(
             folder.join(format!("{id}.jsonl")),
             format!("{header}\n{}\n", user(at)),

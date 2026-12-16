@@ -11,9 +11,8 @@ use smallvec::SmallVec;
 
 use piron_pi::session::{Freshness, Summary};
 
-/// The saved index's format. A file in any other format is ignored, and the
-/// index is built again from the session files.
-const FORMAT: u32 = 6;
+/// Rebuild cached summaries from session files when the format changes.
+const FORMAT: u32 = 7;
 
 #[derive(Debug, Default, Clone)]
 pub struct Index {
@@ -45,6 +44,11 @@ impl Index {
         };
         let saved = match serde_json::from_slice::<Saved>(&bytes) {
             Ok(saved) if saved.format == FORMAT => saved,
+            // Rebuild turn timestamps without losing interruption marks.
+            Ok(saved) if saved.format == 6 => Saved {
+                sessions: BTreeMap::new(),
+                ..saved
+            },
             Ok(_) => return Ok(Self::default()),
             Err(err) => {
                 if serde_json::from_slice::<Probe>(&bytes)
@@ -118,6 +122,8 @@ impl Index {
         for path in &changed[..missing] {
             self.remove(path);
         }
+        // A cache rebuild has no old paths to remove for deleted chats.
+        self.interrupted.retain(|id, _| self.by_id.contains_key(id));
         Ok(changed)
     }
 

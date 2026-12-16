@@ -44,8 +44,7 @@ export async function loadChats(m) {
     fresh = chats.map(c => ({ ...c, machine: m.id }));
   }
   store.failed.delete(m.id);
-  const when = c => Date.parse(c.lastMessageAt || c.createdAt) || 0;
-  store.chats = [...(store.chats || []).filter(c => c.machine !== m.id), ...fresh].sort((a, b) => when(b) - when(a));
+  store.chats = [...(store.chats || []).filter(c => c.machine !== m.id), ...fresh];
   store.loaded.add(m.id);
   seen.prime(fresh);
 }

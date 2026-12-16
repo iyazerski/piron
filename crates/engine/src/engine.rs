@@ -179,6 +179,8 @@ struct Running {
     pi: Arc<Pi>,
     sources: Sources,
     live: Live,
+    /// Keep the previous list position through intermediate replies and retries.
+    pinned_recency: Option<DateTime<Utc>>,
     questions: Vec<Question>,
 }
 

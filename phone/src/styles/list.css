@@ -99,21 +99,15 @@
 @keyframes shimmer-bg { to { background-position: -200% 0; } }
 
 .glyph { width: 12px; height: 12px; flex: none; position: relative; display: inline-block; }
-.glyph.dot::after { content: ""; position: absolute; inset: 2.5px; border-radius: 50%; background: currentColor; }
+.glyph.dot::after, .glyph.pulse::after { content: ""; position: absolute; inset: 2.5px; border-radius: 50%; background: currentColor; }
 .glyph.check svg { width: 12px; height: 12px; display: block; }
-.glyph.spin, .glyph.trail { display: inline-grid; gap: 1.5px; place-content: center; }
-.glyph.spin { grid-template-columns: repeat(2, 3.5px); grid-auto-rows: 3.5px; }
-.glyph.trail { grid-template-columns: repeat(3, 3.5px); grid-auto-rows: 3.5px; gap: 1.75px; width: 14px; height: 14px; }
-.glyph.spin i, .glyph.trail i { border-radius: 50%; animation: gspin .75s linear infinite; }
-.glyph.spin i:nth-child(-n+2) { background: #aba1f9; }
-.glyph.spin i:nth-child(n+3):nth-child(-n+4) { background: #8b7cf6; }
-.glyph.spin i:nth-child(n+5) { background: #7266ca; }
-.glyph.trail i:nth-child(-n+3) { background: #b6d3ef; }
-.glyph.trail i:nth-child(n+4):nth-child(-n+6) { background: #edb185; }
-.glyph.trail i:nth-child(n+7) { background: #f888a0; }
-@keyframes gspin { 0% { opacity: 1; } 45% { opacity: .1; } 92% { opacity: .1; } 100% { opacity: 1; } }
-@media (prefers-color-scheme: light) {
-  .glyph.spin i:nth-child(-n+2) { background: #7965ec; }
-  .glyph.spin i:nth-child(n+3):nth-child(-n+4) { background: #5b43e8; }
-  .glyph.spin i:nth-child(n+5) { background: #4332ac; }
+.glyph.pulse { color: var(--text); opacity: .8; }
+@media (prefers-reduced-motion: no-preference) {
+  .glyph.pulse { animation: pulse 1.2s linear infinite; }
+}
+@keyframes pulse {
+  0%, 100% { opacity: .2; }
+  10%, 90% { opacity: .28; }
+  40%, 60% { opacity: .92; }
+  50% { opacity: 1; }
 }

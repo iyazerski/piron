@@ -141,13 +141,13 @@ function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
   const live = tools.some(t => t.state === "running");
   const block = h("div", { class: `tools${open ? " open" : ""}` });
   const head = h("button", { onclick: () => { block.classList.toggle("open"); onToggle(block.classList.contains("open")); haptic(4); } },
-    icon("chevDown", "chev"), h("span", { class: `sum${live ? " shimmer" : ""}` }, toolSummary(tools)));
+    icon("chevDown", "chev"), h("span", { class: "sum" }, toolSummary(tools)), live && glyph("pulse"));
   const toolRow = t => {
     const [verb, iconName] = TOOL_VIEW[t.name] || ["Tool", "tool"];
     const arg = TOOL_VIEW[t.name] ? t.subject || "" : [t.name, t.subject].filter(Boolean).join(" · ");
     const subject = FILE_TOOLS.has(t.name) && t.subject ? fileBadge(t.subject) : h("span", { class: "arg" }, arg.replace(/\s+/g, " "));
     return h("div", { class: `item ${STATE_CLASS[t.state] || ""}`, "aria-label": `${verb} ${arg} · ${t.state}` },
-      h("span", { class: "lead" }, t.state === "running" ? glyph("trail") : icon(iconName)),
+      h("span", { class: "lead" }, t.state === "running" ? glyph("pulse") : icon(iconName)),
       h("span", { class: "verb" }, verb), subject);
   };
   const items = tools.map(t => {
@@ -159,7 +159,7 @@ function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
       nested.classList.toggle("open");
       toggleCall(key, nested.classList.contains("open"));
       haptic(4);
-    } }, h("span", { class: "lead" }, t.state === "running" ? glyph("trail") : icon("tool")),
+    } }, h("span", { class: "lead" }, t.state === "running" ? glyph("pulse") : icon("tool")),
     h("span", { class: "verb" }, label), icon("chevDown", "chev"));
     const children = (t.calls || []).flatMap(call => [
       toolRow(call),

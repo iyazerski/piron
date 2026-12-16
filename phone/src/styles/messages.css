@@ -51,6 +51,7 @@
 
 .tools { font-size: 13.5px; line-height: 18px; color: var(--secondary); }
 .tools > button { display: flex; align-items: center; height: 26px; max-width: 100%; text-align: left; }
+.tools > button .glyph { margin-left: 6px; }
 .tools > button .sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools .chev { width: 14px; height: 14px; margin: 0 8.5px 0 5.5px; transform: rotate(-90deg); transition: transform .14s ease-out; flex: none; }
 .tools.open > button .chev, .tools .nested.open > button .chev { transform: none; }
@@ -89,13 +90,6 @@
 .tools .item .fi { width: 14px; height: 14px; display: block; }
 .tools .item .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools .item.err, .tools .item.err .badge { color: var(--danger); }
-.shimmer {
-  background: linear-gradient(90deg, var(--secondary) 0%, var(--secondary) 35%, var(--text) 50%, var(--secondary) 65%, var(--secondary) 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: shimmer-text 1.8s linear infinite;
-}
-@keyframes shimmer-text { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 
 .working { display: flex; align-items: center; gap: 9px; font-size: 14.5px; color: var(--secondary); }
 .working .secs { color: var(--tertiary); font-variant-numeric: tabular-nums; }

@@ -3,13 +3,19 @@ use std::time::Duration;
 use chrono::{TimeDelta, Utc};
 use rune::Tx;
 
-use super::{Section, State, Update, Window};
+use super::{Page, Section, State, Update, Window};
 use crate::app::PiState;
 use crate::update;
 
 const RELEASE_CHECK_SECS: u64 = 60 * 60;
 const RELEASE_CHECK_EVERY: TimeDelta = TimeDelta::seconds(RELEASE_CHECK_SECS as i64);
 const RELEASE_CHECK_WAIT: Duration = Duration::from_secs(RELEASE_CHECK_SECS);
+
+#[derive(Clone, Copy)]
+enum ReleaseCheck {
+    Background,
+    Settings,
+}
 
 impl State {
     pub fn check_updates(&mut self) {
@@ -28,19 +34,15 @@ impl State {
         page.update = Update::Checking;
         self.api.run(
             |_| async { tokio::task::spawn_blocking(update::available).await },
-            |s, result, _| {
-                // The update notice may have started an install meanwhile.
-                let Some(page) = s
-                    .settings_page_mut()
-                    .filter(|p| !matches!(p.update, Update::Installing(_)))
-                else {
-                    return;
-                };
-                page.update = match result.map_err(anyhow::Error::from).and_then(|r| r) {
-                    Ok(Some(version)) => Update::Available(version),
-                    Ok(None) => Update::Latest,
-                    Err(e) => Update::failed(format!("Couldn't check for updates: {e:#}")),
-                };
+            |s, result, _| match result.map_err(anyhow::Error::from).and_then(|r| r) {
+                Ok(version) => s.release_checked(version, ReleaseCheck::Settings),
+                Err(e) => {
+                    if let Some(page) = s.settings_page_mut()
+                        && matches!(page.update, Update::Checking)
+                    {
+                        page.update = Update::failed(format!("Couldn't check for updates: {e:#}"));
+                    }
+                }
             },
         );
     }
@@ -63,13 +65,7 @@ impl State {
         self.api.run(
             |_| async { tokio::task::spawn_blocking(update::available).await },
             move |s, result, _| match result.map_err(anyhow::Error::from).and_then(|r| r) {
-                Ok(Some(version)) => {
-                    if s.prefs.borrow().dismissed_release.as_ref() != Some(&version) {
-                        s.release_notice = Some(version.clone());
-                        s.api.peer().update(|s, _| s.release_notice = Some(version));
-                    }
-                }
-                Ok(None) => {}
+                Ok(version) => s.release_checked(version, ReleaseCheck::Background),
                 Err(e) => {
                     eprintln!("checking for updates: {e:#}");
                     s.prefs.borrow_mut().release_checked = last;
@@ -77,6 +73,42 @@ impl State {
                 }
             },
         );
+    }
+
+    fn release_checked(&mut self, version: Option<String>, source: ReleaseCheck) {
+        // Keep the result across restarts, even when the hourly check isn't due yet.
+        let changed = self.prefs.borrow().available_release != version;
+        if changed {
+            self.prefs.borrow_mut().available_release = version;
+            self.save_prefs();
+        }
+        self.show_release(source);
+        if changed || matches!(source, ReleaseCheck::Background) {
+            self.api.peer().update(move |s, _| s.show_release(source));
+        }
+    }
+
+    fn show_release(&mut self, source: ReleaseCheck) {
+        let prefs = self.prefs.borrow();
+        let version = &prefs.available_release;
+        // Opening Settings shouldn't trigger a new toast.
+        if matches!(source, ReleaseCheck::Background) || self.release_notice.is_some() {
+            self.release_notice = version
+                .as_ref()
+                .filter(|&v| prefs.dismissed_release.as_ref() != Some(v))
+                .cloned();
+        }
+
+        let Page::Settings(page) = &mut self.page else {
+            return;
+        };
+        // Refresh an open About page without interrupting an install or hiding an error.
+        match page.update {
+            Update::Installing(_) | Update::Failed { .. } => return,
+            Update::Checking if matches!(source, ReleaseCheck::Background) => return,
+            _ => {}
+        }
+        page.update = version.clone().map_or(Update::Latest, Update::Available);
     }
 
     fn schedule_release_check(&mut self, after: Duration) {

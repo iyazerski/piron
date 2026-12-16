@@ -14,6 +14,17 @@ const SEARCH_HEIGHT: f32 = 32.0;
 const RECENT: TimeDelta = TimeDelta::minutes(15);
 
 pub fn view(s: &State, k: &Kit) -> El {
+    let mut settings = IconButton::new(&icons::SETTINGS)
+        .variant(IconButtonVariant::Ghost)
+        .label("Settings")
+        .help("Settings (⌘,)")
+        .on_press(State::open_settings)
+        .build(k);
+    if s.prefs.borrow().available_release.is_some() {
+        settings = settings
+            .description("Piron update available")
+            .child(super::widgets::update_dot(k).pin(None, Some(0.0), Some(0.0), None));
+    }
     let header = head("list-head")
         .child(
             head_titles().pl(4.0).child(
@@ -33,14 +44,7 @@ pub fn view(s: &State, k: &Kit) -> El {
                 .on_press(State::new_chat)
                 .build(k),
         )
-        .child(
-            IconButton::new(&icons::SETTINGS)
-                .variant(IconButtonVariant::Ghost)
-                .label("Settings")
-                .help("Settings (⌘,)")
-                .on_press(State::open_settings)
-                .build(k),
-        )
+        .child(settings)
         .child(
             IconButton::new(&icons::EXPAND)
                 .variant(IconButtonVariant::Ghost)

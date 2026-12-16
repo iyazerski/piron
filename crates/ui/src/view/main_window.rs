@@ -23,7 +23,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     super::overlays(s, k, cx, 0.0, &mut layer);
     let menu = match s.settings_page() {
-        Some(page) => widgets::page(settings::sidebar(page, panels), "settings-menu"),
+        Some(page) => widgets::page(settings::sidebar(s, page, panels), "settings-menu"),
         None => widgets::page(sidebar::view(s, panels), "chats-menu"),
     };
     let split = SplitView::new(pane)

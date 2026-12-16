@@ -8,26 +8,39 @@ on:
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Deploying immediately after upload can race artifact discovery (actions/deploy-pages#451).
+  upload:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+    # A deploy-only retry must use the original upload attempt's name.
+    outputs:
+      artifact_name: ${{ env.ARTIFACT_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: site
+
+  deploy:
+    needs: upload
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.upload.outputs.artifact_name }}

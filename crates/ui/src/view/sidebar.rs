@@ -262,7 +262,6 @@ fn chat_row(
     let t = tones(k);
     let unseen = list::is_done_with(prefs, c);
     let (status, said) = match c.status {
-        // Not `RowStatus::Busy`: its spinner redraws the window at 60 frames a second.
         Status::Working => (Some(RowStatus::Other(busy(12.0, k))), Some("Working")),
         Status::AwaitingInput => (Some(RowStatus::Attention), Some("Needs your input")),
         Status::Errored => (Some(RowStatus::Other(dot(t.failed))), Some("Failed")),

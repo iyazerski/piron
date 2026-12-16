@@ -1,6 +1,7 @@
 use rune::{El, TextStyle, col, icon, row, text};
 use rune_kit::diff::DiffView;
 use rune_kit::{FileNode, IconButton, IconButtonVariant, Kit, Tree, TreeItem};
+use rune_theme_opencode::file_icons;
 
 use super::icons;
 use super::widgets::{busy, diff_stats, head, head_titles, hide_button};
@@ -191,7 +192,13 @@ fn file_tree(s: &State, k: &Kit) -> El {
         FileNode::label,
     )
     .name("Changed files")
-    .row(TreeItem::file)
+    .row(|node, row| {
+        let icon = match row.expanded {
+            Some(open) => file_icons::folder(&node.path, open),
+            None => file_icons::file(&node.path),
+        };
+        TreeItem::new(&node.name).icon(icon)
+    })
     .scroll_bar(true)
     .on_select(|s, path, tx| {
         let page = s.diff_page_mut();

@@ -145,6 +145,102 @@ for (const [outcome, result] of [
   });
 }
 
+test("the project in the heading scopes file mentions in the first message", async () => {
+  const sent = Promise.withResolvers();
+  const searches = [];
+  const phone = await mountPhone({
+    url: "https://relay.example/#/new",
+    fetch: async (path, options, { openCall, reply }) => {
+      const { data, request } = await openCall(options);
+      if (request.tool === "create_chat") {
+        sent.resolve(request.args);
+        return new Promise(() => {});
+      }
+      if (request.tool === "search_files") searches.push(request.args);
+      const replies = {
+        list_projects: { projects: [{ id: "/clock", name: "Clock" }] },
+        list_models: { models: [] },
+        search_files: ["src/My file.rs", "tests/my`test.rs"],
+      };
+      return reply(data, { ok: replies[request.tool] || {} });
+    },
+  });
+  try {
+    const { document, window } = phone;
+    phone.store.chats = [{ machine: "mac", project: { id: "/clock" } }];
+    bootMac(phone);
+    await phone.waitFor(() => document.querySelector(".hero .project-chip")?.textContent.includes("Clock"));
+    expect(document.querySelector(".hero").textContent).toBe("What are we building in Clock");
+    expect(document.querySelector(".composer-foot .project-chip")).toBeNull();
+    const field = document.querySelector('[aria-label="Message"]');
+    expect(field.placeholder).toBe("Ask anything, @ for files, $ or / for skills");
+    field.value = "Check @my now";
+    field.setSelectionRange(9, 9);
+    field.dispatchEvent(new window.Event("input"));
+    field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    await phone.waitFor(() => document.querySelector('[aria-label="Files"] [role="option"]'));
+    expect(searches).toEqual([{ project: "/clock", query: "my" }]);
+    const rows = document.querySelectorAll('[role="option"]');
+    expect(rows[0].textContent).toContain("My file.rs");
+    expect(rows[0].textContent).toContain("src/");
+    rows[0].click();
+    expect(field.value).toBe("Check @`src/My file.rs` now");
+    expect(field.selectionStart).toBe(field.value.indexOf("now"));
+    document.querySelector('[aria-label="Send"]').click();
+    expect(await sent.promise).toMatchObject({ project: "/clock", prompt: "Check @`src/My file.rs` now" });
+  } finally {
+    await phone.close();
+  }
+});
+
+test("chat completions ignore stale file matches and pick skills with / or $", async () => {
+  const slow = Promise.withResolvers(), started = Promise.withResolvers();
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) return new Promise(() => {});
+      const { data, request } = await openCall(options);
+      if (request.tool === "search_files") {
+        started.resolve(request.args);
+        await slow.promise;
+        return reply(data, { ok: ["old.rs"] });
+      }
+      if (request.tool === "list_skills") return reply(data, { ok: { skills: [
+        { name: "preview", ref: "$preview" }, { name: "review", ref: "$review" },
+      ] } });
+      return reply(data, { ok: {} });
+    },
+  });
+  try {
+    const { document, window } = phone;
+    bootMac(phone);
+    const field = document.querySelector('[aria-label="Message"]');
+    field.focus();
+    const type = text => {
+      field.value = text;
+      field.dispatchEvent(new window.Event("input"));
+    };
+    type("Please @old");
+    expect(await started.promise).toEqual({ chat: "test", query: "old" });
+    type("Please /rev");
+    const skill = () => document.querySelector('[aria-label="Skills"]:not(.hide) [role="option"]');
+    await phone.waitFor(skill);
+    slow.resolve();
+    await Bun.sleep(20);
+    expect(skill().textContent).toBe("review");
+    skill().click();
+    expect(field.value).toBe("Please $review ");
+    type(field.value + "and $pre");
+    await phone.waitFor(skill);
+    field.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+    expect(field.value).toBe("Please $review and $preview ");
+    type("me@example.com https://example.com/review");
+    expect(document.querySelector('[role="listbox"]:not(.hide)')).toBeNull();
+  } finally {
+    await phone.close();
+  }
+});
+
 test("a slow Mac can't replace the new chat's project after switching Macs", async () => {
   const slow = Promise.withResolvers();
   const phone = await mountPhone({

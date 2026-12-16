@@ -92,9 +92,6 @@
 .composer-meta > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; min-width: 0; }
 .composer-meta .txt { overflow: hidden; text-overflow: ellipsis; }
 .composer-meta .i { width: 13px; height: 13px; flex: none; }
-.project-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 60%; margin-left: -4px; padding: 1px 4px; border-radius: 8px; color: var(--secondary); }
-.project-chip:active { background: var(--control); }
-.project-chip .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-slot { flex: none; }
 .ctx { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 4px; font-size: 12.5px; }
 .ring { width: 16px; height: 16px; flex: none; }
@@ -189,7 +186,7 @@
 .model-list .item-row.on { background: var(--control); }
 .model-list .item-row > .i { width: 14px; height: 14px; }
 .model-list .note { margin: 8px 10px; font-size: 13px; }
-.composer textarea::placeholder { color: var(--tertiary); }
+.composer textarea::placeholder { color: var(--tertiary); font-size: min(16px, 4.1vw); }
 .send {
   width: 34px; height: 34px; border-radius: 50%; flex: none;
   display: grid; place-items: center;
@@ -228,19 +225,20 @@
 .rec-busy { display: none; align-items: center; gap: 8px; }
 .composer.polishing .wave, .composer.polishing .rec-time { display: none; }
 .composer.polishing .rec-busy { display: inline-flex; }
-.skill-menu {
+.completions {
   max-width: 760px; width: 100%; margin: 0 auto; padding: 5px;
   border-radius: 18px; max-height: min(300px, 38vh); overflow-y: auto; overscroll-behavior: contain;
 }
-.skill {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px;
+.completion {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px;
   padding: 0 10px; border-radius: 13px; text-align: left; font-size: 15px;
 }
-.skill:first-child, .skill:active { background: var(--control); }
-.skill .i { width: 17px; height: 17px; flex: none; color: var(--secondary); }
-.skill .name { flex: none; font-weight: 500; white-space: nowrap; }
-.skill .desc { flex: 1; min-width: 0; color: var(--tertiary); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.skill-note { padding: 10px 12px; font-size: 14px; color: var(--tertiary); }
+.completion[aria-selected], .completion:active { background: var(--control); }
+.completion .i, .completion .fi { width: 17px; height: 17px; flex: none; color: var(--secondary); }
+.completion .name, .completion .desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.completion .name { max-width: 65%; font-weight: 500; }
+.completion .desc { flex: 1; color: var(--tertiary); font-size: 13.5px; }
+.completion-note { padding: 10px 12px; font-size: 14px; color: var(--tertiary); }
 .jump {
   align-self: center; width: 38px; height: 38px; border-radius: 50%;
   display: grid; place-items: center; color: var(--text);

@@ -233,7 +233,7 @@ async fn file_search_uses_the_selected_checkout_and_respects_ignores() {
     std::fs::write(repo.join("main.secret"), "").unwrap();
     std::fs::write(repo.join("domain.rs"), "").unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
-    let results = tool(
+    let results = piron_relay_client::Handler::call(
         &engine,
         "search_files",
         json!({"project":repo,"query":"main"}),

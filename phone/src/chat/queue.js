@@ -1,7 +1,7 @@
 import { h, toast } from "../ui/components.js";
 import { icon } from "../ui/icons.js";
 
-export function messageQueue({ api, refresh, withSkillRefs, isWorking }) {
+export function messageQueue({ api, refresh, isWorking }) {
   const queueRows = h("div", { class: "queue-rows" });
   const queueEditor = h("div", { class: "queue-editor hide" });
   const queuePanel = h("div", { class: "waiting glass hide" }, queueRows, queueEditor);
@@ -50,7 +50,7 @@ export function messageQueue({ api, refresh, withSkillRefs, isWorking }) {
     const save = h("button", { class: "btn primary", onclick: async () => {
       save.disabled = cancel.disabled = true;
       try {
-        await api("edit_queued_message", { id: message.id, text: withSkillRefs(field.value.trim()) });
+        await api("edit_queued_message", { id: message.id, text: field.value.trim() });
         if (queueEdit?.field === field) closeQueueEditor();
         refresh();
       } catch (e) { toast({ title: "Couldn't edit the queued message", body: e.message, kind: "error" }); }

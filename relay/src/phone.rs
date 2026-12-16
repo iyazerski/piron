@@ -38,6 +38,7 @@ macro_rules! scripts {
 
 const SCRIPTS: &[(&str, &str, &[u8])] = scripts!(
     "/app.js",
+    "/chat/completions.js",
     "/chat/composer.js",
     "/chat/details.js",
     "/chat/markdown.js",

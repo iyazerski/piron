@@ -1,6 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { glyph, h, haptic, toast } from "../ui/components.js";
 import { call } from "../data/transport.js";
+import { completions } from "./completions.js";
 
 const POLISH_TIMEOUT = 20000;
 const drafts = {};
@@ -38,7 +39,7 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
   const isDraft = !id;
   const draftKey = id || "new";
   let gone = false;
-  const textarea = h("textarea", { rows: 1, "aria-label": "Message", spellcheck: "true", placeholder: isDraft ? "Describe the task" : "Message" });
+  const textarea = h("textarea", { rows: 1, "aria-label": "Message", spellcheck: "true", placeholder: "Ask anything, @ for files, $ or / for skills" });
   const sendBtn = h("button", { class: "send", "aria-label": "Send", disabled: true }, icon("send"));
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   const micBtn = Speech && h("button", { class: "mic", "aria-label": "Dictate", onclick: () => dictate() }, icon("mic"));
@@ -49,7 +50,8 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
       h("i", { style: { "--h": (0.3 + ((i * 37) % 70) / 100).toFixed(2), "--d": `${380 + ((i * 53) % 320)}ms`, "--o": `-${(i * 97) % 600}ms` } }))),
     recTime,
     h("span", { class: "rec-busy" }, glyph("spin"), "Cleaning up…"));
-  const skillMenu = h("div", { class: "skill-menu glass hide", role: "listbox" });
+  const composerTarget = () => isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
+  const menu = completions(textarea, currentMac, composerTarget);
   let attached = [];
   const attachments = h("div", { class: "attachments hide" });
   const picker = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true });
@@ -75,80 +77,15 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
     textarea.style.height = `${Math.min(textarea.scrollHeight, window.innerHeight * 0.4)}px`;
     updateComposer();
     drafts[draftKey] = textarea.value;
-    if (skillsError) skillsFor = "";
-    drawSkills();
   });
   textarea.addEventListener("keydown", e => {
-    const first = !skillMenu.classList.contains("hide") && skillMenu.querySelector(".skill");
-    if (first && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); first.click(); return; }
-    if (e.key === "Escape" && !skillMenu.classList.contains("hide")) { e.preventDefault(); skillMenu.classList.add("hide"); return; }
     // Enter sends on a hardware keyboard; phones keep Enter for new lines.
-    if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); sendBtn.click(); }
+    if (!e.defaultPrevented && !e.isComposing && e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
+      e.preventDefault();
+      sendBtn.click();
+    }
   });
-  for (const type of ["click", "keyup"]) textarea.addEventListener(type, e => e.key !== "Escape" && drawSkills());
-  // Late, so a tap that blurs the text still lands on its skill.
-  textarea.addEventListener("blur", () => setTimeout(() => document.activeElement !== textarea && skillMenu.classList.add("hide"), 200));
 
-  const composerTarget = () => isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
-  let skills = null, skillsError = "", skillsFor = "";
-  function loadSkills() {
-    const key = isDraft ? `${currentMac()}/${draft.project}` : id;
-    if (key === skillsFor) return;
-    skillsFor = key;
-    skills = null;
-    skillsError = "";
-    if (isDraft && !currentMac()) { skills = []; return; }
-    call(currentMac(), "list_skills", composerTarget()).then(r => {
-      if (key === skillsFor) skills = r.skills || [];
-    }, e => {
-      if (key === skillsFor) { skills = []; skillsError = e.message; }
-    }).then(() => key === skillsFor && drawSkills());
-  }
-
-  function skillQuery() {
-    const pos = textarea.selectionStart;
-    if (pos !== textarea.selectionEnd) return null;
-    const m = /(?:^|\s)\$([\w:-]*)$/.exec(textarea.value.slice(0, pos));
-    return m && { start: pos - m[1].length - 1, end: pos, text: m[1].toLowerCase() };
-  }
-
-  function drawSkills() {
-    const query = document.activeElement === textarea && skillQuery();
-    if (!query) { skillMenu.classList.add("hide"); return; }
-    loadSkills();
-    const found = (skills || []).filter(s => s.name.toLowerCase().includes(query.text))
-      .sort((a, b) => b.name.toLowerCase().startsWith(query.text) - a.name.toLowerCase().startsWith(query.text));
-    if (skills?.length && query.text && !found.length) { skillMenu.classList.add("hide"); return; }
-    const note = text => h("div", { class: "skill-note" }, text);
-    skillMenu.replaceChildren(...(!skills ? [note("Loading skills…")]
-      : skillsError ? [note(`Couldn't load the skills: ${skillsError}`)]
-      : !found.length ? [note(skills.length ? "No matching skills" : "No skills available")]
-      : found.map(s => h("button", { class: "skill", role: "option",
-        // Keep the keyboard up: the tap mustn't take focus from the text.
-        onpointerdown: e => e.preventDefault(), onmousedown: e => e.preventDefault(),
-        onclick: () => pickSkill(s) }, icon("skill"), h("span", { class: "name" }, s.name), h("span", { class: "desc" }, s.description || "")))));
-    skillMenu.classList.remove("hide");
-    skillMenu.scrollTop = 0;
-  }
-
-  function pickSkill(skill) {
-    const query = skillQuery();
-    if (!query) return;
-    haptic(5);
-    const value = textarea.value;
-    const after = value.slice(query.end);
-    const insert = `$${skill.name}${/^\s/.test(after) ? "" : " "}`;
-    textarea.value = value.slice(0, query.start) + insert + after;
-    const caret = query.start + insert.length + (/^\s/.test(after) ? 1 : 0);
-    textarea.setSelectionRange(caret, caret);
-    textarea.focus();
-    textarea.dispatchEvent(new Event("input"));
-  }
-
-  function withSkillRefs(text) {
-    const refs = new Map((skills || []).map(s => [s.name, s.ref]));
-    return refs.size ? text.replace(/(^|\s)\$([\w-]+(?::[\w-]+)*)/g, (all, lead, name) => (refs.has(name) ? lead + refs.get(name) : all)) : text;
-  }
   function dictate() {
     if (dictation) { dictation.stop(); return; }
     haptic(5);
@@ -267,9 +204,8 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
 
   async function submit() {
     dictation?.abort();
-    const typed = textarea.value.trim();
-    if (creating || (!typed && !attached.length) || (isDraft && !currentMac())) return;
-    const text = withSkillRefs(typed);
+    const text = textarea.value.trim();
+    if (creating || (!text && !attached.length) || (isDraft && !currentMac())) return;
     haptic(isDraft ? 12 : 10);
     creating = isDraft;
     if (!isDraft) delete drafts[draftKey];
@@ -278,7 +214,7 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
     const taken = attached;
     attached = [];
     drawAttachments();
-    drawSkills();
+    menu.hide();
     const images = taken.map(({ mimeType, data }) => ({ mimeType, data, file: { id: crypto.randomUUID() } }));
     const parts = [...(text ? [{ kind: "text", text }] : []), ...taken.map((_, index) => ({ kind: "image", index }))];
     try {
@@ -286,13 +222,13 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
       if (isDraft) {
         delete drafts[draftKey];
         // The chat exists even if its first message failed.
-        if (made.sendError) drafts[made.chatId] = typed;
+        if (made.sendError) drafts[made.chatId] = text;
       }
     } catch (e) {
       toast({ title: isDraft ? "Couldn't start the chat" : "Not sent", body: e.message, kind: "error" });
       creating = false;
       // Don't overwrite a new message typed while this one was sending.
-      if (!textarea.value.trim()) textarea.value = typed;
+      if (!textarea.value.trim()) textarea.value = text;
       if (!attached.length && !gone) attached = taken;
       drawAttachments();
       textarea.dispatchEvent(new Event("input"));
@@ -312,11 +248,12 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
   }
 
   return {
-    el: composerBox, skillMenu, withSkillRefs, stop,
+    el: composerBox, menu: menu.el, refreshMenu: menu.refresh, stop,
     update: updateComposer,
     focus: () => textarea.focus(),
     destroy() {
       gone = true;
+      menu.hide();
       dictation?.abort();
       attached.forEach(image => URL.revokeObjectURL(image.url));
     },

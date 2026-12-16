@@ -1,5 +1,5 @@
 import { icon } from "../ui/icons.js";
-import { h, haptic } from "../ui/components.js";
+import { h, haptic, sheet } from "../ui/components.js";
 import { call, poller } from "../data/transport.js";
 import { store } from "../data/store.js";
 import { fileIcon, plural } from "./messages.js";
@@ -79,7 +79,41 @@ function diffFile(file) {
   const el = h("details", { class: "dfile" }, head, body);
   el.addEventListener("toggle", () => el.open && fill());
   el.open = file.lines <= FOLD_LINES;
-  return el;
+  return {
+    el, path: file.path,
+    reveal() {
+      el.open = true;
+      fill();
+      el.scrollIntoView({ block: "start" });
+    },
+  };
+}
+
+function changedFiles(files) {
+  haptic(5);
+  sheet(close => {
+    const tree = h("div", { class: "dtree" });
+    const folders = new Map();
+    for (const file of files) {
+      const parts = file.path.split("/");
+      const name = parts.pop();
+      let parent = tree, path = "";
+      for (const part of parts) {
+        path += part + "/";
+        if (!folders.has(path)) {
+          const folder = h("details", { open: true }, h("summary", {}, icon("chevDown"), part));
+          parent.append(folder);
+          folders.set(path, folder);
+        }
+        parent = folders.get(path);
+      }
+      parent.append(h("button", {
+        "aria-label": file.path,
+        onclick: () => { close(); file.reveal(); },
+      }, fileIcon(file.path), name));
+    }
+    return [h("h2", {}, "Changed files"), tree];
+  });
 }
 
 function quotaLimit({ label, used, resetsAt, spent, limit }) {
@@ -143,25 +177,35 @@ export function changesView(machine, id, turn, fromChat, chatFromList) {
   const back = () => { haptic(5); fromChat ? history.back() : go(chatHash(machine, id)); };
   let gone = false;
   let loading = false;
+  let files = [];
+  const filesBtn = h("button", {
+    class: "circle", "aria-label": "Show changed files", onclick: () => changedFiles(files),
+  }, icon("folder"));
+  function setFiles(next) {
+    files = next;
+    filesBtn.classList.toggle("hide", whole && files.length < 2);
+    filesBtn.style.visibility = files.length < 2 ? "hidden" : "";
+  }
   const refreshBtn = whole ? h("button", { class: "circle", "aria-label": "Refresh changes", onclick: () => { haptic(5); load(); } }, icon("refresh")) : null;
   const bar = h("div", { class: "bar floating" }, h("div", { class: "bar-card glass" },
     h("button", { class: "circle", "aria-label": "Back", onclick: back }, icon("back")),
     h("div", { class: "grow" }, h("div", { class: "t" }, whole ? "Chat changes" : "Turn changes"), h("div", { class: "s" }, cached?.title || " ")),
-    refreshBtn || h("div", { class: "circle" })));
+    filesBtn, refreshBtn));
   const body = h("div", { class: "diff" }, h("div", { class: "skeleton", style: { height: "120px" } }));
   const offline = offlineBanner();
   const el = h("div", { class: "view" }, h("div", { class: "scroll" }, body), bar, offline.el);
   function load() {
     if (loading) return;
     loading = true;
+    setFiles([]);
     if (refreshBtn) refreshBtn.disabled = true;
     call(machine, whole ? "chat_changes" : "turn_changes", whole ? { chat: id } : { chat: id, turn }).then(d => {
       loading = false;
       if (refreshBtn) refreshBtn.disabled = false;
       if (gone) return;
-      const files = parsePatch(d.patch || "");
+      setFiles(parsePatch(d.patch || "").map(diffFile));
       const notes = [!files.length && (whole ? "No changes in this chat" : "No changes this turn"), d.truncated && "The diff is too large to show whole."];
-      body.replaceChildren(...notes.filter(Boolean).map(n => h("div", { class: "dempty" }, n)), ...files.map(diffFile));
+      body.replaceChildren(...notes.filter(Boolean).map(n => h("div", { class: "dempty" }, n)), ...files.map(file => file.el));
     }, e => {
       loading = false;
       if (refreshBtn) refreshBtn.disabled = false;

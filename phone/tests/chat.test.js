@@ -7,6 +7,34 @@ function bootMac(phone) {
   phone.route();
 }
 
+test("changed files opens the selected folded diff, not a matching basename", async () => {
+  const patch = ["src/lib.rs", "tests/lib.rs"].map(path =>
+    `diff --git a/${path} b/${path}\n@@ -0,0 +1,401 @@\n${"+line\n".repeat(401)}`).join("");
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test/changes/1",
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) return new Promise(() => {});
+      const { data } = await openCall(options);
+      return reply(data, { ok: { patch } });
+    },
+  });
+  try {
+    bootMac(phone);
+    const { document } = phone;
+    await phone.waitFor(() => document.querySelector(".dfile"));
+    const [first, second] = document.querySelectorAll(".dfile");
+    expect(second.open).toBe(false);
+    document.querySelector('[aria-label="Show changed files"]').click();
+    expect([...document.querySelectorAll(".sheet summary")].map(el => el.textContent)).toEqual(["src", "tests"]);
+    document.querySelector('[aria-label="tests/lib.rs"]').click();
+    expect(first.open).toBe(false);
+    expect(second.open).toBe(true);
+    expect(second.querySelectorAll(".dl")).toHaveLength(401);
+  } finally {
+    await phone.close();
+  }
+});
+
 test("phone dictation cleans up the transcript in the active chat", async () => {
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",

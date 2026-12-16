@@ -12,7 +12,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut layer = Vec::new();
     let (pane, bar) = match &s.page {
         Page::Chat(page) => (
-            chat::pane(s, page, k, &mut layer),
+            chat::view(s, page, k, cx, &mut layer),
             toolbar(s, page, k, &mut layer),
         ),
         Page::Settings(page) => (

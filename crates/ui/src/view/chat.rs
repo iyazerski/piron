@@ -3,7 +3,7 @@ mod messages;
 mod tools;
 mod transcript;
 
-use rune::{El, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
+use rune::{Cx, El, ScrollSpec, TextStyle, Transition, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Menu, MenuItem};
 
 use super::widgets::{engine_note, head, head_titles, hide_button};
@@ -16,11 +16,21 @@ use transcript::transcript;
 
 const READING_WIDTH: f32 = 780.0;
 
-pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
+pub fn view(s: &State, page: &ChatPage, k: &Kit, cx: &Cx<State>, layer: &mut Vec<El>) -> El {
     if let Some(chat) = page.existing()
         && let Some(changes) = &chat.changes
     {
-        return widgets::page(super::changes::page(s, chat, changes, k), "changes-page");
+        let width = match s.window {
+            Window::Main => cx.window_width() - s.sidebar.shown_width(),
+            Window::Quick => cx.window_width(),
+        };
+        return widgets::page(
+            super::changes::page(s, chat, changes, k, width),
+            "changes-page",
+        );
+    }
+    if s.window == Window::Main {
+        return widgets::page(body(s, page, k, layer), page_key(page));
     }
     if let Some(chat) = page.existing().filter(|chat| chat.details_open) {
         return widgets::page(super::details::page(chat, k), "details-page");
@@ -31,15 +41,6 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(header(s, page, k, layer))
         .child(body(s, page, k, layer));
     widgets::page(chat, page_key(page))
-}
-
-pub fn pane(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
-    if let Some(chat) = page.existing()
-        && let Some(changes) = &chat.changes
-    {
-        return widgets::page(super::changes::page(s, chat, changes, k), "changes-page");
-    }
-    widgets::page(body(s, page, k, layer), page_key(page))
 }
 
 fn page_key(page: &ChatPage) -> String {

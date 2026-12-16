@@ -1,7 +1,11 @@
 use rune::{Runtime, TextEdit};
 
-use super::{by_key, click, click_text, has_text, message_ui, runtime, settle};
-use crate::app::{ChangeTarget, Changes, ChatPage, Existing, Page, Section, State, Target, Window};
+use super::{
+    by_key, by_text, click, click_label, click_text, has_text, message_ui, runtime, settle,
+};
+use crate::app::{
+    ChangeTarget, Changes, ChatPage, DiffPage, Existing, Page, Section, State, Target, Window,
+};
 use crate::data::{Message, MessageStatus, Part, Role, ToolState};
 
 #[test]
@@ -348,16 +352,51 @@ fn failed_turns_point_bad_keys_to_model_providers() {
 }
 
 #[test]
+fn changed_files_jump_to_a_folded_diff_in_patch_order() {
+    for (width, window) in [(1120.0, Window::Main), (340.0, Window::Quick)] {
+        let (_rt, mut ui) = runtime(width, window);
+        ui.state.engine_up = true;
+        let mut chat = Existing::new("test".into(), None);
+        let patch = format!(
+            "diff --git a/README b/README\n@@ -0,0 +1,80 @@\n{}diff --git a/src/lib.rs b/src/lib.rs\n@@ -0,0 +1,1 @@\n+target_line\n",
+            "+context\n".repeat(80)
+        );
+        let mut page = DiffPage::new(&patch, false);
+        page.diff.set_collapsed(1, true);
+        chat.changes = Some(Changes::Ready(Box::new(page)));
+        ui.state.page = Page::Chat(Box::new(ChatPage::new(
+            0,
+            Target::Existing(chat),
+            TextEdit::default(),
+        )));
+        settle(&mut ui);
+
+        if window == Window::Quick {
+            click_label(&mut ui, "Show changed files");
+        }
+        click_text(&mut ui, "src");
+        assert!(!has_text(&ui.elements(), "lib.rs"));
+        click_text(&mut ui, "src");
+        click_text(&mut ui, "lib.rs");
+        let elements = ui.elements();
+        let [x, y, w, h] = by_key(&elements, "turn-diff").unwrap().rect;
+        let [tx, ty, _, th] = by_text(&elements, "target_line").unwrap().rect;
+        assert!(
+            tx >= x && tx < x + w && ty >= y && ty + th <= y + h,
+            "target outside diff: {tx} {ty} {th}, {x} {y} {w} {h}"
+        );
+        click_label(&mut ui, "Hide changed files");
+        assert!(by_key(&ui.elements(), "changes-tree").is_none());
+    }
+}
+
+#[test]
 fn chat_changes_shows_refresh_button_and_keeps_diff_visible_while_refreshing() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.state.engine_up = true;
     let mut chat = Existing::new("test".into(), None);
     let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n one\n+two\n";
-    let diff = Box::new(rune_kit::diff::DiffState::new(rune_kit::diff::parse(patch)));
-    chat.changes = Some(Changes::Ready {
-        diff,
-        truncated: false,
-    });
+    chat.changes = Some(Changes::Ready(Box::new(DiffPage::new(patch, false))));
     chat.changes_of = ChangeTarget::Chat;
     ui.state.page = Page::Chat(Box::new(ChatPage::new(
         0,
@@ -377,7 +416,7 @@ fn chat_changes_shows_refresh_button_and_keeps_diff_visible_while_refreshing() {
     let chat = ui.state.chat().unwrap().existing().unwrap();
     assert!(chat.changes_loading, "refresh marks changes as loading");
     assert!(
-        matches!(chat.changes, Some(Changes::Ready { .. })),
+        matches!(chat.changes, Some(Changes::Ready(_))),
         "refresh keeps the current diff visible while reloading"
     );
 

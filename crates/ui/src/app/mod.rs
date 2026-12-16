@@ -16,7 +16,6 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use rune::{ImageCache, PopupMenuRequest, ShortcutId, TextEdit, Tx, WindowHandle};
-use rune_kit::diff::DiffState;
 use rune_kit::shell::PaneState;
 use serde_json::{Value, json};
 
@@ -30,7 +29,7 @@ pub use self::attach::Prep;
 pub use self::chats::{ChatDialog, project_drop_key};
 pub use self::draft::{Catalog, Config, Draft, Load, Pick};
 pub use self::page::{
-    ChangeTarget, Changes, ChatPage, Existing, FileLinks, LEVELS_KEPT, Overlay, Pending,
+    ChangeTarget, Changes, ChatPage, DiffPage, Existing, FileLinks, LEVELS_KEPT, Overlay, Pending,
     PreparedText, QuestionForm, SkillList, Target, Top, Voice,
 };
 pub use self::settings::{
@@ -146,7 +145,7 @@ pub struct State {
     sign_in_starts: u64,
     mcp_ops: u64,
     /// What the diff view reads and changes once its page is gone.
-    scratch_diff: DiffState,
+    scratch_diff: DiffPage,
     list_feed: Option<Subscription>,
     models_feed: Option<Subscription>,
     shown: bool,
@@ -258,7 +257,7 @@ impl State {
             nav: 0,
             sign_in_starts: 0,
             mcp_ops: 0,
-            scratch_diff: DiffState::default(),
+            scratch_diff: DiffPage::default(),
             list_feed: None,
             models_feed: None,
             shown: false,
@@ -299,24 +298,24 @@ impl State {
         }
     }
 
-    pub fn diff(&self) -> &DiffState {
+    pub fn diff_page(&self) -> &DiffPage {
         match self
             .chat()
             .and_then(ChatPage::existing)
             .and_then(|c| c.changes.as_ref())
         {
-            Some(Changes::Ready { diff, .. }) => diff,
+            Some(Changes::Ready(page)) => page,
             _ => &self.scratch_diff,
         }
     }
 
-    pub fn diff_mut(&mut self) -> &mut DiffState {
+    pub fn diff_page_mut(&mut self) -> &mut DiffPage {
         let changes = match &mut self.page {
             Page::Chat(page) => page.existing_mut().and_then(|c| c.changes.as_mut()),
             Page::List | Page::Settings(_) => None,
         };
         match changes {
-            Some(Changes::Ready { diff, .. }) => diff,
+            Some(Changes::Ready(page)) => page,
             _ => &mut self.scratch_diff,
         }
     }

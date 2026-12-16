@@ -4,14 +4,14 @@ use std::time::{Duration, Instant};
 
 use piron_prompt::Completion;
 use rune::Tx;
-use rune_kit::diff::{self, DiffState};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::attach::Attached;
 use super::page::{
-    ChangeTarget, Changes, Completions, Dictating, FileSearch, LEVELS_KEPT, SkillList, Voice,
+    ChangeTarget, Changes, Completions, Dictating, DiffPage, FileSearch, LEVELS_KEPT, SkillList,
+    Voice,
 };
 use super::{ChatPage, Page, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
@@ -346,7 +346,7 @@ impl State {
             return;
         };
         let keep_ready =
-            chat.changes_of == target && matches!(chat.changes, Some(Changes::Ready { .. }));
+            chat.changes_of == target && matches!(chat.changes, Some(Changes::Ready(_)));
         if !keep_ready {
             chat.changes = Some(Changes::Loading);
         }
@@ -371,12 +371,11 @@ impl State {
                 }
                 chat.changes = Some(match result {
                     Ok(got) => {
-                        let mut diff = Box::new(DiffState::new(diff::parse(&got.patch)));
-                        diff.set_wrap(true);
-                        Changes::Ready {
-                            diff,
-                            truncated: got.truncated,
+                        let mut page = DiffPage::new(&got.patch, got.truncated);
+                        if let Some(Changes::Ready(previous)) = &chat.changes {
+                            page.show_files = previous.show_files;
                         }
+                        Changes::Ready(Box::new(page))
                     }
                     Err(e) => Changes::Failed(e),
                 });

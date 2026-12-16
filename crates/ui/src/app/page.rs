@@ -4,7 +4,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use rune::{Image, TextEdit};
-use rune_kit::diff::DiffState;
+use rune_kit::diff::{self, DiffState};
+use rune_kit::{FileNode, FileTree, TreeModel};
 use rustc_hash::FxHashMap;
 
 use super::ModelSelectorState;
@@ -139,11 +140,38 @@ pub enum ChangeTarget {
 
 pub enum Changes {
     Loading,
-    Ready {
-        diff: Box<DiffState>,
-        truncated: bool,
-    },
+    Ready(Box<DiffPage>),
     Failed(String),
+}
+
+#[derive(Default)]
+pub struct DiffPage {
+    pub diff: DiffState,
+    pub files: TreeModel<FileNode<usize>>,
+    pub show_files: Option<bool>,
+    pub truncated: bool,
+}
+
+impl DiffPage {
+    pub fn new(patch: &str, truncated: bool) -> Self {
+        let mut diff = DiffState::new(diff::parse(patch));
+        diff.set_wrap(true);
+
+        // The tree sorts by name, but navigation uses the original patch order.
+        let mut files = FileTree::new().key("changed-files").build(
+            diff.files()
+                .iter()
+                .enumerate()
+                .map(|(index, file)| (file.path(), index)),
+        );
+        files.expand_all();
+        Self {
+            diff,
+            files,
+            show_files: None,
+            truncated,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -802,8 +803,19 @@ impl State {
             self.open_skill(name);
         } else if url.starts_with('/') {
             self.open_path(url, tx);
-        } else {
-            drop(tx.open_url(url));
+        } else if let Ok(file) = url::Url::parse(url)
+            && file.scheme() == "file"
+        {
+            // On Windows, to_file_path also accepts remote shares.
+            if !file.has_host()
+                && let Ok(path) = file.to_file_path()
+            {
+                self.open_path(path, tx);
+            } else {
+                self.fail("Couldn't open the file", "Expected a local file path");
+            }
+        } else if let Err(e) = tx.open_url(url) {
+            self.fail("Couldn't open the link", e.to_string());
         }
     }
 
@@ -836,12 +848,12 @@ impl State {
             return;
         };
         let path = crate::paths::expand_home(&chat.cwd).join(crate::paths::expand_home(path));
-        self.open_path(&path.to_string_lossy(), tx);
+        self.open_path(path, tx);
     }
 
-    pub fn open_path(&mut self, path: &str, tx: &mut Tx) {
+    pub fn open_path(&mut self, path: impl AsRef<Path>, tx: &mut Tx) {
         #[cfg(windows)]
-        if path.starts_with('/') {
+        if path.as_ref().to_string_lossy().starts_with('/') {
             self.fail(
                 "Couldn't open the file",
                 "Piron can't open files inside WSL yet",

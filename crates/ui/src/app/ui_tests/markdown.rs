@@ -198,16 +198,51 @@ fn sent_messages_share_markdown_rendering_while_the_composer_keeps_source() {
     }
 }
 
+fn click_link(ui: &mut Runtime<State>, url: &str) {
+    let (x, y) = ui.find(url).expect("link in the message");
+    ui.pointer_down(x, y);
+    ui.pointer_up(x, y);
+    settle(ui);
+}
+
+#[test]
+fn assistant_file_links_open_local_files_in_the_default_app() {
+    let path = std::env::temp_dir().join("project picker.html");
+    let url = url::Url::from_file_path(&path).unwrap();
+    let source = format!("Created an [interactive HTML mockup]({url}) with six candidates.");
+    let (_rt, mut ui) = single_message_ui(Role::Assistant, &source);
+
+    click_link(&mut ui, url.as_str());
+    assert_eq!(
+        ui.take_path_requests(),
+        [rune::PathRequest {
+            path,
+            action: rune::PathAction::Open,
+        }]
+    );
+}
+
+#[test]
+fn remote_file_links_show_an_error_instead_of_opening_a_share() {
+    let url = "file://server/share/mockup.html";
+    let (_rt, mut ui) = single_message_ui(Role::Assistant, &format!("[Mockup]({url})"));
+
+    click_link(&mut ui, url);
+    assert!(ui.take_path_requests().is_empty());
+    assert!(ui.take_url_requests().is_empty());
+    assert_eq!(
+        ui.state.toast.as_ref().unwrap().title,
+        "Couldn't open the file"
+    );
+}
+
 #[test]
 fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
     let url = "https://example.com/a_(b)?one=1&two=2";
     let source = format!("See ({url}). Or run `curl https://example.org`.");
     let (_rt, mut ui) = single_message_ui(Role::User, &source);
 
-    let (x, y) = ui.find(url).expect("the sent URL is linked in place");
-    ui.pointer_down(x, y);
-    ui.pointer_up(x, y);
-    settle(&mut ui);
+    click_link(&mut ui, url);
     assert_eq!(ui.take_url_requests(), [url]);
     assert!(
         ui.find("https://example.org").is_none(),

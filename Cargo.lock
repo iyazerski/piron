@@ -3458,6 +3458,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unicode-segmentation",
+ "url",
  "uuid",
  "which",
  "windows-sys 0.101.0",

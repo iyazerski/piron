@@ -165,7 +165,7 @@ pub fn run(opts: Opts) -> Result<()> {
             fonts: rune_theme_opencode::FONTS,
             families: rune_theme_opencode::FAMILIES,
             on_key: Some(on_key),
-            setup: Some(|s, waker| s.images = Some(rune::ImageCache::new(waker))),
+            setup: Some(|s, waker| s.setup_images(rune::ImageCache::new(waker))),
             ..AppSpec::new(
                 "Piron",
                 size,

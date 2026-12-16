@@ -37,6 +37,9 @@ url.workspace = true
 uuid.workspace = true
 which.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+freedesktop-icons.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
@@ -51,6 +54,7 @@ objc2-speech.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tempfile.workspace = true
+windows-icons.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
 
 # Keep the software startup and GPU-less fallback on Windows and Linux.

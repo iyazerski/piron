@@ -187,7 +187,7 @@ impl DiffPage {
 pub enum Overlay {
     Closed,
     Menu,
-    OpenIn(Vec<super::open_in::Editor>),
+    OpenIn,
 }
 
 #[derive(Default)]

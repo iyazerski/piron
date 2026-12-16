@@ -72,7 +72,7 @@ fn toolbar(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> Toolbar 
         None => "new-chat-titles".to_owned(),
     };
     let mut bar = Toolbar::new().leading(widgets::page(titles, titles_key));
-    if let Some(menu) = chat::open_in(page, s.window, k, layer) {
+    if let Some(menu) = chat::open_in(s, page, k, layer) {
         bar = bar.trailing(menu.transition(widgets::swap()));
     }
     if let Some(c) = page.existing() {

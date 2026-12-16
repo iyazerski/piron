@@ -1621,12 +1621,16 @@ Used by:
 - windows-result 0.4.1
 - windows-strings 0.5.1
 - windows-sys 0.101.0
+- windows-sys 0.48.0
 - windows-sys 0.59.0
 - windows-sys 0.61.2
+- windows-targets 0.48.5
 - windows-targets 0.52.6
 - windows-threading 0.2.1
 - windows 0.62.2
+- windows_x86_64_gnu 0.48.5
 - windows_x86_64_gnu 0.52.6
+- windows_x86_64_msvc 0.48.5
 - windows_x86_64_msvc 0.52.6
 
 ```text
@@ -6501,6 +6505,7 @@ Used by:
 - form_urlencoded 1.2.3
 - futures-lite 2.7.0
 - gethostname 1.1.0
+- glob 0.3.4
 - group 0.14.0
 - hashbrown 0.17.2
 - heck 0.5.0
@@ -6561,6 +6566,7 @@ Used by:
 - unicode-width 0.2.3
 - url 2.5.9
 - uuid 1.29.3
+- xdg 2.5.2
 
 ```text
                               Apache License
@@ -9946,6 +9952,8 @@ Used by:
 - arboard 3.7.0
 - asn1-rs-impl 0.2.0
 - async-trait 0.1.92
+- dirs-sys 0.4.1
+- dirs 5.0.1
 - dispatch2 0.3.1
 - document-features 0.2.12
 - ece-native 0.6.0
@@ -12258,6 +12266,22 @@ DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
+- ini_core 0.2.0
+
+```text
+Copyright (c) 2020-2021 Casper <CasualX@users.noreply.github.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
 - strict-num 0.1.1
 
 ```text
@@ -12772,6 +12796,36 @@ SOFTWARE.
 ## MIT License
 
 Used by:
+- freedesktop-icons 0.4.0
+
+```text
+MIT License
+
+Copyright (c) 2022 Paul Delafosse
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
 - rune 0.0.1
 - rune-core 0.0.1
 - rune-edit 0.0.1
@@ -12858,6 +12912,36 @@ Used by:
 MIT License
 
 Copyright (c) [2021] [Marvin Countryman]
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
+- windows-icons 0.4.0
+
+```text
+MIT License
+
+Copyright (c) 2024 Zach Connelly
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -13795,6 +13879,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Used by:
 - crypto-glue 0.2.3
+- option-ext 0.2.0
 - webauthn-attestation-ca 0.6.3
 - webauthn-rs-core 0.6.3
 - webauthn-rs-proto 0.6.3

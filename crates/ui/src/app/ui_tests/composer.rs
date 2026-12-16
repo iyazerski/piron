@@ -32,6 +32,7 @@ fn project_picker_navigates_filtered_paths_and_wraps_to_no_project() {
     ui.key(rune::Key::Enter.into());
     settle(&mut ui);
     assert!(ui.state.chat().unwrap().draft().unwrap().project.is_none());
+    assert!(super::has_text(&ui.elements(), "What are we building?"));
 }
 
 #[test]
@@ -396,8 +397,8 @@ fn long_project_names_fit_inline_in_the_smallest_quick_window() {
     let [left, top, width, _] = super::by_text(&elements, "What are we building in")
         .unwrap()
         .rect;
-    let [right, _, end_width, _] = super::by_text(&elements, "?").unwrap().rect;
+    assert!(!super::has_text(&elements, "?"));
     assert!((y..y + h).contains(&top));
     assert!(left >= 0.0 && left + width <= x);
-    assert!(x + w <= right && right + end_width <= crate::MIN_SIZE.0);
+    assert!(x + w <= crate::MIN_SIZE.0);
 }

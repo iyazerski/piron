@@ -39,10 +39,7 @@ export function chatView(machine, id, fromList) {
   const older = h("button", { class: "older hide", onclick: () => loadEarlier() }, "Load earlier messages");
   const started = !isDraft && handoff?.chat === id ? handoff.text : null;
   if (started) handoff = null;
-  const projectChip = isDraft && machine && h("button", { class: "project-chip", "aria-label": "Project", onclick: projectSheet });
-  const hero = isDraft && h("div", { class: "hero" }, projectChip
-    ? ["What are we building in", h("span", {}, projectChip, "?")]
-    : "No Mac is ready");
+  const hero = isDraft && h("div", { class: "hero" }, machine ? "" : "No Mac is ready");
   const msgs = h("div", { class: `msgs${isDraft ? " blank" : ""}` }, older,
     isDraft ? hero
       : started ? null
@@ -507,7 +504,9 @@ export function chatView(machine, id, fromList) {
   function drawHeader() {
     if (isDraft) {
       const project = draft.projects.find(p => p.id === draft.project);
-      if (projectChip) projectChip.replaceChildren(tile(project), h("span", { class: "txt" }, project?.name || "No project"), icon("chevDown"));
+      if (machine) hero.replaceChildren(project ? "What are we building in " : "What are we building? ",
+        h("button", { class: "project-chip", "aria-label": "Project", onclick: projectSheet },
+          h("span", { class: "txt" }, project?.name || "No project"), icon("chevDown")));
       subEl.textContent = machine && severalMacs() ? machineName(machine) : " ";
       composer.refreshMenu();
     } else {

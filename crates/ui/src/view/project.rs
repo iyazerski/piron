@@ -1,61 +1,34 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{Kit, Placement, Popover, TextInput};
 
 use super::icons;
-use super::widgets::tile;
-use crate::app::{ChatPage, Draft, State};
+use crate::app::{Draft, State};
 use crate::data::Project;
 
-pub fn picker(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
-    let Some(draft) = page.draft() else {
-        return rune::el();
-    };
-    let selected = draft
-        .projects
-        .iter()
-        .find(|p| Some(&p.id) == draft.project.as_ref());
+pub fn picker(draft: &Draft, name: &str, font: TextStyle, k: &Kit, layer: &mut Vec<El>) -> El {
     let open = draft.project_menu.open;
     let trigger = row()
-        .gap(5.0)
+        .gap(4.0)
         .h(34.0)
-        .px(8.0)
-        .radius(10.0)
+        .px(5.0)
+        .radius(8.0)
         .center_y()
         .max_w(280.0)
         .shrink()
         .fill(if open {
             k.c.pressed
         } else {
-            k.c.text_base.alpha(0.04)
+            rune::Color::TRANSPARENT
         })
-        .border(
-            1.0,
-            if open {
-                k.c.border_muted
-            } else {
-                k.c.border_weak
-            },
-        )
         .hover(k.c.hover)
         .press(k.c.pressed)
         .focus_ring(2.0, 1.0, k.c.border_focus)
-        .child(tile(selected, 16.0))
+        .child(text(name).font(font).color(k.c.text_base).truncate())
         .child(
-            text(selected.map_or("No project", |p| p.name.as_str()))
-                .font(k.ty.ui)
-                .color(if selected.is_some() {
-                    k.c.text_base
-                } else {
-                    k.c.text_muted
-                })
-                .group_color(k.c.text_base)
-                .truncate(),
-        )
-        .child(
-            icon(k.glyph.chevron_down, 11.0)
+            icon(k.glyph.chevron_down, 15.0)
                 .color(k.c.icon_muted)
                 .group_color(k.c.text_base),
         )

@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Kit, Menu, 
 
 use super::widgets::{engine_note, head, head_titles, hide_button};
 use super::{icons, widgets};
-use crate::app::{ChatPage, Existing, Overlay, State, Target, Window};
+use crate::app::{ChatPage, Draft, Existing, Overlay, State, Target, Window};
 use crate::data::Part;
 use crate::labels;
 use disclosure::{Fate, error_row};
@@ -79,14 +79,14 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         }
     };
     let mut stack = match &page.target {
-        Target::New(_) => {
+        Target::New(draft) => {
             let mut center = col()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .justify_center()
                 .items_center()
-                .child(hero(page, s.window, k, layer));
+                .child(hero(draft, s.window, k, layer));
             if wide {
                 center = center.max_w(READING_WIDTH);
             }
@@ -203,18 +203,21 @@ fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(composer)
 }
 
+fn project_name(draft: &Draft) -> Option<&str> {
+    let id = draft.project.as_ref()?;
+    draft
+        .projects
+        .iter()
+        .find(|p| &p.id == id)
+        .map(|p| p.name.as_str())
+}
+
 pub fn titles(page: &ChatPage) -> (String, String) {
     match &page.target {
-        Target::New(d) => {
-            let project = d
-                .project
-                .as_ref()
-                .and_then(|id| d.projects.iter().find(|p| &p.id == id));
-            (
-                "New chat".to_owned(),
-                project.map(|p| p.name.clone()).unwrap_or_default(),
-            )
-        }
+        Target::New(draft) => (
+            "New chat".to_owned(),
+            project_name(draft).unwrap_or_default().to_owned(),
+        ),
         Target::Existing(Existing { chat: Some(c), .. }) => (
             c.title().to_owned(),
             c.project
@@ -334,7 +337,7 @@ fn close_menu(s: &mut State) {
     }
 }
 
-fn hero(page: &ChatPage, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
+fn hero(draft: &Draft, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
     let font = match window {
         Window::Main => TextStyle {
             size: 20.0,
@@ -342,19 +345,21 @@ fn hero(page: &ChatPage, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
         },
         Window::Quick => k.ty.body_medium,
     };
-    let label = |s: &'static str| text(s).font(font).color(k.c.text_muted);
+    let (prompt, name) = match project_name(draft) {
+        Some(name) => ("What are we building in", name),
+        None => ("What are we building?", "No project"),
+    };
     row()
         .w_full()
         .justify_center()
         .center_y()
-        .gap(6.0)
+        .gap(1.0)
         .child(
             row()
                 .max_w_frac(0.6)
-                .child(label("What are we building in").truncate()),
+                .child(text(prompt).font(font).color(k.c.text_muted).truncate()),
         )
-        .child(super::project::picker(page, k, layer).shrink())
-        .child(label("?"))
+        .child(super::project::picker(draft, name, font, k, layer).shrink())
 }
 
 fn single_line(text: &str) -> String {

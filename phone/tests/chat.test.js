@@ -170,7 +170,7 @@ test("the project in the heading scopes file mentions in the first message", asy
     phone.store.chats = [{ machine: "mac", project: { id: "/clock" } }];
     bootMac(phone);
     await phone.waitFor(() => document.querySelector(".hero .project-chip")?.textContent.includes("Clock"));
-    expect(document.querySelector(".hero").textContent).toStartWith("What are we building in");
+    expect(document.querySelector(".hero").textContent).toBe("What are we building in Clock");
     expect(document.querySelector(".composer-foot .project-chip")).toBeNull();
     const field = document.querySelector('[aria-label="Message"]');
     expect(field.placeholder).toBe("Ask anything, @ for files, $ or / for skills");

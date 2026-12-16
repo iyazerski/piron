@@ -23,6 +23,7 @@ pub struct Prefs {
     pub accent: Accent,
     pub text_size: TextSize,
     pub release_checked: Option<DateTime<Utc>>,
+    pub available_release: Option<String>,
     pub dismissed_release: Option<String>,
     pub last_version: Option<String>,
     pub onboarding_done: Option<bool>,
@@ -50,6 +51,7 @@ impl Default for Prefs {
             accent: Accent::default(),
             text_size: TextSize::default(),
             release_checked: None,
+            available_release: None,
             dismissed_release: None,
             last_version: None,
             onboarding_done: None,
@@ -167,6 +169,9 @@ impl Prefs {
     }
 
     pub fn note_launch_version(&mut self, current: &str, existed: bool) -> bool {
+        self.available_release
+            .take_if(|v| !crate::update::newer(v, current).unwrap_or(false));
+
         match self.last_version.as_deref() {
             Some(previous) => {
                 if crate::update::newer(current, previous).unwrap_or(false) {
@@ -266,8 +271,11 @@ mod tests {
         let mut fresh = Prefs::default();
         assert!(!fresh.note_launch_version("0.2.19", false));
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.19"));
+        fresh.available_release = Some("0.2.20".into());
         assert!(!fresh.note_launch_version("0.2.19", true));
+        assert_eq!(fresh.available_release.as_deref(), Some("0.2.20"));
         assert!(fresh.note_launch_version("0.2.20", true));
+        assert!(fresh.available_release.is_none());
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.20"));
         assert!(!fresh.note_launch_version("0.2.0", true));
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.20"));

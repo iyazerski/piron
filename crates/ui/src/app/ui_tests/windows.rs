@@ -1,6 +1,6 @@
 use rune::{ElementInfo, TextEdit};
 
-use super::{click, runtime, settle};
+use super::{by_key, click, click_key, runtime, settle};
 use crate::app::{ChatPage, Existing, Page, Section, State, Target, Voice, Window};
 use crate::client::EngineState;
 use crate::data::{Message, MessageStatus, Part, Role};
@@ -9,6 +9,7 @@ use crate::data::{Message, MessageStatus, Part, Role};
 fn release_and_updated_notices_fit_one_line_and_dismiss() {
     let center_y = |e: &ElementInfo| e.rect[1] + e.rect[3] / 2.0;
     let (_rt, mut ui) = runtime(420.0, Window::Quick);
+    ui.state.prefs.borrow_mut().available_release = Some("9.9.9".into());
     ui.state.release_notice = Some("9.9.9".into());
     settle(&mut ui);
     let elements = ui.elements();
@@ -46,6 +47,7 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
     );
     click(&mut ui, close);
     assert!(ui.state.release_notice.is_none());
+    assert!(by_key(&ui.elements(), "update-dot").is_some());
     assert_eq!(
         ui.state.prefs.borrow().dismissed_release.as_deref(),
         Some("9.9.9")
@@ -111,6 +113,41 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
         main.state.settings_page().map(|p| p.section),
         Some(Section::About)
     );
+}
+
+#[test]
+fn dismissed_update_marks_settings_and_about_until_piron_is_current() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "update-dot").is_none());
+
+    ui.update(|s, _| {
+        let mut prefs = s.prefs.borrow_mut();
+        prefs.release_checked = Some(chrono::Utc::now());
+        prefs.available_release = Some("9.9.9".into());
+        prefs.dismissed_release = prefs.available_release.clone();
+    });
+    settle(&mut ui);
+    let dot_color = |elements: &[ElementInfo], key: &str| {
+        let row = by_key(elements, key).unwrap();
+        let dot = by_key(elements, "update-dot").unwrap();
+        assert!(dot.path.starts_with(&row.path));
+        dot.fill
+    };
+    let blue = dot_color(&ui.elements(), "settings");
+    ui.update(|s, _| s.prefs.borrow_mut().accent = crate::prefs::Accent::Green);
+    settle(&mut ui);
+    let green = dot_color(&ui.elements(), "settings");
+    assert_ne!(green, blue);
+
+    click_key(&mut ui, "settings");
+    assert_eq!(dot_color(&ui.elements(), "about"), green);
+
+    ui.update(|s, _| s.prefs.borrow_mut().available_release = None);
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "update-dot").is_none());
+    click_key(&mut ui, "back");
+    assert!(by_key(&ui.elements(), "update-dot").is_none());
 }
 
 #[test]

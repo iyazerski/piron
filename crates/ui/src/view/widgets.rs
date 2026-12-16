@@ -159,6 +159,10 @@ pub fn dot(color: Color) -> El {
     el().size(7.0, 7.0).radius(3.5).fill(color)
 }
 
+pub fn update_dot(k: &Kit) -> El {
+    dot(k.c.bg_accent).key("update-dot").a11y_hidden()
+}
+
 pub fn busy(size: f32, k: &Kit) -> El {
     // Cap redraws when Rune can't offload the spinner to Core Animation.
     Spinner::new().size(size).fps(5.0).build(k)

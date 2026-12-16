@@ -8,7 +8,7 @@ use rustc_hash::FxHasher;
 
 use super::icons;
 use super::list;
-use super::widgets::{busy, dot, tones};
+use super::widgets::{busy, dot, tones, update_dot};
 use crate::app::{GROUP_CHATS, ListFilter, State, project_drop_key};
 use crate::data::{Chat, Status};
 use crate::labels::ago;
@@ -49,6 +49,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         s.list.chats.hash(&mut h);
         let prefs = s.prefs.borrow();
         (prefs.accent as u8).hash(&mut h);
+        prefs.available_release.is_some().hash(&mut h);
         prefs.collapsed.hash(&mut h);
         prefs.seen_rev().hash(&mut h);
         time_bucket.hash(&mut h);
@@ -68,6 +69,17 @@ fn build_view(s: &State, k: &Kit, on_new: bool, now: DateTime<Utc>) -> El {
             .build(k)
             .key("search-row")
     };
+    let mut settings = SidebarRow::new("Settings")
+        .icon(&icons::SETTINGS)
+        .detail("⌘,")
+        .on_select(|s: &mut State, _| s.open_settings())
+        .build(k)
+        .key("settings");
+    if s.prefs.borrow().available_release.is_some() {
+        settings = settings
+            .description("⌘, · Piron update available")
+            .child(update_dot(k));
+    }
     let mut bar = Sidebar::new()
         .label("Chats")
         .header(
@@ -84,14 +96,7 @@ fn build_view(s: &State, k: &Kit, on_new: bool, now: DateTime<Utc>) -> El {
                 .key("new"),
         )
         .header(search)
-        .footer(
-            SidebarRow::new("Settings")
-                .icon(&icons::SETTINGS)
-                .detail("⌘,")
-                .on_select(|s: &mut State, _| s.open_settings())
-                .build(k)
-                .key("settings"),
-        );
+        .footer(settings);
     let Some(chats) = &s.list.chats else {
         return bar.child(list::waiting(s, k)).build(k);
     };

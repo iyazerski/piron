@@ -3,10 +3,10 @@ use std::sync::LazyLock;
 
 use rune::color::hex;
 use rune::{
-    Color, El, ScrollSpec, Span, Spring, SpringPair, TextStyle, Transition, col, el, icon, rich,
-    row, text, tok,
+    Color, Cycle, DotCycle, DotCycleDot, El, ScrollSpec, Span, Spring, SpringPair, TextStyle,
+    Transition, col, el, icon, rich, row, text, tok,
 };
-use rune_kit::{IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle, Spinner};
+use rune_kit::{IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle};
 
 use super::icons;
 use crate::app::State;
@@ -164,8 +164,40 @@ pub fn update_dot(k: &Kit) -> El {
 }
 
 pub fn busy(size: f32, k: &Kit) -> El {
-    // Cap redraws when Rune can't offload the spinner to Core Animation.
-    Spinner::new().size(size).fps(5.0).build(k)
+    // DotCycle lets Core Animation drive the pulse. Cap redraws on the fallback path.
+    const PULSE: Cycle = Cycle {
+        period: 1.2,
+        phase: 0.0,
+        stops: &[
+            (0.0, 0.2),
+            (0.1, 0.28),
+            (0.4, 0.92),
+            (0.5, 1.0),
+            (0.6, 0.92),
+            (0.9, 0.28),
+            (1.0, 0.2),
+        ],
+        still: 0.8,
+        fps: 5.0,
+    };
+    el().role("progressbar")
+        .label(rune::labels::label(rune::Label::Loading))
+        .size(size, size)
+        .pixel_snap(false)
+        .dot_cycle(DotCycle {
+            view: 10.0,
+            color: k.c.std_text,
+            fps: PULSE.fps,
+            essential: false,
+            dots: &[DotCycleDot {
+                x: 2.0,
+                y: 2.0,
+                size: 6.0,
+                radius: 3.0,
+                still: PULSE.still,
+                cycle: Some(PULSE),
+            }],
+        })
 }
 
 pub fn diff_stats(k: &Kit, additions: u64, deletions: u64) -> El {

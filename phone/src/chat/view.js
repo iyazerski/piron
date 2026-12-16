@@ -45,8 +45,8 @@ export function chatView(machine, id, fromList) {
       : started ? null
       : [h("div", { class: "skeleton", style: { margin: "0", alignSelf: "flex-end", width: "60%" } }), h("div", { class: "skeleton", style: { margin: "0", height: "120px" } })]);
   const secs = h("span", { class: "secs" });
-  const workLabel = h("span", { class: "shimmer" }, "Working");
-  const working = h("div", { class: "working hide" }, glyph("trail"), workLabel, secs);
+  const workLabel = h("span", {}, "Working");
+  const working = h("div", { class: "working hide" }, glyph("pulse"), workLabel, secs);
   const questionSlot = h("div");
   msgs.append(working, questionSlot);
   const scroll = h("div", { class: "scroll" }, msgs);

@@ -49,7 +49,7 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
     h("div", { class: "wave", "aria-label": "Listening" }, Array.from({ length: 72 }, (_, i) =>
       h("i", { style: { "--h": (0.3 + ((i * 37) % 70) / 100).toFixed(2), "--d": `${380 + ((i * 53) % 320)}ms`, "--o": `-${(i * 97) % 600}ms` } }))),
     recTime,
-    h("span", { class: "rec-busy" }, glyph("spin"), "Cleaning up…"));
+    h("span", { class: "rec-busy" }, glyph("pulse"), "Cleaning up…"));
   const composerTarget = () => isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
   const menu = completions(textarea, currentMac, composerTarget);
   let attached = [];

@@ -4,11 +4,8 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 
 export function glyph(kind, color) {
   const el = h("span", { class: `glyph ${kind}`, style: color ? { color } : null });
-  if (kind === "spin") el.append(...Array.from({ length: 6 }, (_, i) => h("i", { style: { animationDelay: `${-[0, 1, 5, 2, 4, 3][i] / 6 * 0.75}s` } })));
-  if (kind === "trail") el.append(...Array.from({ length: 9 }, (_, i) => {
-    const row = Math.floor(i / 3), col = i % 3;
-    return h("i", { style: { animationDelay: `${-(2 - row + Math.abs(col - 1)) / 4 * 0.75}s` } });
-  }));
+  // Keep the pulse in phase when polling or streaming replaces a row.
+  if (kind === "pulse") el.style.animationDelay = `${-(Date.now() % 1200)}ms`;
   if (kind === "check") el.append(icon("check"));
   return el;
 }

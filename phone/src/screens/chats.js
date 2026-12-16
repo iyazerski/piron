@@ -79,7 +79,7 @@ export function listView() {
     const sig = JSON.stringify([chatTitle(c), s, isStale(c), unseen, ago(c.lastMessageAt || c.createdAt), c.project?.id, c.model, withProject]);
     const old = known.get(c.machine + c.id);
     if (old?.sig === sig) return old.el;
-    const corner = s === "working" ? [glyph("spin"), h("span", { style: { color: "var(--tone-working)" } }, isStale(c) ? "Offline?" : "Working")]
+    const corner = s === "working" ? [glyph("pulse"), h("span", { style: { color: "var(--tone-working)" } }, isStale(c) ? "Offline?" : "Working")]
       : s === "awaitingInput" ? [glyph("dot", "var(--tone-input)"), h("span", { style: { color: "var(--tone-input)" } }, "Input")]
       : s === "errored" ? [glyph("dot", "var(--tone-failed)"), h("span", { style: { color: "var(--tone-failed)" } }, "Failed")]
       : s === "interrupted" ? [glyph("dot", "var(--tone-failed)"), h("span", { style: { color: "var(--tone-failed)" } }, "Interrupted")]
@@ -104,7 +104,7 @@ export function listView() {
       draw();
     } }, tile(project), h("span", { class: "name" }, project?.name || "No project"),
       h("span", { class: "n" }, items.length),
-      live && glyph("spin"), icon("chevDown", "chev"));
+      live && glyph("pulse"), icon("chevDown", "chev"));
   }
 
   function moreButton(key) {

@@ -19,12 +19,12 @@ linkify.workspace = true
 piron-json-file.workspace = true
 piron-process.workspace = true
 piron-prompt.workspace = true
-pulldown-cmark.workspace = true
 qrcode.workspace = true
 rustc-hash.workspace = true
 ring.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-kit.workspace = true
+rune-markdown.workspace = true
 rune-notify.workspace = true
 rune-theme-opencode.workspace = true
 semver.workspace = true
@@ -32,7 +32,6 @@ serde.workspace = true
 serde_json.workspace = true
 shlex.workspace = true
 tokio = { workspace = true, features = ["fs"] }
-unicode-segmentation.workspace = true
 url.workspace = true
 uuid.workspace = true
 which.workspace = true
@@ -51,6 +50,7 @@ objc2-av-foundation.workspace = true
 objc2-avf-audio.workspace = true
 objc2-foundation.workspace = true
 objc2-speech.workspace = true
+unicode-segmentation.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tempfile.workspace = true

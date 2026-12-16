@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use linkify::{LinkFinder, LinkKind};
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shade {
@@ -56,7 +56,7 @@ pub fn analyze(text: &str) -> Markup {
             Event::Start(tag @ (Tag::Link { .. } | Tag::Image { .. })) => {
                 protected += 1;
                 if let Tag::Link { dest_url, .. } = tag {
-                    markup.links.push((range.clone(), dest_url.into_string()));
+                    markup.links.push((range.clone(), dest_url.into_owned()));
                 }
                 let source = &text[range.clone()];
                 match source.rfind("](").filter(|_| source.ends_with(')')) {
@@ -73,7 +73,7 @@ pub fn analyze(text: &str) -> Markup {
             }
             Event::End(TagEnd::Link | TagEnd::Image | TagEnd::CodeBlock) => protected -= 1,
             Event::Text(_) if (autolink || skills) && protected == 0 => {
-                // Pulldown can split plain text at punctuation inside a single URL.
+                // The parser can split plain text at punctuation inside a single URL.
                 while let Some((Event::Text(_), next)) = events.peek() {
                     if next.start != range.end {
                         break;

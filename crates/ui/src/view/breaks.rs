@@ -3,8 +3,8 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use rune::{SelectedText, TextSelection};
+use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 
 const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
     .union(Options::ENABLE_TABLES)
@@ -281,8 +281,6 @@ fn parse_nodes(shown: &str) -> Option<Vec<Node>> {
                 | Tag::CodeBlock(_)
                 | Tag::Table(_)
                 | Tag::HtmlBlock
-                | Tag::MetadataBlock(_)
-                | Tag::DefinitionList
                 | Tag::FootnoteDefinition(_),
             ) => {
                 flush_item_inline(stack.last_mut());
@@ -321,8 +319,6 @@ fn parse_nodes(shown: &str) -> Option<Vec<Node>> {
                 | TagEnd::CodeBlock
                 | TagEnd::Table
                 | TagEnd::HtmlBlock
-                | TagEnd::MetadataBlock(_)
-                | TagEnd::DefinitionList
                 | TagEnd::FootnoteDefinition
                 | TagEnd::List(_)
                 | TagEnd::Item
@@ -355,7 +351,7 @@ fn parse_nodes(shown: &str) -> Option<Vec<Node>> {
                 }
             }
             // Rune splits paragraphs around standalone images and non-1 ordered list interrupts,
-            // which shifts block indices relative to pulldown_cmark's events.
+            // which shifts block indices relative to the raw parser events.
             Event::Start(Tag::Image { .. }) => return None,
             Event::SoftBreak | Event::HardBreak => {
                 if matches!(

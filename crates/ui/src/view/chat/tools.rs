@@ -37,13 +37,8 @@ pub(super) fn tool_group(
             Step::Thought(..) => None,
         })
         .collect();
-    let thinking = |i: usize| live == Some(i);
-    let busy_now = steps.iter().any(|step| match step {
-        Step::Tool(tool) => tool.state == ToolState::Running,
-        Step::Thought(i, _) => thinking(*i),
-    });
     let toggle = key.to_owned();
-    let mut head = row()
+    let head = row()
         .h(TOOL_HEADER_HEIGHT)
         .gap(RAIL_X)
         .pr(6.0)
@@ -60,11 +55,7 @@ pub(super) fn tool_group(
                 .group_color(k.c.text_base)
                 .truncate()
                 .min_w(0.0),
-        );
-    if busy_now {
-        head = head.child(busy(11.0, k));
-    }
-    let head = head
+        )
         .radius(6.0)
         .shrink()
         .hover_group()
@@ -80,7 +71,7 @@ pub(super) fn tool_group(
             Step::Thought(i, text) => {
                 let key = format!("{key}:{i}");
                 let open = is_open(page, &key, false);
-                thought_row(k, &key, text, thinking(*i), open, n == last)
+                thought_row(k, &key, text, live == Some(*i), open, n == last)
             }
         });
         group = group.child(col().w_full().ml(RAIL_X).children(rail));

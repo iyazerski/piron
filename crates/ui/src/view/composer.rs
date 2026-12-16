@@ -64,16 +64,13 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_focus_change(|s: &mut State, _, _| s.update_completions())
         .on_submit(State::send);
     let field = if edit.pills().next().is_some() {
-        let mut field = field.on_pointer_move_local(|_: &mut State, p, tx| {
-            let point = p.window();
-            tx.text_offset_at("composer", point.x, point.y, |s: &mut State, offset, _| {
-                if let Some(page) = s.chat_mut() {
-                    page.completions.hovered = offset;
-                }
-            });
+        let mut field = field.on_hover_offset(|s: &mut State, offset, _| {
+            if let Some(page) = s.chat_mut() {
+                page.completions.hovered = offset;
+            }
         });
         if let Some(at) = page.completions.hovered
-            && let Some((_, path)) = edit.pills().find(|(r, _)| r.start <= at && at <= r.end)
+            && let Some((_, path)) = edit.pills().find(|(r, _)| r.contains(&at))
         {
             field = field.help(path);
         }

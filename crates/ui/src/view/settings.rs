@@ -7,7 +7,7 @@ mod phone;
 mod resources;
 
 use rune::{Color, Cursor, El, Icon, Link, LinkPaint, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::shell::{Sidebar, SidebarRow};
+use rune_kit::shell::{Sidebar, SidebarRow, SidebarSection};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::widgets::{self, busy};
@@ -101,28 +101,40 @@ pub fn sidebar(s: &State, page: &SettingsPage, k: &Kit) -> El {
         .on_select(|s: &mut State, _| s.close_settings())
         .build(k)
         .key("back");
-    Section::ALL
-        .into_iter()
-        .fold(
-            Sidebar::new().label("Settings").header(back),
-            |bar, section| {
-                let (title, key, _, icon) = section_meta(section);
-                let selected = page.section == section;
-                let row =
-                    if section == Section::About && s.prefs.borrow().available_release.is_some() {
-                        super::sidebar::update_row(k, title, icon, selected)
-                    } else {
-                        SidebarRow::new(title)
-                            .icon(icon)
-                            .selected(selected)
-                            .build(k)
-                    };
-                bar.child(
-                    row.key(key)
-                        .on_press(move |s: &mut State| s.show_settings_section(section))
-                        .role("listitem"),
-                )
-            },
+    let item = |section| {
+        let (title, key, _, icon) = section_meta(section);
+        let selected = page.section == section;
+        let row = if section == Section::About && s.prefs.borrow().available_release.is_some() {
+            super::sidebar::update_row(k, title, icon, selected)
+        } else {
+            SidebarRow::new(title)
+                .icon(icon)
+                .selected(selected)
+                .build(k)
+        };
+        row.key(key)
+            .on_press(move |s: &mut State| s.show_settings_section(section))
+            .role("listitem")
+    };
+
+    Sidebar::new()
+        .label("Settings")
+        .header(back)
+        .row_gap(12.0)
+        .section(
+            SidebarSection::new("Application")
+                .row(item(Section::General))
+                .row(item(Section::Appearance))
+                .row(item(Section::Phone))
+                .row(item(Section::About)),
+        )
+        .section(
+            SidebarSection::new("Agent")
+                .row(item(Section::Providers))
+                .row(item(Section::AgentTools))
+                .row(item(Section::Instructions))
+                .row(item(Section::Resources))
+                .row(item(Section::Mcp)),
         )
         .build(k)
 }

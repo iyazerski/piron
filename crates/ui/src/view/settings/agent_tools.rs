@@ -88,8 +88,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     )
 }
 
-/// Each tool's section shows its model pickers while it's on. The setup tour leaves `pickers` out,
-/// since it has no model list yet.
+/// The setup tour omits the browser and computer model picker until the model list is available.
 pub(super) fn agent_tools(
     page: &SettingsPage,
     k: &Kit,
@@ -122,16 +121,9 @@ pub(super) fn agent_tools(
             })
             .build(k),
     );
-
-    let mut out = col().w_full().gap(28.0).child(section(
-        k,
-        "Workflow",
-        None,
-        col().w_full().pt(4.0).child(routing).child(background_jobs),
-    ));
     let second_opinion = setting_row(
         k,
-        "Peer review",
+        "Second opinion",
         Some("Lets the agent ask a model from another family to review its plans and changes."),
         Switch::new(on(|v| v.second_opinion))
             .hide_label()
@@ -139,18 +131,13 @@ pub(super) fn agent_tools(
             .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
             .build(k),
     );
-    out = out.child(section(
-        k,
-        "Second opinion",
-        None,
-        col().w_full().pt(4.0).child(second_opinion),
-    ));
-
-    let web_body = col()
+    let workflow = col()
         .w_full()
         .pt(4.0)
+        .child(routing)
+        .child(background_jobs)
+        .child(second_opinion)
         .children(agent_tool(page, k, AgentTool::Web));
-    out = out.child(section(k, "Web", None, web_body));
 
     let mut gui_body = col()
         .w_full()
@@ -174,7 +161,11 @@ pub(super) fn agent_tools(
         "Browser"
     };
 
-    out.child(section(k, gui_heading, None, gui_body))
+    col()
+        .w_full()
+        .gap(28.0)
+        .child(section(k, "Workflow", None, workflow))
+        .child(section(k, gui_heading, None, gui_body))
 }
 
 fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {

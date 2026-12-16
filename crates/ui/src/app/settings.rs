@@ -36,20 +36,6 @@ pub enum Section {
     About,
 }
 
-impl Section {
-    pub const ALL: [Self; 9] = [
-        Self::General,
-        Self::Appearance,
-        Self::Providers,
-        Self::AgentTools,
-        Self::Instructions,
-        Self::Resources,
-        Self::Mcp,
-        Self::Phone,
-        Self::About,
-    ];
-}
-
 pub struct SettingsPage {
     pub section: Section,
     pub settings: Option<Settings>,

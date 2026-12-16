@@ -47,8 +47,8 @@ pub fn composer(source: String) -> TextEdit {
     let mut marks = Vec::new();
     let mut text = String::new();
     let mut from = 0;
-    for (event, range) in pulldown_cmark::Parser::new(&source).into_offset_iter() {
-        if let pulldown_cmark::Event::Code(path) = event
+    for (event, range) in rune_markdown::Parser::new(&source).into_offset_iter() {
+        if let rune_markdown::Event::Code(path) = event
             && source[..range.start].ends_with('@')
             && !name(&path).is_empty()
         {
@@ -57,7 +57,7 @@ pub fn composer(source: String) -> TextEdit {
             text.push_str(name(&path));
             marks.push(MarkRange::new(
                 start..text.len(),
-                Mark::Pill(path.into_string()),
+                Mark::Pill(path.into_owned()),
             ));
             from = range.end;
         }

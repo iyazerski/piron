@@ -81,7 +81,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-speech = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-avf-audio", "SFSpeechRecognitionMetadata", "SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFSpeechRecognizer", "SFTranscription"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 plist = { version = "1", default-features = false, features = ["serde"] }
-pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 semver = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
@@ -89,10 +89,11 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 ring = "0.17"
 # The windows. Rune is pre-release and changes often: keep one tested revision.
 # The theme supplies fonts. Skip media playback, PDF previews and web features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90", default-features = false, features = ["accessibility", "hunspell", "metal-backend", "png", "svg", "wayland-csd-title", "x11"] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90", default-features = false, features = ["markdown", "syntax"] }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "84783b6766a57153a86cab94a1f9f152345113e8", default-features = false, features = ["accessibility", "hunspell", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "wayland-csd-title", "x11"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "84783b6766a57153a86cab94a1f9f152345113e8", default-features = false, features = ["markdown", "syntax"] }
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "84783b6766a57153a86cab94a1f9f152345113e8" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "84783b6766a57153a86cab94a1f9f152345113e8" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "84783b6766a57153a86cab94a1f9f152345113e8" }
 # With only `ring` enabled, rustls picks its crypto provider on its own;
 # tokio-tungstenite leaves that to the app.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
@@ -105,22 +106,13 @@ toml = { version = "1", default-features = false, features = ["parse", "serde", 
 unicode-segmentation = "1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
-walkdir = "2"
+walkdir = "3"
 web-push-native = { version = "0.6", default-features = false }
 webauthn-rs = "0.6"
 webpki-root-certs = "1"
 which = "8"
 windows-icons = "0.4"
 windows-sys = { version = "0.101", features = ["Win32_System_Threading"] }
-
-# Cargo does not inherit Rune's patches. Keep them at the same revision as Rune.
-[patch.crates-io]
-naga = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
-wgpu = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "ddd39dfca1b6b40923ff4bad1cfa2cbf3711dc90" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

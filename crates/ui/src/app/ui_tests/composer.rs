@@ -372,6 +372,18 @@ fn file_mentions_keep_the_selected_path_through_editing_and_send() {
     let field = &ui.state.chat().unwrap().composer;
     assert_eq!(field.text, "Check main file.rs $review ");
     assert_eq!(field.pills().next().unwrap().1, "src/main file.rs");
+
+    let [x, y, w, h] = by_key(&ui.elements(), "composer").unwrap().rect;
+    ui.pointer_move(x + 75.0, y + h / 2.0);
+    settle(&mut ui);
+    assert_eq!(
+        by_key(&ui.elements(), "composer").unwrap().help.as_deref(),
+        Some("src/main file.rs")
+    );
+    ui.pointer_move(x + w - 1.0, y + h / 2.0);
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "composer").unwrap().help.is_none());
+
     ui.key(rune::Key::Enter.into());
     settle(&mut ui);
     let pending = &ui.state.chat().unwrap().existing().unwrap().pending;

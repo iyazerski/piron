@@ -8,7 +8,7 @@ const PROVIDERS = [
 ];
 
 const src = await Bun.file(process.argv[2]).text();
-const bodies = new Map([...src.matchAll(/const (BODY_\w+): &str = r##"([\s\S]*?)"##/g)].map(m => [m[1], m[2]]));
+const bodies = new Map([...src.matchAll(/static_body!\((BODY_\w+), br##"([\s\S]*?)"##\);/g)].map(m => [m[1], m[2]]));
 const marks: Record<string, [number, string]> = {};
 for (const m of src.matchAll(/static \w+: Icon =\s*Icon \{\s*name: "([^"]*)",\s*view: ([\d.]+),\s*body: (?:r##"([\s\S]*?)"##|(BODY_\w+))/g)) {
   const body = m[3] ?? bodies.get(m[4]);

@@ -8,8 +8,9 @@ function bootMac(phone) {
 }
 
 test("changed files opens the selected folded diff, not a matching basename", async () => {
-  const patch = ["src/lib.rs", "tests/lib.rs"].map(path =>
-    `diff --git a/${path} b/${path}\n@@ -0,0 +1,401 @@\n${"+line\n".repeat(401)}`).join("");
+  const patch = "diff --git a/src/lib.rs b/src/lib.rs\n@@ -1,401 +0,0 @@\n" + "-line\n".repeat(401)
+    + "diff --git a/tests/lib.rs b/tests/lib.rs\n@@ -1 +1,400 @@\n-old\n" + "+line\n".repeat(400)
+    + "diff --git a/new.txt b/new.txt\n@@ -0,0 +1 @@\n+added\n";
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test/changes/1",
     fetch: async (path, options, { openCall, reply }) => {
@@ -26,7 +27,13 @@ test("changed files opens the selected folded diff, not a matching basename", as
     expect(second.open).toBe(false);
     document.querySelector('[aria-label="Show changed files"]').click();
     expect([...document.querySelectorAll(".sheet summary")].map(el => el.textContent)).toEqual(["src", "tests"]);
-    document.querySelector('[aria-label="tests/lib.rs"]').click();
+    const target = document.querySelector('[aria-label="tests/lib.rs"]');
+    expect(target.querySelector(".plus").textContent).toBe("+400");
+    expect(target.querySelector(".minus").textContent).toBe("−1");
+    expect(document.querySelector('[aria-label="src/lib.rs"] .plus')).toBeNull();
+    expect(document.querySelector('[aria-label="new.txt"] .minus')).toBeNull();
+    expect(first.querySelector(".plus")).toBeNull();
+    target.click();
     expect(first.open).toBe(false);
     expect(second.open).toBe(true);
     expect(second.querySelectorAll(".dl")).toHaveLength(401);

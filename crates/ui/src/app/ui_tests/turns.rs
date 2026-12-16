@@ -358,7 +358,7 @@ fn changed_files_jump_to_a_folded_diff_in_patch_order() {
         ui.state.engine_up = true;
         let mut chat = Existing::new("test".into(), None);
         let patch = format!(
-            "diff --git a/README b/README\n@@ -0,0 +1,80 @@\n{}diff --git a/src/lib.rs b/src/lib.rs\n@@ -0,0 +1,1 @@\n+target_line\n",
+            "diff --git a/README b/README\n@@ -0,0 +1,80 @@\n{}diff --git a/src/lib.rs b/src/lib.rs\n@@ -1,2 +1,1 @@\n-old\n-obsolete\n+target_line\n",
             "+context\n".repeat(80)
         );
         let mut page = DiffPage::new(&patch, false);
@@ -374,8 +374,12 @@ fn changed_files_jump_to_a_folded_diff_in_patch_order() {
         if window == Window::Quick {
             click_label(&mut ui, "Show changed files");
         }
+        let elements = ui.elements();
+        assert!(has_text(&elements, "+1") && has_text(&elements, "−2"));
+        assert!(!has_text(&elements, "−0"));
         click_text(&mut ui, "src");
         assert!(!has_text(&ui.elements(), "lib.rs"));
+        assert!(!has_text(&ui.elements(), "−2"));
         click_text(&mut ui, "src");
         click_text(&mut ui, "lib.rs");
         let elements = ui.elements();

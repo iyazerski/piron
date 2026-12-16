@@ -144,10 +144,16 @@ pub enum Changes {
     Failed(String),
 }
 
+pub struct ChangedFile {
+    pub index: usize,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
 #[derive(Default)]
 pub struct DiffPage {
     pub diff: DiffState,
-    pub files: TreeModel<FileNode<usize>>,
+    pub files: TreeModel<FileNode<ChangedFile>>,
     pub show_files: Option<bool>,
     pub truncated: bool,
 }
@@ -158,12 +164,15 @@ impl DiffPage {
         diff.set_wrap(true);
 
         // The tree sorts by name, but navigation uses the original patch order.
-        let mut files = FileTree::new().key("changed-files").build(
-            diff.files()
-                .iter()
-                .enumerate()
-                .map(|(index, file)| (file.path(), index)),
-        );
+        let entries = diff.files().iter().enumerate().map(|(index, file)| {
+            let entry = ChangedFile {
+                index,
+                additions: file.additions() as u32,
+                deletions: file.deletions() as u32,
+            };
+            (file.path(), entry)
+        });
+        let mut files = FileTree::new().key("changed-files").build(entries);
         files.expand_all();
         Self {
             diff,

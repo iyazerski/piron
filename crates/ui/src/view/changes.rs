@@ -174,7 +174,7 @@ pub fn page(s: &State, chat: &Existing, changes: &Changes, k: &Kit, width: f32) 
             if expanded && wide {
                 panes = panes.child(
                     file_tree(s, k)
-                        .w(252.0)
+                        .w(280.0)
                         .h_full()
                         .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_muted),
                 );
@@ -193,18 +193,20 @@ fn file_tree(s: &State, k: &Kit) -> El {
     )
     .name("Changed files")
     .row(|node, row| {
-        let icon = match row.expanded {
-            Some(open) => file_icons::folder(&node.path, open),
-            None => file_icons::file(&node.path),
-        };
-        TreeItem::new(&node.name).icon(icon)
+        let item = TreeItem::new(&node.name);
+        match &node.data {
+            Some(file) => item
+                .icon(file_icons::file(&node.path))
+                .changes(file.additions, file.deletions),
+            None => item.icon(file_icons::folder(&node.path, row.expanded == Some(true))),
+        }
     })
     .scroll_bar(true)
     .on_select(|s, path, tx| {
         let page = s.diff_page_mut();
-        if let Some(index) = page.files.get(path).and_then(|node| node.data) {
-            page.diff.set_collapsed(index, false);
-            page.diff.scroll_to_file(index, tx);
+        if let Some(file) = page.files.get(path).and_then(|node| node.data.as_ref()) {
+            page.diff.set_collapsed(file.index, false);
+            page.diff.scroll_to_file(file.index, tx);
         }
     })
     .build(s, k);

@@ -54,6 +54,13 @@ function parsePatch(patch) {
 
 const FOLD_LINES = 400;
 
+function fileStats({ additions, deletions }) {
+  return [
+    additions > 0 && h("span", { class: "plus" }, `+${additions}`),
+    deletions > 0 && h("span", { class: "minus" }, `−${deletions}`),
+  ];
+}
+
 function diffFile(file) {
   const body = h("div", { class: "dbody" });
   const fill = () => {
@@ -75,12 +82,12 @@ function diffFile(file) {
   const slash = file.path.lastIndexOf("/");
   const head = h("summary", {}, icon("chevDown", "chev"), fileIcon(file.path),
     h("span", { class: "path" }, slash >= 0 ? h("span", { class: "dir" }, file.path.slice(0, slash + 1)) : null, file.path.slice(slash + 1)),
-    h("span", { class: "plus" }, `+${file.additions}`), h("span", { class: "minus" }, `−${file.deletions}`));
+    fileStats(file));
   const el = h("details", { class: "dfile" }, head, body);
   el.addEventListener("toggle", () => el.open && fill());
   el.open = file.lines <= FOLD_LINES;
   return {
-    el, path: file.path,
+    el, path: file.path, additions: file.additions, deletions: file.deletions,
     reveal() {
       el.open = true;
       fill();
@@ -110,7 +117,7 @@ function changedFiles(files) {
       parent.append(h("button", {
         "aria-label": file.path,
         onclick: () => { close(); file.reveal(); },
-      }, fileIcon(file.path), name));
+      }, fileIcon(file.path), h("span", { class: "name" }, name), fileStats(file)));
     }
     return [h("h2", {}, "Changed files"), tree];
   });

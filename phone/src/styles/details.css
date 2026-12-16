@@ -31,6 +31,8 @@
   font-size: 15px; text-align: left; overflow-wrap: anywhere; cursor: pointer;
 }
 .dtree button { width: 100%; }
+.dtree .name { flex: 1; min-width: 0; }
+.dtree .plus, .dtree .minus { flex: none; }
 .dtree summary { list-style: none; color: var(--secondary); margin-left: -16px; }
 .dtree summary::-webkit-details-marker { display: none; }
 .dtree details:not([open]) > summary .i { transform: rotate(-90deg); }

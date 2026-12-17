@@ -40,7 +40,9 @@ fn context_window(page: &SettingsPage, k: &Kit) -> El {
     wide_row(
         k,
         "Context window limit",
-        Some("Only limits larger windows. Clear the field to use each model’s default."),
+        Some(
+            "Sets the window for custom models and caps built-in models. Clear to use pi’s settings.",
+        ),
         field.build(k),
     )
 }

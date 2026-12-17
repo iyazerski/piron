@@ -1,4 +1,5 @@
 use std::io::ErrorKind;
+use std::num::NonZeroU32;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -8,7 +9,7 @@ use anyhow::Result;
 use tokio::sync::{Mutex, watch};
 use tokio::time::Instant;
 
-use crate::Pi;
+use crate::{Options, Pi};
 
 const FRESH: Duration = Duration::from_mins(10);
 
@@ -25,21 +26,37 @@ pub struct Catalog {
     program: PathBuf,
     /// Use a folder without project settings when discovering global models.
     cwd: PathBuf,
+    extensions: PathBuf,
     grace: Duration,
     /// Concurrent catalog requests share one pi process.
-    cached: Mutex<Option<(Instant, Sources, Available)>>,
+    cached: Mutex<Option<Cached>>,
     files: [PathBuf; 3],
     observed: StdMutex<Sources>,
     changes: watch::Sender<u64>,
 }
 
+#[derive(Debug)]
+struct Cached {
+    at: Instant,
+    sources: Sources,
+    limit: Option<NonZeroU32>,
+    available: Available,
+}
+
 impl Catalog {
-    pub fn new(program: PathBuf, cwd: PathBuf, agent: &Path, grace: Duration) -> Result<Self> {
+    pub fn new(
+        program: PathBuf,
+        cwd: PathBuf,
+        agent: &Path,
+        extensions: PathBuf,
+        grace: Duration,
+    ) -> Result<Self> {
         let files = ["auth.json", "models.json", "settings.json"].map(|name| agent.join(name));
         let observed = Sources::read(&files)?;
         Ok(Self {
             program,
             cwd,
+            extensions,
             grace,
             cached: Mutex::new(None),
             files,
@@ -71,27 +88,34 @@ impl Catalog {
         self.files.iter().any(|file| file == path)
     }
 
-    pub async fn available(&self) -> Result<Available> {
+    pub async fn available(&self, limit: Option<NonZeroU32>) -> Result<Available> {
         let mut cached = self.cached.lock().await;
         let sources = self.sources()?;
-        if let Some((at, saved, fetched)) = &*cached
-            && *saved == sources
-            && at.elapsed() < FRESH
+        if let Some(saved) = &*cached
+            && saved.sources == sources
+            && saved.limit == limit
+            && saved.at.elapsed() < FRESH
         {
-            return Ok(fetched.clone());
+            return Ok(saved.available.clone());
         }
-        let fetched = Pi::models(&self.program, &self.cwd, self.grace).await?;
-        *cached = Some((Instant::now(), sources, fetched.clone()));
-        Ok(fetched)
-    }
-
-    pub async fn find(&self, id: &str) -> Result<Option<Model>> {
-        let available = self.available().await?;
-        Ok(available
-            .models
-            .iter()
-            .find(|model| model.id == id)
-            .cloned())
+        // Use the same window policy for idle chats as for a live pi.
+        let mut options = Options::probe(&self.program, &self.cwd);
+        if let Some(limit) = limit {
+            options
+                .extensions
+                .push(self.extensions.join("context-window.js"));
+            options
+                .env
+                .push(("PIRON_CONTEXT_WINDOW_LIMIT".to_owned(), limit.to_string()));
+        }
+        let available = Pi::models(&options, self.grace).await?;
+        *cached = Some(Cached {
+            at: Instant::now(),
+            sources,
+            limit,
+            available: available.clone(),
+        });
+        Ok(available)
     }
 }
 
@@ -100,6 +124,12 @@ pub struct Available {
     pub reasoning: String,
     pub models: Arc<Vec<Model>>,
     pub default: Option<String>,
+}
+
+impl Available {
+    pub fn find(&self, id: &str) -> Option<&Model> {
+        self.models.iter().find(|model| model.id == id)
+    }
 }
 
 /// File identities and write times, without keeping credentials in memory.

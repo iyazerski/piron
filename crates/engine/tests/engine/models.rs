@@ -6,6 +6,48 @@ use serde_json::json;
 use super::{all_exited, append, engine, git, last_prompt, tool, until};
 
 #[tokio::test(flavor = "multi_thread")]
+async fn piron_sets_custom_windows_even_when_pi_configures_a_smaller_size() {
+    let dir = tempfile::tempdir().unwrap();
+    // Like pi, accept comments and trailing commas without treating a URL as a comment.
+    let config = r#"{"providers":{"proxy":{
+        "baseUrl":"http://127.0.0.1:1/v1", "api":"openai-completions", "apiKey":"test",
+        "models":[
+            {"id":"deep"}, // pi defaults to 128k
+            {"id":"quick", "contextWindow":64000},
+            {"id":"wide", "contextWindow":1000000},
+        ]
+    }}}"#;
+    std::fs::write(dir.path().join("models.json"), config).unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let id = engine.create(dir.path()).await.unwrap();
+    let pick = |model| engine.set_model(&id, Some(model), None);
+
+    let models = engine.models().await.unwrap();
+    for model in ["proxy/deep", "proxy/quick", "proxy/wide"] {
+        assert_eq!(models.find(model).unwrap().context_window, Some(300_000));
+        assert_eq!(pick(model).await.unwrap().context_window, Some(300_000));
+    }
+    assert_eq!(
+        pick("faux/quick").await.unwrap().context_window,
+        Some(100_000)
+    );
+
+    tool(&engine, "set_settings", json!({"contextWindowLimit": null}))
+        .await
+        .unwrap();
+    let models = engine.models().await.unwrap();
+    for (model, size) in [
+        ("proxy/deep", 128_000),
+        ("proxy/quick", 64_000),
+        ("proxy/wide", 1_000_000),
+    ] {
+        assert_eq!(models.find(model).unwrap().context_window, Some(size));
+        assert_eq!(pick(model).await.unwrap().context_window, Some(size));
+    }
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path(), Duration::from_secs(60)).await;

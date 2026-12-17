@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::models::{Available, Model};
 use crate::skills::Skill;
-use crate::{Image, Pi, Spent};
+use crate::{Image, Options, Pi, Spent};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composer {
@@ -90,12 +90,12 @@ impl Pi {
         })
     }
 
-    pub(crate) async fn models(program: &Path, cwd: &Path, grace: Duration) -> Result<Available> {
+    pub(crate) async fn models(options: &Options, grace: Duration) -> Result<Available> {
         let commands = vec![
             json!({"type": "get_available_models"}),
             json!({"type": "get_state"}),
         ];
-        let answers = Pi::ask_all(program, cwd, grace, commands)
+        let answers = Pi::ask_all(options, grace, commands)
             .await
             .context("listing pi's models")?;
         let models = answers[0]["models"]

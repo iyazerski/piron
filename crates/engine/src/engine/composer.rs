@@ -10,7 +10,10 @@ use piron_pi::skills::Skill;
 
 impl Engine {
     pub async fn models(&self) -> Result<Available> {
-        self.0.catalog.available().await
+        self.0
+            .catalog
+            .available(self.settings().context_window_limit)
+            .await
     }
 
     pub fn subscribe_models(&self) -> watch::Receiver<u64> {
@@ -71,14 +74,12 @@ impl Engine {
         }
         let mut composer = saved.unwrap_or_default();
         if let Some(model) = &composer.model {
-            let found = self.0.catalog.find(model).await.unwrap_or_else(|e| {
-                eprintln!("chat {id}: finding its context window: {e:#}");
-                None
-            });
-            let limit = self.settings().context_window_limit;
-            composer.context_window = found
-                .and_then(|model| model.context_window)
-                .map(|window| limit.map_or(window, |cap| window.min(u64::from(cap.get()))));
+            match self.models().await {
+                Ok(models) => {
+                    composer.context_window = models.find(model).and_then(|m| m.context_window);
+                }
+                Err(e) => eprintln!("chat {id}: finding its context window: {e:#}"),
+            }
         }
         Ok(composer)
     }

@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -22,57 +22,8 @@
   <meta name="twitter:description" content="Piron is a lightweight ADE for coding with agents. Pick your favorite model and switch anytime, even mid-chat. Free and open source for macOS, Linux, and Windows.">
   <meta name="twitter:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
 
+  <link rel="stylesheet" href="base.css">
   <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #ffffff;
-      --surface: #f7f8fa;
-      --text: #14171d;
-      --muted: #575f6d;
-      --line: #e4e7ec;
-      --accent: #2563eb;
-      --accent-hover: #1d4ed8;
-      --code-bg: #ffffff;
-      --dl-btn-bg: #eef0f4;
-      --dl-btn-hover: #e2e6ed;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0f1115;
-        --surface: #151820;
-        --text: #eceef2;
-        --muted: #98a0ae;
-        --line: #232732;
-        --accent: #60a5fa;
-        --accent-hover: #93c5fd;
-        --code-bg: #0c0e13;
-        --dl-btn-bg: #1c202a;
-        --dl-btn-hover: #252a36;
-      }
-    }
-
-    * { box-sizing: border-box; }
-
-    html { scroll-behavior: smooth; }
-
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 16px;
-      line-height: 1.6;
-      color: var(--text);
-      background: var(--bg);
-      -webkit-font-smoothing: antialiased;
-    }
-
-    a {
-      color: var(--accent);
-      text-decoration-thickness: 1px;
-      text-underline-offset: 2px;
-    }
-    a:hover { color: var(--accent-hover); }
-
     kbd {
       padding: 1px 6px;
       border: 1px solid var(--line);
@@ -82,49 +33,6 @@
       font-size: 0.88em;
       white-space: nowrap;
     }
-
-    .wrap {
-      max-width: 980px;
-      margin-inline: auto;
-      padding-inline: 24px;
-    }
-
-    /* Header */
-    header .wrap {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 68px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 17px;
-      letter-spacing: -0.01em;
-      color: var(--text);
-      text-decoration: none;
-    }
-    .brand:hover { color: var(--text); }
-    .brand img { display: block; border-radius: 6px; }
-
-    header nav {
-      display: flex;
-      align-items: center;
-      gap: 24px;
-    }
-    header nav a {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      color: var(--muted);
-      font-size: 14.5px;
-      font-weight: 500;
-      text-decoration: none;
-    }
-    header nav a:hover { color: var(--text); }
 
     /* Hero */
     .hero {
@@ -252,22 +160,48 @@
       border-top: 1px solid var(--line);
     }
 
-    h2 {
-      margin: 0 0 12px;
-      font-size: clamp(1.45rem, 2.6vw, 1.85rem);
-      font-weight: 700;
-      line-height: 1.2;
-      letter-spacing: -0.02em;
-    }
-
-    p { margin: 0; }
-
     .section-intro {
       max-width: 58ch;
       color: var(--muted);
       font-size: 16.5px;
       line-height: 1.55;
     }
+
+    /* A run from the tool routing article */
+    .routing-link {
+      display: inline-block;
+      margin-top: 16px;
+      font-weight: 600;
+    }
+    .trace {
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 4px 20px;
+    }
+    .trace > div {
+      padding: 14px 0;
+      display: grid;
+      gap: 5px;
+    }
+    .trace > div + div { border-top: 1px solid var(--line); }
+    .trace dt {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .trace dd {
+      display: flex;
+      gap: 8px;
+      align-items: baseline;
+      margin: 0;
+      font: 13px/1.6 ui-monospace, monospace;
+    }
+    .trace .verb { width: 4ch; color: var(--accent); }
+    .trace .status { margin-left: auto; font-weight: 600; }
+    .trace .failed { color: light-dark(#b42318, #ff938c); }
+    .trace .passed { color: light-dark(#13734a, #68d59c); }
 
     /* Feature spotlights */
     #features.section {
@@ -609,32 +543,6 @@
       line-height: 1.6;
     }
 
-    /* Footer */
-    footer {
-      padding: 36px 0 48px;
-      border-top: 1px solid var(--line);
-      font-size: 14.5px;
-      color: var(--muted);
-    }
-    footer .wrap {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 12px 24px;
-    }
-    footer nav {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 20px;
-    }
-    footer a {
-      color: var(--muted);
-      text-decoration: none;
-    }
-    footer a:hover {
-      color: var(--text);
-      text-decoration: underline;
-    }
     .trademark {
       flex-basis: 100%;
       margin: 6px 0 0;
@@ -681,7 +589,7 @@
         <img src="icon.svg" alt="" width="28" height="28">
         Piron
       </a>
-      <nav>
+      <nav aria-label="Main">
         <a class="nav-section" href="#performance">Performance</a>
         <a class="nav-section" href="#features">Features</a>
         <a class="nav-section" href="#install">Install</a>
@@ -764,6 +672,30 @@
           </picture>
         </div>
         <p class="chart-note">Approximate idle usage on Apple silicon (macOS) with each app open. Piron’s figures are for the desktop app and background engine after idle pi processes shut down.</p>
+      </div>
+    </section>
+
+    <section id="tool-routing" class="section">
+      <div class="wrap spotlight">
+        <div class="spot-copy">
+          <h2>Save a round trip to the model</h2>
+          <p>
+            Tool routing helps your agent edit a file and run the tests in one script. If an edit matches two places, Piron shows the agent how to narrow it down.
+          </p>
+          <a class="routing-link" href="research/tool-routing/">How Piron routes tool calls <span aria-hidden="true">→</span></a>
+        </div>
+        <dl class="trace">
+          <div>
+            <dt>Script 1 · Find the bug</dt>
+            <dd><span class="verb">run</span> bun check.mjs <span class="status failed">Exit 3</span></dd>
+            <dd><span class="verb">read</span> double.mjs</dd>
+          </div>
+          <div>
+            <dt>Script 2 · Fix and verify</dt>
+            <dd><span class="verb">edit</span> double.mjs</dd>
+            <dd><span class="verb">run</span> bun check.mjs <span class="status passed">Passed</span></dd>
+          </div>
+        </dl>
       </div>
     </section>
 
@@ -928,7 +860,7 @@
           <details>
             <summary>What are the optional agent tools in Settings?</summary>
             <div class="faq-body">
-              <p>Piron can load extensions into the pi chats it starts: <strong>Tool routing</strong> steers agents to the right tool, <strong>Background jobs</strong> runs long commands without blocking a turn and can notify you or resume the chat when they finish, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
+              <p>Piron can load extensions into the pi chats it starts: <a href="research/tool-routing/">Tool routing</a> helps agents group related calls and recover from failed edits, <strong>Background jobs</strong> runs long commands without blocking a turn and can notify you or resume the chat when they finish, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
             </div>
           </details>
 
@@ -953,7 +885,7 @@
   <footer>
     <div class="wrap">
       <span>Made by <a href="https://github.com/iyazerski">Ihar Yazerski</a></span>
-      <nav>
+      <nav aria-label="Footer">
         <a href="https://github.com/iyazerski/piron">GitHub</a>
         <a href="https://github.com/iyazerski/piron/releases">Releases</a>
         <a href="https://github.com/iyazerski/piron/issues">Report a bug</a>

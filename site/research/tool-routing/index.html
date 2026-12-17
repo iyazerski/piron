@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Four tool calls, two scripts: how Piron routes tool calls</title>
+  <meta name="description" content="Follow a real bug fix through Piron’s tool routing, from a failing check to a verified edit. See what the model gets, when hints appear, and what changed in the prompt.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../icon.png">
+  <link rel="canonical" href="https://iyazerski.github.io/piron/research/tool-routing/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Four tool calls, two scripts">
+  <meta property="og:description" content="How Piron routes shell commands, groups related work, and gives coding agents hints when something goes wrong.">
+  <meta property="og:url" content="https://iyazerski.github.io/piron/research/tool-routing/">
+  <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../../base.css">
+  <style>
+    article {
+      max-width: 700px;
+      margin: 0 auto;
+      padding-block: clamp(32px, 6vw, 72px) 80px;
+      font-size: 17px;
+      line-height: 1.7;
+    }
+    .meta, figcaption, .note {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .meta, .script-label { font-weight: 600; }
+    h1 {
+      font-size: clamp(2.25rem, 5vw, 3.25rem);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      margin: 14px 0 20px;
+      text-wrap: balance;
+    }
+    .lead {
+      color: var(--muted);
+      font-size: clamp(1.15rem, 2.4vw, 1.35rem);
+      line-height: 1.5;
+      margin-bottom: 36px;
+      text-wrap: pretty;
+    }
+    h2 { margin-top: 48px; text-wrap: balance; }
+    article p + p { margin-top: 16px; }
+    code { font: 0.9em ui-monospace, monospace; }
+    p code { overflow-wrap: anywhere; }
+    figure { margin: 24px 0; }
+    .script {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .script-label, .result {
+      background: var(--surface);
+      padding: 10px 18px;
+      font-size: 14px;
+    }
+    .script-label { border-bottom: 1px solid var(--line); }
+    .script-label span { color: var(--accent); margin-right: 10px; }
+    .result { border-top: 1px solid var(--line); color: var(--muted); }
+    pre {
+      margin: 0;
+      padding: 18px;
+      background: var(--code-bg);
+      font-size: 16px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+    }
+    pre b { color: var(--accent); font-weight: 500; }
+    blockquote {
+      margin: 20px 0;
+      border-left: 3px solid var(--accent);
+      padding: 4px 0 4px 18px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: clamp(13px, 2.2vw, 16px);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    th, td { padding: 10px 4px; border-bottom: 1px solid var(--line); }
+    th:first-child { text-align: left; }
+    tbody th { font-weight: 400; }
+    tfoot { font-weight: 650; }
+    tfoot td:last-child { color: var(--accent); }
+    table + figcaption { margin-top: 12px; }
+    .note { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 24px; }
+    @media (max-width: 480px) {
+      .wrap { padding-inline: 18px; }
+      article { font-size: 16px; }
+      pre { font-size: 14px; padding: 14px 12px; }
+      .script-label, .result { padding-inline: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../icon.svg" alt="" width="28" height="28">
+        Piron
+      </a>
+      <nav aria-label="Main">
+        <a href="../../#install">Install</a>
+        <a href="https://github.com/iyazerski/piron">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <article>
+      <p class="meta">Tool routing · Piron v0.6.3</p>
+      <h1>Four tool calls, two scripts</h1>
+      <p class="lead">Once an agent has picked a fix, why ask the model again just to run the test?</p>
+
+      <p><a href="../../">Piron</a> runs on <a href="https://pi.dev">pi</a>, an open-source coding agent. In pi’s default parallel mode, two tool calls in the same reply can run at the same time. That’s useful for reading unrelated files. It’s a problem if a test starts before the edit it’s meant to check.</p>
+      <p>The agent could send the edit result back to the model and wait for it to request the test. Or the model could write both steps in a short script, using pi’s built-in JavaScript sandbox, <strong>Codemode</strong>. Piron guides shell commands through that sandbox and gives the model specific hints when a step fails.</p>
+
+      <h2>A bug fix, one decision at a time</h2>
+      <p>We gave GPT-6.3 Astra a small project with a broken function called <code>double</code>. We asked it to fix the function and report the initial check’s exit code and the final check’s output. We didn’t tell it which tools to use.</p>
+      <p>Here are the two scripts it wrote, formatted for readability.</p>
+
+      <figure class="script">
+        <figcaption class="script-label"><span>01</span> Run the check and inspect the failure</figcaption>
+        <pre><code>try {
+  return <b>await sh</b>("bun check.mjs")
+} catch (e) {
+  return [
+    e.exit_code,
+    e.output,
+    <b>await tools.read</b>({
+      path: "double.mjs",
+      offset: null,
+      limit: null
+    })
+  ]
+}</code></pre>
+        <div class="result">Exit 3 · Expected <code>12</code> for <code>double(6)</code>. The function returned <code>8</code>.</div>
+      </figure>
+
+      <p>The script caught the error and read the file. The model got the exit code, the diagnostic and the implementation together. The function added two instead of doubling its input. Now the model could choose the fix.</p>
+
+      <figure class="script">
+        <figcaption class="script-label"><span>02</span> Apply the fix and verify it</figcaption>
+        <pre><code><b>await tools.edit</b>({
+  path: "double.mjs",
+  edits: [{
+    oldText: "n + 2",
+    newText: "n * 2"
+  }]
+})
+return <b>await sh</b>("bun check.mjs")</code></pre>
+        <div class="result">Exit 0 · <code>double ok</code></div>
+      </figure>
+
+      <p>The second script waits for the edit to succeed. If the text no longer matches, the edit throws and the check never starts. Here it passed. The agent reported <code>3</code> and <code>double ok</code>.</p>
+      <p>The model made two requests for tools, then gave its final answer. Doing the same four operations one at a time would take four requests for tools. That’s one example, not an average. Pi could already run these steps together.</p>
+
+      <h2>One way to ask for a shell command</h2>
+      <p>With both Bash and Codemode active, pi normally offers the model two ways to run a command: call Bash directly or call it from JavaScript. Piron removes the direct Bash entry from the request and shows the model a shortcut inside Codemode: <code>return await sh("git status")</code>.</p>
+      <p><code>sh()</code> returns text on success. A nonzero exit throws an error with the exit code and output, as in the first script. This matters when steps depend on each other. A failed build can stop the script before it tries to package anything.</p>
+      <p>The agent can still call <code>read</code>, <code>edit</code> and <code>write</code> directly. In an earlier run of the same task, the model used <code>cat</code> and <code>sed</code> inside the shell instead. That worked, but it skipped pi’s checks for ambiguous edits. We added a short prompt asking the agent to prefer file tools. It’s a preference, not a restriction. If Codemode is off, Bash stays available directly.</p>
+
+      <h2>Hints when something goes wrong</h2>
+      <p>Imagine the same fix in a larger file where <code>n + 2</code> appears twice. Pi rejects an ambiguous replacement. Piron adds this hint to the result:</p>
+      <blockquote>Include a nearby unique line in both <code>oldText</code> and <code>newText</code> to select the intended occurrence.</blockquote>
+      <p>For example, the agent could match <code>const double = n =&gt; n + 2</code> instead of just <code>n + 2</code>. A missing match gets different advice: reread the affected region. Overlapping replacements get a suggestion to combine them. The model sees each hint alongside the error, so the system prompt doesn’t need a troubleshooting guide for every possible edit.</p>
+      <p>Some mistakes are worth catching earlier. If a reply asks to write a file and read the same path in parallel, Piron blocks the read and explains how to order the steps. With Background jobs enabled, Piron blocks a foreground <code>gh run watch</code> and suggests starting a background job instead.</p>
+      <p>If a long result gets cut off, the agent can read just the missing lines from pi’s saved output instead of running the command again. General reminders about parallel calls and large output get less frequent when they repeat. Edit recovery hints stay attached to each matching failure. When a tool runs inside a script, Piron puts its hint on the script result so the model can see it.</p>
+
+      <h2>What stays visible</h2>
+      <p>A script can filter a long build log before returning it to the model. You can still expand the Codemode row in Piron to see which commands ran, which files the agent edited and which steps failed. For a script that makes no tool calls, Piron shows the original JavaScript.</p>
+      <p>Underneath, <code>sh()</code> calls pi’s own Bash tool. The usual validation, extension hooks and cancellation still apply. Hiding a tool from the prompt changes what the model sees, not what the shell can do. Piron adds no separate shell or persistent JavaScript process.</p>
+
+      <h2>What changed in the prompt?</h2>
+      <p>For a separate size comparison, we opened the Piron repository and captured the first request pi built with each release. We counted the instructions and the tool definitions separately. Most of the difference came from removing the standalone Bash definition.</p>
+      <figure>
+        <table aria-label="Estimated tokens in the fixed parts of one request">
+          <thead>
+            <tr><th scope="col">Tokens</th><th scope="col">v0.6.2</th><th scope="col">v0.6.3</th><th scope="col">Change</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">System prompt</th><td>2,099</td><td>2,062</td><td>−37</td></tr>
+            <tr><th scope="row">Tool definitions</th><td>1,488</td><td>1,320</td><td>−168</td></tr>
+          </tbody>
+          <tfoot>
+            <tr><th scope="row">Total</th><td>3,587</td><td>3,382</td><td>−205</td></tr>
+          </tfoot>
+        </table>
+        <figcaption>Pi 1.10.0, GPT-6.3 Astra via OpenAI Codex. Both requests included the same project instructions, skills, background jobs, web access, review and GUI tools. We counted the rendered text and serialized tool definitions with <code>o200k_base</code>. These are estimates, not provider billing records.</figcaption>
+      </figure>
+      <p>That’s <strong>5.7% fewer tokens in the fixed part of this request</strong>. It doesn’t tell us how much a task costs. Providers cache prompts, models choose different actions, and even a simple command now goes through a JavaScript sandbox. We haven’t measured the effect on task success, total cost or elapsed time across models.</p>
+
+      <h2>Try it in your own chat</h2>
+      <p>Tool routing is on by default in Piron. You’ll find the switch under <strong>Settings → Tools</strong>. With pi’s built-in Bash and Codemode active, start a new chat. Ask the agent to fix a failing check, then expand the tool calls. Look for where the agent waits for the model and where it can keep going on its own.</p>
+      <p>For a closer look, our <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/scripts/tool-stats.ts">local analysis script</a> reads pi’s session files to count rereads, repeated truncations and edit recoveries by model. Piron doesn’t collect these statistics from users. Your prompts and tool results still go to the model provider you choose.</p>
+
+      <aside class="note">
+        <p><strong>Related work.</strong> <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> studied failed runs and replaced pi’s core tools and prompt. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> lets models reuse functions and data in a persistent runtime. Piron keeps pi’s sandbox and uses its existing tools.</p>
+        <p><strong>Source.</strong> <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-routing.ts">Tool routing</a> · <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-hints.ts">Hints</a> · <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-results.ts">Result formatting</a></p>
+      </aside>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <a href="../../">← Back to Piron</a>
+      <nav aria-label="Footer">
+        <a href="https://github.com/iyazerski/piron">GitHub</a>
+        <a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">Privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -32,8 +32,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	let ui: ExtensionContext["ui"];
-	pi.on("session_start", (_, ctx) => {
+	pi.on("session_start", async (_, ctx) => {
 		ui = ctx.ui;
+		// Provider registration refreshes the catalog in the background. Settle it
+		// before the context-window extension adjusts the models in that catalog.
+		await ctx.modelRegistry.refresh({ allowNetwork: false });
 	});
 
 	const respond: FauxResponseFactory = async (context, options, _, model) => {

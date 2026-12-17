@@ -14,7 +14,35 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: paths
+        name: Check for site and docs only
+        run: |
+          # Compare the PR merge commit to its base. Check both sides of renames.
+          git diff --no-renames --name-only -z HEAD^ HEAD > "$RUNNER_TEMP/paths"
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              site/icon.svg) exit 0 ;; # Embedded in the desktop app.
+              site/*|assets/captures/*|README.md|docs/*) ;;
+              scripts/social-preview.html|scripts/readme-hero.html|scripts/resources-chart.html) ;;
+              *) exit 0 ;;
+            esac
+          done < "$RUNNER_TEMP/paths"
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+
   checks:
+    needs: changes
+    # Manual runs and failed path checks still run the full suite.
+    if: &run-ci ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -49,6 +77,8 @@ jobs:
 
   # The relay builder pins its own Rust toolchain, which can lag stable.
   relay-image:
+    needs: changes
+    if: *run-ci
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -63,6 +93,8 @@ jobs:
           cache-from: type=gha
 
   linux:
+    needs: changes
+    if: *run-ci
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -85,6 +117,8 @@ jobs:
           sh scripts/test-wsl-install.sh target/debug/piron
 
   macos:
+    needs: changes
+    if: *run-ci
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -109,6 +143,8 @@ jobs:
 
   # Windows runs only the app; its engine is the Linux one, in WSL.
   windows:
+    needs: changes
+    if: *run-ci
     runs-on: windows-2025
     timeout-minutes: 20
     steps:

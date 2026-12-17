@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Four tool calls, two scripts: how Piron routes tool calls</title>
-  <meta name="description" content="Follow a real bug fix through Piron’s tool routing, from a failing check to a verified edit. See what the model gets, when hints appear, and what changed in the prompt.">
+  <meta name="description" content="Follow a real bug fix through Piron’s tool routing, from a failing check to a verified edit. See how the agent groups tool calls and gets hints when something goes wrong.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../../icon.svg" type="image/svg+xml">
@@ -47,8 +47,21 @@
     }
     h2 { margin-top: 48px; text-wrap: balance; }
     article p + p { margin-top: 16px; }
-    code { font: 0.9em ui-monospace, monospace; }
-    p code { overflow-wrap: anywhere; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    :not(pre) > code {
+      display: inline-block;
+      max-width: 100%;
+      padding: 0.08em 0.35em;
+      border-radius: 5px;
+      background: var(--dl-btn-bg);
+      color: var(--text);
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+      vertical-align: baseline;
+    }
     figure { margin: 24px 0; }
     .script {
       border: 1px solid var(--line);
@@ -73,25 +86,16 @@
       overflow-wrap: anywhere;
       tab-size: 2;
     }
-    pre b { color: var(--accent); font-weight: 500; }
+    .keyword { color: light-dark(#a51c49, #ff8c9d); }
+    .function { color: light-dark(#6639ba, #c6a0ff); }
+    .string { color: light-dark(#11653b, #88dba9); }
+    .property { color: light-dark(#0759a5, #83bfff); }
+    .literal { color: light-dark(#92400e, #ffb978); }
     blockquote {
       margin: 20px 0;
       border-left: 3px solid var(--accent);
       padding: 4px 0 4px 18px;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: clamp(13px, 2.2vw, 16px);
-      font-variant-numeric: tabular-nums;
-      text-align: right;
-    }
-    th, td { padding: 10px 4px; border-bottom: 1px solid var(--line); }
-    th:first-child { text-align: left; }
-    tbody th { font-weight: 400; }
-    tfoot { font-weight: 650; }
-    tfoot td:last-child { color: var(--accent); }
-    table + figcaption { margin-top: 12px; }
     .note { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 24px; }
     @media (max-width: 480px) {
       .wrap { padding-inline: 18px; }
@@ -117,7 +121,7 @@
 
   <main class="wrap">
     <article>
-      <p class="meta">Tool routing · Piron v0.6.3</p>
+      <time class="meta" datetime="2026-12-17">December 17, 2026</time>
       <h1>Four tool calls, two scripts</h1>
       <p class="lead">Once an agent has picked a fix, why ask the model again just to run the test?</p>
 
@@ -130,16 +134,16 @@
 
       <figure class="script">
         <figcaption class="script-label"><span>01</span> Run the check and inspect the failure</figcaption>
-        <pre><code>try {
-  return <b>await sh</b>("bun check.mjs")
-} catch (e) {
-  return [
-    e.exit_code,
-    e.output,
-    <b>await tools.read</b>({
-      path: "double.mjs",
-      offset: null,
-      limit: null
+        <pre><code class="language-javascript"><span class="keyword">try</span> {
+  <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
+} <span class="keyword">catch</span> (e) {
+  <span class="keyword">return</span> [
+    e.<span class="property">exit_code</span>,
+    e.<span class="property">output</span>,
+    <span class="keyword">await</span> tools.<span class="function">read</span>({
+      <span class="property">path</span>: <span class="string">"double.mjs"</span>,
+      <span class="property">offset</span>: <span class="literal">null</span>,
+      <span class="property">limit</span>: <span class="literal">null</span>
     })
   ]
 }</code></pre>
@@ -150,14 +154,14 @@
 
       <figure class="script">
         <figcaption class="script-label"><span>02</span> Apply the fix and verify it</figcaption>
-        <pre><code><b>await tools.edit</b>({
-  path: "double.mjs",
-  edits: [{
-    oldText: "n + 2",
-    newText: "n * 2"
+        <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">edit</span>({
+  <span class="property">path</span>: <span class="string">"double.mjs"</span>,
+  <span class="property">edits</span>: [{
+    <span class="property">oldText</span>: <span class="string">"n + 2"</span>,
+    <span class="property">newText</span>: <span class="string">"n * 2"</span>
   }]
 })
-return <b>await sh</b>("bun check.mjs")</code></pre>
+<span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)</code></pre>
         <div class="result">Exit 0 · <code>double ok</code></div>
       </figure>
 
@@ -179,25 +183,6 @@ return <b>await sh</b>("bun check.mjs")</code></pre>
       <h2>What stays visible</h2>
       <p>A script can filter a long build log before returning it to the model. You can still expand the Codemode row in Piron to see which commands ran, which files the agent edited and which steps failed. For a script that makes no tool calls, Piron shows the original JavaScript.</p>
       <p>Underneath, <code>sh()</code> calls pi’s own Bash tool. The usual validation, extension hooks and cancellation still apply. Hiding a tool from the prompt changes what the model sees, not what the shell can do. Piron adds no separate shell or persistent JavaScript process.</p>
-
-      <h2>What changed in the prompt?</h2>
-      <p>For a separate size comparison, we opened the Piron repository and captured the first request pi built with each release. We counted the instructions and the tool definitions separately. Most of the difference came from removing the standalone Bash definition.</p>
-      <figure>
-        <table aria-label="Estimated tokens in the fixed parts of one request">
-          <thead>
-            <tr><th scope="col">Tokens</th><th scope="col">v0.6.2</th><th scope="col">v0.6.3</th><th scope="col">Change</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">System prompt</th><td>2,099</td><td>2,062</td><td>−37</td></tr>
-            <tr><th scope="row">Tool definitions</th><td>1,488</td><td>1,320</td><td>−168</td></tr>
-          </tbody>
-          <tfoot>
-            <tr><th scope="row">Total</th><td>3,587</td><td>3,382</td><td>−205</td></tr>
-          </tfoot>
-        </table>
-        <figcaption>Pi 1.10.0, GPT-6.3 Astra via OpenAI Codex. Both requests included the same project instructions, skills, background jobs, web access, review and GUI tools. We counted the rendered text and serialized tool definitions with <code>o200k_base</code>. These are estimates, not provider billing records.</figcaption>
-      </figure>
-      <p>That’s <strong>5.7% fewer tokens in the fixed part of this request</strong>. It doesn’t tell us how much a task costs. Providers cache prompts, models choose different actions, and even a simple command now goes through a JavaScript sandbox. We haven’t measured the effect on task success, total cost or elapsed time across models.</p>
 
       <h2>Try it in your own chat</h2>
       <p>Tool routing is on by default in Piron. You’ll find the switch under <strong>Settings → Tools</strong>. With pi’s built-in Bash and Codemode active, start a new chat. Ask the agent to fix a failing check, then expand the tool calls. Look for where the agent waits for the model and where it can keep going on its own.</p>

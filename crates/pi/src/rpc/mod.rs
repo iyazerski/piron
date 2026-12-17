@@ -41,6 +41,19 @@ pub struct Options {
     pub no_mcp: bool,
 }
 
+impl Options {
+    pub(crate) fn probe(program: &Path, cwd: &Path) -> Self {
+        Self {
+            program: program.to_owned(),
+            cwd: cwd.to_owned(),
+            session: Session::None,
+            extensions: Vec::new(),
+            env: Vec::new(),
+            no_mcp: false,
+        }
+    }
+}
+
 /// Dropping pi kills its process group; `stop` permits a clean exit first.
 #[derive(Debug)]
 pub struct Pi {
@@ -220,26 +233,18 @@ impl Pi {
     }
 
     async fn ask(program: &Path, cwd: &Path, grace: Duration, command: Value) -> Result<Value> {
-        let mut answers = Self::ask_all(program, cwd, grace, vec![command]).await?;
+        let mut answers =
+            Self::ask_all(&Options::probe(program, cwd), grace, vec![command]).await?;
         Ok(answers.remove(0))
     }
 
     async fn ask_all(
-        program: &Path,
-        cwd: &Path,
+        options: &Options,
         grace: Duration,
         commands: Vec<Value>,
     ) -> Result<Vec<Value>> {
-        let options = Options {
-            program: program.to_owned(),
-            cwd: cwd.to_owned(),
-            session: Session::None,
-            extensions: Vec::new(),
-            env: Vec::new(),
-            no_mcp: false,
-        };
         // Drop the receiver so queued events can't block stdout before a reply.
-        let (pi, _) = Self::start(&options)?;
+        let (pi, _) = Self::start(options)?;
         let calls = async {
             let mut answers = Vec::with_capacity(commands.len());
             for command in commands {

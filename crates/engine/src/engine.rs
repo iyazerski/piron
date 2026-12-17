@@ -253,6 +253,7 @@ impl Engine {
             config.pi.clone(),
             config.state_dir.clone(),
             agent,
+            config.extensions.clone(),
             config.grace,
         )?;
         let relay = Arc::new(Client::new(

@@ -209,7 +209,7 @@ impl Engine {
         .filter(|(new, old)| new != old)
         .filter_map(|(new, _)| new.as_ref());
         for model in changed {
-            if self.0.catalog.find(model).await?.is_none() {
+            if self.models().await?.find(model).is_none() {
                 bail!("pi has no model {model}");
             }
         }

@@ -4,6 +4,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tokio::sync::Semaphore;
 
+use crate::settings::Settings;
+
 const AT_ONCE: usize = 2;
 const TIMEOUT: Duration = Duration::from_secs(60);
 const INPUT_CHARS: usize = 2000;
@@ -35,21 +37,23 @@ Rules:
 #[derive(Debug)]
 pub struct Titler {
     program: PathBuf,
+    extensions: PathBuf,
     permits: Semaphore,
 }
 
 impl Titler {
-    pub fn new(program: PathBuf) -> Self {
+    pub fn new(program: PathBuf, extensions: PathBuf) -> Self {
         Self {
             program,
+            extensions,
             permits: Semaphore::new(AT_ONCE),
         }
     }
 
-    pub async fn title(&self, prompt: &str, model: Option<&str>) -> Result<String> {
+    pub async fn title(&self, prompt: &str, settings: &Settings) -> Result<String> {
         let _permit = self.permits.acquire().await?;
         let input: String = prompt.chars().take(INPUT_CHARS).collect();
-        let answer = self.ask(model, INSTRUCTIONS, &input).await?;
+        let answer = self.ask(settings, INSTRUCTIONS, &input).await?;
         clean(&answer).with_context(|| format!("the model answered {answer:?}"))
     }
 
@@ -58,14 +62,14 @@ impl Titler {
         &self,
         heard: &str,
         vocabulary: &[String],
-        model: Option<&str>,
+        settings: &Settings,
     ) -> Result<String> {
         let heard = heard.trim();
         if heard.is_empty() {
             bail!("there's no text to clean up");
         }
         let input = serde_json::json!({"transcript": heard, "vocabulary": vocabulary});
-        let answer = self.ask(model, DICTATION, &input.to_string()).await?;
+        let answer = self.ask(settings, DICTATION, &input.to_string()).await?;
         let text = answer.trim();
         if text.is_empty() {
             bail!("the model answered with no text");
@@ -73,10 +77,17 @@ impl Titler {
         Ok(text.to_owned())
     }
 
-    async fn ask(&self, model: Option<&str>, instructions: &str, input: &str) -> Result<String> {
+    async fn ask(&self, settings: &Settings, instructions: &str, input: &str) -> Result<String> {
         tokio::time::timeout(
             TIMEOUT,
-            piron_pi::generate(&self.program, model, instructions, input),
+            piron_pi::generate(
+                &self.program,
+                &self.extensions,
+                settings.sidecar_model.as_deref(),
+                settings.context_window_limit,
+                instructions,
+                input,
+            ),
         )
         .await
         .with_context(|| format!("the model didn't answer in {}s", TIMEOUT.as_secs()))?

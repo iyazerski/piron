@@ -168,7 +168,7 @@ pub fn error_summary(raw: &str) -> String {
 }
 
 /// A missing, wrong, or expired credential, as pi and the provider SDKs word it. Sending again
-/// can't fix these, but a new key or sign-in in Model providers can.
+/// can't fix these, but a new key or sign-in in Models can.
 pub fn is_auth_error(raw: &str) -> bool {
     let raw = raw.to_lowercase();
     raw.starts_with("401 ")

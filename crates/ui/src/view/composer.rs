@@ -533,7 +533,7 @@ fn model_picker(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El 
     .placeholder(label)
     .empty_message(match &s.catalog {
         Catalog::Ready(catalog) if catalog.models.is_empty() => {
-            "No models yet. Add a provider in Settings → Model providers.".to_owned()
+            "No models yet. Add a provider in Settings → Models.".to_owned()
         }
         Catalog::Ready(_) => "No matching models".to_owned(),
         Catalog::Failed(error) => {

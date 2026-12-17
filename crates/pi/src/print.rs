@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -9,7 +10,9 @@ const STDERR_TAIL: usize = 5;
 
 pub async fn generate(
     program: &Path,
+    extensions: &Path,
     model: Option<&str>,
+    context_window_limit: Option<NonZeroU32>,
     instructions: &str,
     input: &str,
 ) -> Result<String> {
@@ -17,7 +20,13 @@ pub async fn generate(
     if let Some(model) = model {
         command.args(["--model", model]);
     }
-    // Load no tools or extensions: the sidecar must not act on the supplied text.
+    if let Some(limit) = context_window_limit {
+        command
+            .arg("--extension")
+            .arg(extensions.join("context-window.js"))
+            .env("PIRON_CONTEXT_WINDOW_LIMIT", limit.to_string());
+    }
+    // Load no tools or user extensions: the sidecar must not act on the supplied text.
     let mut child = command
         .args(["--thinking", "low"])
         .args([

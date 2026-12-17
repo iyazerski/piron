@@ -46,7 +46,7 @@ export default function (pi: ExtensionAPI) {
 		if (process.argv.includes("-p")) {
 			if (text.startsWith("{")) {
 				const { transcript, vocabulary } = JSON.parse(text);
-				return reply(JSON.stringify({ transcript, vocabulary, model: model.id, thinking: options?.reasoning }));
+				return reply(JSON.stringify({ transcript, vocabulary, model: model.id, contextWindow: model.contextWindow, thinking: options?.reasoning }));
 			}
 			return reply(text.split(/\s+/).slice(0, 3).join(" "));
 		}

@@ -3,6 +3,7 @@ mod accounts;
 mod agent_tools;
 mod general;
 mod mcp;
+mod models;
 mod phone;
 mod resources;
 
@@ -16,10 +17,10 @@ use crate::app::{Section, SettingsPage, State};
 
 use about::about;
 pub(super) use accounts::accounts_section;
-use accounts::providers;
 use agent_tools::agent_tools;
 use general::{appearance, general};
 use mcp::mcp;
+use models::models;
 use phone::phone;
 use resources::{instructions, resources};
 
@@ -35,13 +36,9 @@ const COMPUTER_USE: bool = cfg!(target_os = "macos");
 pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let mut header_action = None;
     let content = match page.section {
-        Section::General => loaded(page, k, || general(s, page, k, layer)),
+        Section::General => loaded(page, k, || general(s, page, k)),
         Section::Appearance => appearance(s, k),
-        Section::Providers => loaded(page, k, || {
-            let (body, add) = providers(s, page, k, layer);
-            header_action = add;
-            body
-        }),
+        Section::Models => loaded(page, k, || models(s, page, k, layer)),
         Section::AgentTools => loaded(page, k, || agent_tools(page, k, Some((s, layer)))),
         Section::Instructions => instructions(page, k),
         Section::Resources => resources(page, k),
@@ -130,7 +127,7 @@ pub fn sidebar(s: &State, page: &SettingsPage, k: &Kit) -> El {
         )
         .section(
             SidebarSection::new("Agent")
-                .row(item(Section::Providers))
+                .row(item(Section::Models))
                 .row(item(Section::AgentTools))
                 .row(item(Section::Instructions))
                 .row(item(Section::Resources))
@@ -153,12 +150,7 @@ fn section_meta(section: Section) -> (&'static str, &'static str, &'static str, 
             "settings-appearance-page",
             &icons::APPEARANCE,
         ),
-        Section::Providers => (
-            "Model providers",
-            "providers",
-            "settings-providers-page",
-            &icons::MODELS,
-        ),
+        Section::Models => ("Models", "models", "settings-models-page", &icons::MODELS),
         Section::AgentTools => (
             "Agent tools",
             "agent-tools",

@@ -277,7 +277,7 @@ impl Engine {
             jobs,
             transcripts: Arc::default(),
             watching: watching.abort_handle(),
-            titler: Arc::new(Titler::new(config.pi.clone())),
+            titler: Arc::new(Titler::new(config.pi.clone(), config.extensions.clone())),
             settings: Mutex::new(settings),
             index_save: tokio::sync::Mutex::default(),
             relay,

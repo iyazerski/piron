@@ -119,6 +119,7 @@ fn click_label(ui: &mut Runtime<State>, label: &str) {
 
 fn test_settings() -> crate::data::Settings {
     crate::data::Settings {
+        context_window_limit: Some(300_000),
         sidecar_model: None,
         notify: crate::data::Notify::Away,
         open_at_login: false,

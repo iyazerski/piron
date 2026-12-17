@@ -155,7 +155,7 @@ pub fn run(opts: Opts) -> Result<()> {
         cfg!(not(target_os = "macos")),
     );
     let hotkey = Rc::new(Cell::new(None));
-    let expand_tools = Rc::new(Cell::new(false));
+    let expand_tools = Rc::new(Cell::new(true));
     let main_window = Rc::new(OnceCell::new());
     let last_prefs = prefs.clone();
 

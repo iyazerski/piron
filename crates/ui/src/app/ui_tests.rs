@@ -44,7 +44,7 @@ fn runtime(width: f32, window: Window) -> (tokio::runtime::Runtime, Runtime<Stat
         window,
         Rc::new(RefCell::new(prefs)),
         Rc::new(Cell::new(None)),
-        Rc::new(Cell::new(false)),
+        Rc::new(Cell::new(true)),
         Rc::new(OnceCell::new()),
     );
     let state = State {
@@ -123,7 +123,7 @@ fn test_settings() -> crate::data::Settings {
         sidecar_model: None,
         notify: crate::data::Notify::Away,
         open_at_login: false,
-        expand_tools: false,
+        expand_tools: true,
         send_behavior: crate::data::SendBehavior::Queue,
         tool_routing: true,
         background_jobs: true,

@@ -84,7 +84,7 @@ fn text_size(s: &State, k: &Kit) -> El {
 
 pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
     let at_login = page.settings.as_ref().is_some_and(|s| s.open_at_login);
-    let expanded = page.settings.as_ref().is_some_and(|s| s.expand_tools);
+    let expanded = s.expand_tools.get();
     let conflict = shortcut_conflict(s, page);
     let shortcut = wide_row(
         k,

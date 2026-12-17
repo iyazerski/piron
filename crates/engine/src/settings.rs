@@ -35,7 +35,7 @@ impl Default for Settings {
             sidecar_model: None,
             notify: Notify::default(),
             open_at_login: false,
-            expand_tools: false,
+            expand_tools: true,
             send_behavior: SendBehavior::default(),
             tool_routing: true,
             background_jobs: true,

@@ -19,7 +19,6 @@ fn streamed_words_and_tools_fade_in_without_moving_existing_content() {
         },
     );
     ui.state.engine_up = true;
-    ui.state.expand_tools.set(true);
     let stream = |ui: &mut Runtime<State>, parts| {
         ui.update(|s, tx| s.frame(0, json!({
             "chat": {"id":"test", "status":"working", "cwd":"/tmp", "createdAt":"2026-01-01T00:00:00Z"},

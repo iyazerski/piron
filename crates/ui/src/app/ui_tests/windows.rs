@@ -212,6 +212,28 @@ fn dismissed_update_marks_settings_and_about_until_piron_is_current() {
 }
 
 #[test]
+fn hiding_details_slides_messages_and_composer_together() {
+    let (_rt, mut ui) = super::single_message_ui(Role::Assistant, "Hello");
+    let center = |[x, _, w, _]: [f32; 4]| x + w / 2.0;
+    let before = by_key(&ui.elements(), "composer").unwrap().rect;
+
+    ui.update(|s, tx| {
+        tx.animated();
+        s.toggle_details();
+    });
+    ui.frame(1.0 / 60.0);
+
+    let elements = ui.elements();
+    let composer = by_key(&elements, "composer").unwrap();
+    let messages = by_key(&elements, "messages").unwrap();
+    let x = center(composer.rect);
+    assert_eq!(composer.opacity, 1.0);
+    assert_eq!(composer.rect[1], before[1]);
+    assert!(center(before) < x && x < center(composer.target));
+    assert!((center(messages.rect) - x).abs() < 1.0);
+}
+
+#[test]
 fn pages_swap_without_showing_through_or_sliding() {
     type Change = fn(&mut State);
     let sequences: [&[Change]; 4] = [

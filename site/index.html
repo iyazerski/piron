@@ -203,6 +203,8 @@
       line-height: 1.6;
     }
 
+    .spot-copy p + p { margin-top: 12px; }
+
     .spot-stage {
       position: relative;
       display: flex;
@@ -645,16 +647,6 @@
       </div>
     </section>
 
-    <section id="tool-routing" class="section">
-      <div class="wrap">
-        <h2>More than a UI for pi</h2>
-        <p class="section-intro">
-          Piron builds on community research from <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> and <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> to improve pi’s default harness. It helps agents choose the right tools and recover when commands or edits fail.
-        </p>
-        <a class="routing-link" href="research/tool-routing/">How Piron improves tool use <span aria-hidden="true">→</span></a>
-      </div>
-    </section>
-
     <section id="features" class="section">
       <div class="wrap spotlights">
         <div class="spotlight">
@@ -696,12 +688,16 @@
           </div>
         </div>
 
-        <div class="spotlight reverse">
+        <div id="tool-routing" class="spotlight reverse">
           <div class="spot-copy">
             <h2>Add only the tools you need</h2>
             <p>
-              Choose tools in Settings to let your agent watch CI in the background, ask another model for a second opinion, or test changes in Chrome with your existing logins. On macOS, agents can also use desktop apps.
+              Choose tools in Settings to let your agent watch CI in the background, ask another model for a second opinion, or test changes in Chrome with your existing logins. On macOS, it can also use desktop apps.
             </p>
+            <p>
+              Piron’s tool routing builds on research from <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> and <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> to improve pi’s default harness. It helps agents choose the right tools and recover from failed commands and edits.
+            </p>
+            <a class="routing-link" href="research/tool-routing/">How Piron improves tool use <span aria-hidden="true">→</span></a>
           </div>
 
           <div class="spot-stage tools-stage">

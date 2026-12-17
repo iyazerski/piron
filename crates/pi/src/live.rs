@@ -335,6 +335,12 @@ fn append(block: &mut Value, field: &str, update: &Value) {
 /// Keep bulky output and image bytes in the session file, not the live tail.
 fn slim(mut message: Value) -> Value {
     if message["role"] == "toolResult" {
+        if message["toolName"] == "codemode"
+            && message["isError"] == true
+            && let Some(error) = transcript::script_error(&message["content"])
+        {
+            message["errorMessage"] = error.into();
+        }
         message["content"] = json!([]);
     } else if let Some(content) = message["content"].as_array_mut() {
         for block in content.iter_mut().filter(|b| b["type"] == "image") {

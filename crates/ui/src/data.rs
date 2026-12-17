@@ -178,6 +178,7 @@ pub enum Part {
         id: String,
         name: String,
         subject: Option<String>,
+        error: Option<String>,
         state: ToolState,
         calls: Vec<NestedCall>,
     },

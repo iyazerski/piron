@@ -95,6 +95,7 @@ pub struct ToolCall<'a> {
     pub id: &'a str,
     pub name: &'a str,
     pub subject: &'a str,
+    pub error: Option<&'a str>,
     pub state: ToolState,
     pub calls: &'a [NestedCall],
 }
@@ -105,6 +106,7 @@ impl<'a> From<&'a NestedCall> for ToolCall<'a> {
             id: &call.id,
             name: &call.name,
             subject: call.subject.as_deref().unwrap_or_default(),
+            error: None,
             state: call.state,
             calls: &[],
         }
@@ -115,6 +117,7 @@ impl ToolCall<'_> {
     fn known_verb(&self) -> Option<&'static str> {
         match self.name {
             "bash" => Some("Run"),
+            "codemode" => Some("Codemode"),
             "read" => Some("Read"),
             "write" => Some("Write"),
             "edit" => Some("Edit"),
@@ -129,14 +132,15 @@ impl ToolCall<'_> {
         self.known_verb().unwrap_or("Tool")
     }
 
-    pub fn arg(&self) -> String {
-        if self.known_verb().is_some() {
-            self.subject.to_owned()
+    pub fn preview(&self) -> String {
+        let arg = if self.known_verb().is_some() {
+            self.subject
         } else if self.subject.is_empty() {
-            self.name.to_owned()
+            self.name
         } else {
-            format!("{} · {}", self.name, self.subject)
-        }
+            &format!("{} · {}", self.name, self.subject)
+        };
+        piron_prompt::one_line(arg, 300).unwrap_or_default()
     }
 
     pub fn on_file(&self) -> bool {
@@ -299,6 +303,7 @@ mod tests {
             id: "script",
             name: "codemode",
             subject: "",
+            error: None,
             state: ToolState::Done,
             calls: &[],
         };

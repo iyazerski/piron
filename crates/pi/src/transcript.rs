@@ -85,6 +85,8 @@ pub enum Part {
         id: String,
         name: String,
         subject: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
         state: ToolState,
         calls: Vec<NestedCall>,
     },
@@ -415,6 +417,7 @@ struct Meta {
     stamp: Option<Stamp>,
     /// Tool results render from metadata; avoid rereading their potentially large output.
     failed: bool,
+    script_error: Option<Box<str>>,
     calls: Vec<NestedCall>,
     pull_requests: Vec<PullRequest>,
 }
@@ -569,6 +572,16 @@ impl Scan {
                     .and_then(|raw| serde_json::from_str(raw.get()).ok());
                 nested::recorded(m.nested_calls.as_ref(), details.as_ref())
             });
+            let script_error = line
+                .message
+                .as_ref()
+                .filter(|m| {
+                    failed && calls.is_empty() && m.tool_name.as_deref() == Some("codemode")
+                })
+                .and_then(|m| m.content)
+                .and_then(|raw| serde_json::from_str(raw.get()).ok())
+                .and_then(|content| script_error(&content))
+                .map(String::into_boxed_str);
             let pull_requests = line
                 .message
                 .as_ref()
@@ -591,6 +604,7 @@ impl Scan {
                 kind,
                 stamp,
                 failed,
+                script_error,
                 calls,
                 pull_requests,
             });
@@ -725,12 +739,20 @@ impl Scan {
                 }
                 for part in &mut Arc::make_mut(message).parts {
                     if let Part::Tool {
-                        id, state, calls, ..
+                        id,
+                        name,
+                        subject,
+                        state,
+                        calls,
+                        ..
                     } = part
                         && let Some(updates) = live.get(id)
                     {
                         *state = ToolState::Running;
                         nested::merge(calls, updates.clone());
+                        if name == "codemode" && !calls.is_empty() {
+                            *subject = None;
+                        }
                     }
                 }
             }
@@ -783,6 +805,7 @@ fn read_piece(
             timestamp: Some(*time),
             tool_call_id: call.as_deref().map(Into::into),
             is_error: meta.failed,
+            error_message: meta.script_error.as_deref().map(str::to_owned),
             calls: meta.calls.clone(),
             ..MessageView::default()
         };
@@ -994,6 +1017,8 @@ struct Arguments {
     #[serde(default, deserialize_with = "string_argument")]
     command: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
+    code: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
     pattern: Option<String>,
 }
 
@@ -1192,6 +1217,7 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
                 id: first.id,
                 name: "bash".to_owned(),
                 subject: clipped(m.command.as_deref().unwrap_or_default(), TOOL_CHARS),
+                error: None,
                 state: if failed {
                     ToolState::Failed
                 } else {
@@ -1228,7 +1254,7 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
 
 fn render_turn(pieces: Vec<Piece>, message: &mut Message) {
     // Tool results come after their calls, so states are settled at the end.
-    let mut results: FxHashMap<String, (bool, Vec<NestedCall>)> = FxHashMap::default();
+    let mut results = FxHashMap::default();
     let mut calls: Vec<(usize, bool)> = Vec::new();
     let mut parts = Vec::new();
     for piece in pieces {
@@ -1244,7 +1270,7 @@ fn render_turn(pieces: Vec<Piece>, message: &mut Message) {
         match m.role.as_str() {
             "toolResult" => {
                 if let Some(id) = m.tool_call_id {
-                    results.insert(id, (m.is_error, m.calls));
+                    results.insert(id, (m.is_error, m.calls, m.error_message));
                 }
             }
             "assistant" => {
@@ -1295,16 +1321,28 @@ fn render_turn(pieces: Vec<Piece>, message: &mut Message) {
     }
     for (at, live) in calls {
         if let Part::Tool {
-            id, state, calls, ..
+            id,
+            name,
+            subject,
+            error,
+            state,
+            calls,
         } = &mut parts[at]
         {
             match results.remove(id.as_str()) {
-                Some((is_error, nested)) => {
+                Some((is_error, nested, detail)) => {
                     *state = if is_error {
                         ToolState::Failed
                     } else {
                         ToolState::Done
                     };
+                    if name == "codemode" {
+                        if !nested.is_empty() {
+                            *subject = None;
+                        } else if is_error {
+                            *error = detail;
+                        }
+                    }
                     *calls = nested;
                 }
                 None => {
@@ -1337,13 +1375,37 @@ fn content_parts(content: Content) -> Vec<Part> {
         .collect()
 }
 
+// pi appends the error after any text the script printed.
+pub(crate) fn script_error(content: &Value) -> Option<String> {
+    let mut texts = content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| block["text"].as_str())
+        .chain(content.as_str());
+    let first = texts.next()?;
+    // A truncated result can lose the error. Don't show ordinary output instead.
+    if first.starts_with("Script failed\n") {
+        return texts.rev().find_map(|text| {
+            let (_, error) = text.rsplit_once("Script error:\n")?;
+            clipped(error, TOOL_CHARS)
+        });
+    }
+    clipped(first, TOOL_CHARS)
+}
+
 fn tool_part(call: Block) -> Part {
     let name = call.name.unwrap_or_else(|| "tool".to_owned());
-    let subject = tool_subject(&name, call.arguments.as_ref());
+    let subject = if name == "codemode" {
+        call.arguments.and_then(|args| args.code)
+    } else {
+        tool_subject(&name, call.arguments.as_ref())
+    };
     Part::Tool {
         id: call.id.unwrap_or_default(),
         name,
         subject,
+        error: None,
         state: ToolState::Done,
         calls: Vec::new(),
     }

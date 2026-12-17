@@ -52,6 +52,7 @@ fn tool(id: &str, name: &str, subject: &str, state: ToolState) -> Part {
         id: id.into(),
         name: name.into(),
         subject: Some(subject.into()),
+        error: None,
         state,
         calls: Vec::new(),
     }
@@ -183,6 +184,58 @@ fn details_follow_final_answers_on_the_current_branch_but_count_all_compactions(
 }
 
 #[test]
+fn script_only_calls_keep_the_input_and_only_the_failure_detail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.jsonl");
+    std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let code = "const data = load('results');\nreturn data.length";
+    let call = |id| json!({"type":"toolCall","id":id,"name":"codemode","arguments":{"code":code}});
+    let entries = [
+        message(
+            "m1",
+            None,
+            json!({"role":"assistant","content":[call("a"),call("b")],"timestamp":1,"stopReason":"toolUse"}),
+        ),
+        message(
+            "m2",
+            Some("m1"),
+            json!({"role":"toolResult","toolName":"codemode","toolCallId":"a","timestamp":2,
+            "content":[{"type":"text","text":"42"}]}),
+        ),
+        message(
+            "m3",
+            Some("m2"),
+            json!({"role":"toolResult","toolName":"codemode","toolCallId":"b","timestamp":3,"isError":true,
+            "content":[{"type":"text","text":"Script failed\nWall time 0.1 seconds\nOutput:\n"},{"type":"text","text":"debug text\nScript error:\nTypeError: data is undefined"}]}),
+        ),
+    ];
+    let mut live = Live::new();
+    for entry in &entries {
+        live.apply(Event::MessageEnd {
+            message: entry["message"].clone(),
+        });
+    }
+    let mut transcripts = Transcripts::default();
+    let page = transcripts
+        .page(None, live.tail(), &Window::Latest(40))
+        .unwrap();
+    let mut failed = tool("b", "codemode", code, ToolState::Failed);
+    if let Part::Tool { error, .. } = &mut failed {
+        *error = Some("TypeError: data is undefined".into());
+    }
+    assert_eq!(
+        page.messages[0].parts,
+        [tool("a", "codemode", code, ToolState::Done), failed]
+    );
+
+    append(&path, &entries);
+    let saved = transcripts
+        .page(Some(&path), &Tail::default(), &Window::Latest(40))
+        .unwrap();
+    assert_eq!(shown(&page), shown(&saved));
+}
+
+#[test]
 fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     let read_path = format!("src/{}a  file.rs", "long-directory/".repeat(14));
     let dir = tempfile::tempdir().unwrap();
@@ -220,7 +273,13 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     let running = transcripts
         .page(Some(&path), live.tail(), &Window::Latest(40))
         .unwrap();
-    let Part::Tool { calls, state, .. } = &running.messages[1].parts[0] else {
+    let Part::Tool {
+        calls,
+        state,
+        subject: None,
+        ..
+    } = &running.messages[1].parts[0]
+    else {
         panic!("expected a tool")
     };
     assert_eq!(*state, ToolState::Running);
@@ -273,7 +332,13 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         "the result replaces live metadata"
     );
     assert_eq!(saved.messages[1].ended_at, 3);
-    let Part::Tool { calls, state, .. } = &saved.messages[1].parts[0] else {
+    let Part::Tool {
+        calls,
+        state,
+        subject: None,
+        ..
+    } = &saved.messages[1].parts[0]
+    else {
         panic!("expected a tool")
     };
     assert_eq!(*state, ToolState::Failed);

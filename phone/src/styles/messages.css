@@ -58,7 +58,8 @@
 .tools .nested.open > .children { display: block; }
 .tools .nested > button { width: 100%; color: inherit; font: inherit; text-align: left; }
 .tools .call-note { padding: 0 8px 4px 56px; font-size: 12px; overflow-wrap: anywhere; }
-.tools .call-note.err { color: var(--danger); }
+.tools .script { padding: 0 8px 4px 24px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; color: var(--tertiary); }
+.tools .call-note.err, .tools .script.err { color: var(--danger); }
 .tools .cancelled { color: var(--tertiary); }
 .tools .rail { display: none; padding-top: 2px; }
 .work-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }

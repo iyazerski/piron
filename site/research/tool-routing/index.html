@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How Piron helps coding agents use tools</title>
-  <meta name="description" content="A coding agent fixes a function that adds two instead of doubling a number. The example shows how Piron guides the agent and what happens if an edit fails.">
+  <meta name="description" content="How Piron uses pi’s JavaScript sandbox to sequence edits and tests, handle shell failures and return recovery hints to the model.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../../icon.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
   <link rel="canonical" href="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="How Piron helps coding agents use tools">
-  <meta property="og:description" content="A coding agent fixes a function that adds two instead of doubling a number. The example shows how Piron guides the agent and what happens if an edit fails.">
+  <meta property="og:description" content="How Piron uses pi’s JavaScript sandbox to sequence edits and tests, handle shell failures and return recovery hints to the model.">
   <meta property="og:url" content="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -125,22 +125,17 @@
     <article>
       <time class="meta" datetime="2026-12-17">December 17, 2026</time>
       <h1>How Piron helps coding agents use tools</h1>
-      <p class="lead">When you ask a coding agent to fix a bug, it needs a way to read your code, change it and check the result. Each of those actions uses a tool.</p>
+      <p class="lead">When an agent requests a code edit and a test run in the same reply, the tests can pass against the old code.</p>
 
-      <p><a href="../../">Piron</a> is a desktop app for working with <a href="https://pi.dev">pi</a>, an open-source coding agent. An AI model decides what to do next. For example, the model might ask to read a file. The agent reads it on your computer and sends the contents back to the model.</p>
-      <p>Piron’s <strong>Tool routing</strong> setting tells the model how to group related steps. For example, the model can ask the agent to edit a file and then run a test to check that the new code works.</p>
+      <p><a href="https://pi.dev">Pi</a>, the coding agent behind <a href="../../">Piron</a>, runs tool calls from the same model reply in parallel by default. That works well for independent file reads. For an edit and a test, the order in which the model lists the calls doesn’t tell pi to wait for the edit.</p>
+      <p>The model can wait for the edit result, then request the test in its next reply. That works, but it takes another round trip to the model for a decision it’s already made.</p>
+      <p>Pi also has <strong>Codemode</strong>, a JavaScript sandbox where the model can call tools from a script. It can <code>await</code> the edit, run the test only if the edit succeeds and return the result in one call. Piron’s <strong>Tool routing</strong> setting guides the model toward this approach when one step depends on another.</p>
 
-      <h2>Why the order matters</h2>
-      <p>When the model requests two tools in one message, pi can run them at the same time. That works for reading two different files. But if pi starts a test while it’s still editing the code, the test might check the old version.</p>
-      <p>The model could wait for pi to confirm the edit, then ask it to run the test. Or it could write a short program, called a script, with both instructions: “Make this edit. If it succeeds, run the test.” The script lets pi start the test without waiting for another reply from the model.</p>
+      <h2>Where the model needs to step in</h2>
+      <p>We gave GPT-6.3 Astra a small project with a broken <code>double</code> function. We asked it to fix the bug and report the initial check’s exit code and the final check’s output. We didn’t specify which tools to use. Here are the two scripts it wrote, formatted for readability.</p>
 
-      <h2>An example: doubling a number</h2>
-      <p>Our example project had a function called <code>double</code>. Its job was to take a number and return twice its value. We asked GPT-6.3 Astra to fix the function and report the test results before and after the change. We didn’t tell the model which tools to use.</p>
-
-      <p><strong>First, find the cause.</strong> The model wrote a script to run the test and, if it failed, read the file containing the function. Doubling 6 should give 12, but the function returned 8. The file showed why: the function added two instead of multiplying by two.</p>
-
-      <details>
-        <summary>First script: run the test and read the file if it fails</summary>
+      <details open>
+        <summary>1. Run the check and read the source on failure</summary>
         <pre><code class="language-javascript"><span class="keyword">try</span> {
   <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
 } <span class="keyword">catch</span> (e) {
@@ -154,13 +149,14 @@
     })
   ]
 }</code></pre>
-        <div class="result">The test reported a failure (exit code <code>3</code>).</div>
+        <div class="result">Exit <code>3</code> · Expected <code>double(6)</code> to return <code>12</code>, got <code>8</code>.</div>
       </details>
 
-      <p><strong>Next, change the code and test it.</strong> The second script changed addition (<code>n + 2</code>) to multiplication (<code>n * 2</code>). Once the edit succeeded, the script ran the same test again. This time it passed.</p>
+      <p>The first script uses <code>sh()</code>, a helper Piron provides for shell commands. A nonzero exit throws an error. The script catches it and returns the exit code, command output and source file together. If the check had passed, the script would have skipped the file read.</p>
+      <p>Now the model has a decision to make. It can see that <code>double</code> adds two instead of multiplying by two. It chooses the replacement and includes the verification step in the same script.</p>
 
-      <details>
-        <summary>Second script: edit the file and run the test again</summary>
+      <details open>
+        <summary>2. Apply the edit, then rerun the check</summary>
         <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">edit</span>({
   <span class="property">path</span>: <span class="string">"double.mjs"</span>,
   <span class="property">edits</span>: [{
@@ -169,25 +165,28 @@
   }]
 })
 <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)</code></pre>
-        <div class="result">The test passed (exit code <code>0</code>) and printed <code>double ok</code>.</div>
+        <div class="result">Exit <code>0</code> · <code>double ok</code></div>
       </details>
 
-      <p>The model needed to see the file before it could choose a fix. After the edit, there was no new decision to make. The second script already included the test. This example doesn’t tell us how often the model groups steps or whether it saves time overall.</p>
+      <p>Unlike the first script, this one doesn’t catch errors. If <code>tools.edit()</code> fails, execution stops before the check. That rules out a passing test on the unchanged file.</p>
+      <p>In this run, the model grouped four operations into two scripts. It needed the source to decide what to change, but it didn’t need another turn to decide whether to test the change. The model chose that split. Piron doesn’t automatically reorder or combine calls.</p>
 
-      <h2>What Piron adds to pi</h2>
-      <p>Pi already has a tool called <strong>Codemode</strong> that runs scripts written in JavaScript. It also has a tool called <strong>Bash</strong> for running commands, such as the one that starts the test. By default, when both tools are on, pi offers the model two ways to run a command: use Bash directly or call it from a script.</p>
-      <p>With Tool routing on, Piron shows the model only the second option. It provides a shortcut for Bash called <code>sh()</code>. Both scripts above use <code>sh("bun check.mjs")</code> to run the test. That way, the model can put the command in the same script as the file edit.</p>
-      <p>The model can still ask pi to read or edit a file without writing a script. If Codemode is off, pi offers Bash directly.</p>
+      <h2>Why route shell commands through JavaScript?</h2>
+      <p>With pi’s built-in Bash and Codemode tools active, the model normally has two ways to run a command: call Bash directly or call <code>tools.bash()</code> inside a script. For a command like <code>git status</code>, either works. For an edit followed by a test, only the script can express the dependency between pi’s edit tool and Bash in one call.</p>
+      <p>Piron removes the standalone Bash entry from the tool list it sends to the model. It leaves Bash active in pi and adds <code>sh()</code> to the script just before execution. The helper calls <code>tools.bash()</code>, returns text on success and exposes <code>exit_code</code> and <code>output</code> on failure. Its implementation stays out of the model’s prompt and the saved script.</p>
+      <p>The trade-off is that even a single shell command goes through JavaScript. If Codemode is off, Bash stays available directly. Routing doesn’t change shell permissions or bypass pi’s tool checks.</p>
 
-      <h2>What if the edit fails?</h2>
-      <p>Suppose the file contained <code>n + 2</code> in two different functions. If the model asked pi to replace that text, pi’s edit tool would stop without changing the file. It couldn’t tell which copy to change. The second script would stop there, before running the test.</p>
-      <p>In that case, Piron sends the model a hint along with the error. The hint refers to the text to find (<code>oldText</code>) and its replacement (<code>newText</code>):</p>
+      <h2>Why keep a separate edit tool?</h2>
+      <p>In an earlier run of the same task, the model used <code>cat</code> and <code>sed</code> instead of pi’s file tools. The fix worked, but it skipped a useful check: pi’s <code>edit</code> tool rejects a replacement if the original text matches more than once.</p>
+      <p>Piron keeps <code>read</code>, <code>edit</code> and <code>write</code> available directly and asks the model to prefer them over shell commands. That’s guidance, not a restriction.</p>
+      <p>Suppose <code>n + 2</code> appeared in two functions. Pi would reject the edit in the second script. Piron would send the model this hint:</p>
       <blockquote>Include a nearby unique line in both <code>oldText</code> and <code>newText</code> to select the intended occurrence.</blockquote>
-      <p>For example, the model could include the name of the function by matching the full line <code>const double = n =&gt; n + 2</code>. If pi can’t find the text at all, Piron suggests reading that part of the file again before retrying.</p>
+      <p>The model could then match the full line containing the function name. If the text were missing instead, Piron would suggest rereading the affected lines. Piron sends the relevant hint when an edit fails instead of listing every recovery strategy in the system prompt.</p>
 
-      <h2>What you can see in Piron</h2>
-      <p>In a chat, expand a <strong>Codemode</strong> entry to see which commands ran, which files the agent edited and whether any step failed. You can see these steps even if the script sends the model only a few lines from a long test report.</p>
-      <p>Tool routing is on by default. You can turn it off under <strong>Settings → Tools</strong>. The setting changes how Piron presents tools to the model. It doesn’t limit which commands Bash can run. Your messages and the results the agent returns to the model still go to your chosen model provider.</p>
+      <h2>What the model sees and what you see</h2>
+      <p>Inside Codemode, the script receives each tool’s result. The model gets the script’s output. That lets a script filter a long test log down to the failing assertions before returning it. It also means a hint attached only to a nested edit could get lost. Piron attaches the hint to the outer Codemode result so it reaches the model.</p>
+      <p>In Piron, expand the Codemode entry to inspect the individual calls. In the first script above, you’d see a failed Bash command followed by a successful file read, even though the script itself succeeded.</p>
+      <p>Tool routing is on by default under <strong>Settings → Tools</strong>. Your prompts and the results returned to the model still go to your chosen model provider.</p>
 
       <aside class="note">
         <p><strong>Related work.</strong> <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> describes how its authors studied failed tasks and changed pi’s tools. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> describes how an agent can reuse code and data between steps.</p>

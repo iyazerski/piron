@@ -678,20 +678,20 @@
     <section id="tool-routing" class="section">
       <div class="wrap spotlight">
         <div class="spot-copy">
-          <h2>How an agent checks a fix</h2>
+          <h2>Running tests after an edit</h2>
           <p>
-            In this example, a test failed because a function added two instead of doubling a number. The agent changed the function and ran the test again. Piron shows which steps ran and whether they passed.
+            By default, pi runs tool calls from the same model reply in parallel. Piron shows the model how to put an edit and a test in one script so the test runs only if the edit succeeds.
           </p>
           <a class="routing-link" href="research/tool-routing/">How Piron helps coding agents use tools <span aria-hidden="true">→</span></a>
         </div>
         <dl class="trace">
           <div>
-            <dt>1. Find the bug</dt>
+            <dt>Script 1 · Inspect the failure</dt>
             <dd><span class="verb">run</span> bun check.mjs <span class="status failed">Failed</span></dd>
             <dd><span class="verb">read</span> double.mjs</dd>
           </div>
           <div>
-            <dt>2. Fix the bug and test again</dt>
+            <dt>Script 2 · Edit and verify</dt>
             <dd><span class="verb">edit</span> double.mjs</dd>
             <dd><span class="verb">run</span> bun check.mjs <span class="status passed">Passed</span></dd>
           </div>

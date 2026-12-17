@@ -127,7 +127,7 @@
       <h1>How Piron helps coding agents use tools</h1>
       <p class="lead">When an agent requests a code edit and a test run in the same reply, the tests can pass against the old code.</p>
 
-      <p><a href="https://pi.dev">Pi</a>, the coding agent behind <a href="../../">Piron</a>, runs tool calls from the same model reply in parallel by default. That works well for independent file reads. For an edit and a test, the order in which the model lists the calls doesn’t tell pi to wait for the edit.</p>
+      <p><a href="../../">Piron</a> uses <a href="https://pi.dev">pi</a> as its agent harness. The model requests tool calls, and pi schedules and executes them. By default, pi runs calls from the same reply in parallel. That works well for independent file reads. For an edit and a test, the order in which the model lists the calls doesn’t tell pi to wait for the edit.</p>
       <p>The model can wait for the edit result, then request the test in its next reply. That works, but it takes another round trip to the model for a decision it’s already made.</p>
       <p>Pi also has <strong>Codemode</strong>, a JavaScript sandbox where the model can call tools from a script. It can <code>await</code> the edit, run the test only if the edit succeeds and return the result in one call. Piron’s <strong>Tool routing</strong> setting guides the model toward this approach when one step depends on another.</p>
 

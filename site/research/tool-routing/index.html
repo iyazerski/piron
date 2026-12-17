@@ -123,7 +123,7 @@
     <article>
       <time class="meta" datetime="2026-12-17">December 17, 2026</time>
       <h1>Why Piron changes how agents use pi’s tools</h1>
-      <p class="lead">In nine of our Piron development sessions, GPT-6.3 Astra wrote a shell helper called <code>sh</code>. We found 11 definitions. Nine ignored the command’s exit code.</p>
+      <p class="lead">In nine of our Piron development sessions, one LLM wrote a shell helper called <code>sh</code>. We found 11 definitions. Nine ignored the command’s exit code.</p>
 
       <p>Here’s one of those helpers, formatted for readability:</p>
 
@@ -136,9 +136,9 @@
       <p>That gave us a rule for Piron’s <strong>Tool routing</strong> extension. If the model keeps writing the same code, give it a tested implementation. If it only needs help when something goes wrong, give it that help with the error.</p>
 
       <h2>What we found in 59 sessions</h2>
-      <p>We reviewed two weeks of local sessions from work on Piron. Astra used Codemode in 19 sessions. In nine of those, it saved the source of a Bash wrapper under the name <code>sh</code>. Later scripts could use <code>eval(load("sh"))</code> to turn that string back into a function. We found that pattern in <strong>390 scripts</strong>.</p>
+      <p>We reviewed two weeks of local sessions from work on Piron. That LLM used Codemode in 19 sessions. In nine of those, it saved the source of a Bash wrapper under the name <code>sh</code>. Later scripts could use <code>eval(load("sh"))</code> to turn that string back into a function. We found that pattern in <strong>390 scripts</strong>.</p>
       <p>The two helpers that checked the exit code printed it. None of the 11 stopped the script on a nonzero exit. A choice the model made once could affect dozens of later commands.</p>
-      <p>The models also differed in how they used Bash. Claude Opus made 614 of 642 Bash calls directly. Astra made 1,457 of 1,555 from scripts. The tasks differed, so we can’t attribute that split to the models alone. But simply adding a helper to Codemode would have left nearly every Claude shell call untouched.</p>
+      <p>The same LLM made 1,457 of its 1,555 Bash calls from scripts. Another LLM made 614 of its 642 Bash calls directly. The tasks differed, so we can’t attribute that split to the models alone. But simply adding a helper to Codemode would have left nearly every shell call from the second LLM untouched.</p>
 
       <h2>What a successful build can hide</h2>
       <p>To isolate the effect of the helper, we ran the same script twice in pi 1.10.0. First we used the model’s helper above. Then we let Piron supply <code>sh()</code>. The script checks a function called <code>double</code> before building the module.</p>

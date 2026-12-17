@@ -304,10 +304,7 @@ fn mcp_row(page: &SettingsPage, server: &McpServer, k: &Kit) -> El {
 
     let subtitle = match (&server.auth_provider, server.state) {
         (Some(provider), McpState::NeedsAuth) => {
-            format!(
-                "Sign in to {provider} under Model providers · {}",
-                server.transport
-            )
+            format!("Sign in to {provider} under Models · {}", server.transport)
         }
         (Some(provider), _) => format!("Uses {provider} account · {}", server.transport),
         (None, _) => server.transport.clone(),

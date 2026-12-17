@@ -136,10 +136,10 @@ pub(super) fn error_row(page: &Existing, k: &Kit, key: &str, raw: &str, fate: Fa
         );
         if auth {
             line = line.child(
-                Button::new("Open Model providers")
+                Button::new("Open Models")
                     .variant(ButtonVariant::GhostMuted)
                     .control_size(ControlSize::Small)
-                    .on_press(|s: &mut State| s.open_settings_section(Section::Providers))
+                    .on_press(|s: &mut State| s.open_settings_section(Section::Models))
                     .build(k),
             );
         }

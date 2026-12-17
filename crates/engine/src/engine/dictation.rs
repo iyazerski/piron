@@ -25,10 +25,9 @@ impl Engine {
             tokio::time::timeout(Duration::from_millis(500), self.vocabulary(chat, project))
                 .await
                 .unwrap_or_default();
-        let model = self.settings().sidecar_model;
         self.0
             .titler
-            .polish(heard, &terms.0, model.as_deref())
+            .polish(heard, &terms.0, &self.settings())
             .await
     }
 

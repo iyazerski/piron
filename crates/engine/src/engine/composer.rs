@@ -75,7 +75,10 @@ impl Engine {
                 eprintln!("chat {id}: finding its context window: {e:#}");
                 None
             });
-            composer.context_window = found.and_then(|model| model.context_window);
+            let limit = self.settings().context_window_limit;
+            composer.context_window = found
+                .and_then(|model| model.context_window)
+                .map(|window| limit.map_or(window, |cap| window.min(u64::from(cap.get()))));
         }
         Ok(composer)
     }

@@ -1,13 +1,10 @@
 use rune::{Color, Cursor, El, col, el, row};
-use rune_kit::{
-    Kit, Placement, SegmentedControl, ShortcutRecorder, Switch, shortcut_error_message,
-};
+use rune_kit::{Kit, SegmentedControl, ShortcutRecorder, Switch, shortcut_error_message};
 
-use super::{CONTROL, DEFAULT_MODEL, missing_model, section, setting_row, wide_row};
+use super::{CONTROL, section, setting_row, wide_row};
 use crate::app::{SettingsPage, State};
 use crate::data::SendBehavior;
 use crate::prefs::{Accent, TextSize};
-use crate::view::model_selector::{ModelOption, ModelSelector, model_options};
 use crate::view::theme;
 
 /// Only Piron.app has a login item.
@@ -85,7 +82,7 @@ fn text_size(s: &State, k: &Kit) -> El {
     )
 }
 
-pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
+pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
     let at_login = page.settings.as_ref().is_some_and(|s| s.open_at_login);
     let expanded = page.settings.as_ref().is_some_and(|s| s.expand_tools);
     let conflict = shortcut_conflict(s, page);
@@ -170,50 +167,10 @@ pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit, layer: &m
             k,
             "Chat",
             None,
-            col()
-                .w_full()
-                .pt(4.0)
-                .child(tools)
-                .child(send)
-                .child(background_model(s, page, k, layer)),
+            col().w_full().pt(4.0).child(tools).child(send),
         ))
 }
 
 fn shortcut_conflict(s: &State, page: &SettingsPage) -> bool {
     s.prefs.borrow().shortcut.is_some() && s.hotkey.get().is_none() && !page.shortcut.is_recording()
-}
-
-fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
-    let current = page
-        .settings
-        .as_ref()
-        .and_then(|v| v.sidecar_model.as_deref());
-    let default_id = s.catalog.default_model();
-    let default_label = default_id
-        .map(|id| format!("{} (default)", s.catalog.label(id)))
-        .unwrap_or_else(|| "Default model".to_owned());
-    let mut options =
-        vec![ModelOption::new(DEFAULT_MODEL, default_label).mark(default_id.map(str::to_owned))];
-    if let Some(models) = s.catalog.ready() {
-        options.extend(model_options(models, false));
-    }
-    let picker = ModelSelector::new("sidecar", &page.model, &options, |s: &mut State| {
-        s.settings_page_mut().map(|p| &mut p.model)
-    })
-    .label("Background model")
-    .current_model(Some(current.unwrap_or(DEFAULT_MODEL)))
-    .mark_model(current.or(default_id))
-    .placeholder(missing_model(s, current))
-    .placement(Placement::BottomEnd)
-    .on_choose_model(|s: &mut State, id, _| {
-        let model = (id != DEFAULT_MODEL).then(|| id.to_owned());
-        s.change_settings(|v| v.sidecar_model = model);
-    })
-    .build(k, layer);
-    setting_row(
-        k,
-        "Background model",
-        Some("Names chats and cleans up dictation."),
-        picker,
-    )
 }

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Message, Usage } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -50,7 +51,8 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 	let stopReason: string | undefined;
 	let error: string | undefined;
 	let stderr = "";
-	const { command, args } = piInvocation(["--mode", "json", "-p", ...options.args]);
+	const contextWindow = fileURLToPath(new URL("./context-window.js", import.meta.url));
+	const { command, args } = piInvocation(["--mode", "json", "-p", ...options.args, "-e", contextWindow]);
 	const exitCode = await new Promise<number>((resolve, reject) => {
 		// Keep the sidecar in the parent process group so Piron's kill_group(pi.pid) reaps it on crash or stop.
 		const child = spawn(command, args, {

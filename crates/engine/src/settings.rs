@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -7,6 +8,8 @@ use serde_json::{Map, Value};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
+    /// None leaves each model's configured context window unchanged.
+    pub context_window_limit: Option<NonZeroU32>,
     /// `provider/model`; None uses pi's default for titles and dictation cleanup.
     pub sidecar_model: Option<String>,
     pub notify: Notify,
@@ -28,6 +31,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            context_window_limit: NonZeroU32::new(300_000),
             sidecar_model: None,
             notify: Notify::default(),
             open_at_login: false,

@@ -6,6 +6,48 @@ use serde_json::json;
 use super::{all_exited, append, engine, git, last_prompt, tool, until};
 
 #[tokio::test(flavor = "multi_thread")]
+async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = engine(dir.path(), Duration::from_secs(60)).await;
+    let config =
+        json!({"providers": {"faux": {"modelOverrides": {"deep": {"contextWindow": 500_000}}}}});
+    std::fs::write(dir.path().join("models.json"), config.to_string()).unwrap();
+    let set = |limit| tool(&first, "set_settings", json!({"contextWindowLimit": limit}));
+    let id = first.create(dir.path()).await.unwrap();
+    assert_eq!(
+        first.composer(&id).await.unwrap().context_window,
+        Some(300_000)
+    );
+    let quick = first
+        .set_model(&id, Some("faux/quick"), None)
+        .await
+        .unwrap();
+    assert_eq!(quick.context_window, Some(100_000));
+    set(None).await.unwrap();
+    let deep = first.set_model(&id, Some("faux/deep"), None).await.unwrap();
+    assert_eq!(deep.context_window, Some(500_000));
+
+    set(Some(125_000)).await.unwrap();
+    first.send(&id, "hello", vec![]).await.unwrap();
+    until(&first, |c| {
+        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("hello")
+    })
+    .await;
+    assert_eq!(
+        first.composer(&id).await.unwrap().context_window,
+        Some(125_000)
+    );
+    first.shutdown().await.unwrap();
+
+    let resumed = engine(dir.path(), Duration::from_secs(60)).await;
+    assert_eq!(
+        resumed.composer(&id).await.unwrap().context_window,
+        Some(125_000)
+    );
+    resumed.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");
@@ -188,12 +230,19 @@ async fn switching_models_unblocks_compaction_before_prompt_acceptance() {
         })
         .await;
     }
-    // Force Pi to compact existing history during the next prompt's preflight.
+    // Only the capped window should trigger compaction during the next prompt's preflight.
+    tool(
+        &engine,
+        "set_settings",
+        json!({"contextWindowLimit": 150_000}),
+    )
+    .await
+    .unwrap();
     let settings = dir.path().join("settings.json");
     let mut config: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
     config["compaction"] =
-        json!({"modelOverrides": {"faux/deep": {"reserveTokens": 199_999, "keepRecentTokens": 1}}});
+        json!({"modelOverrides": {"faux/deep": {"reserveTokens": 149_999, "keepRecentTokens": 1}}});
     std::fs::write(&settings, config.to_string()).unwrap();
     let sending = {
         let (engine, id) = (engine.clone(), id.clone());

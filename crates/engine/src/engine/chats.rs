@@ -80,10 +80,10 @@ impl Engine {
         };
         let engine = Arc::downgrade(&self.0);
         let titler = self.0.titler.clone();
-        let model = self.settings().sidecar_model;
+        let settings = self.settings();
         let id = id.to_owned();
         tokio::spawn(async move {
-            let title = titler.title(&prompt, model.as_deref()).await;
+            let title = titler.title(&prompt, &settings).await;
             let Some(engine) = engine.upgrade().map(Engine) else {
                 return;
             };

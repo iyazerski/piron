@@ -4,10 +4,48 @@ use super::{
 use crate::app::{Catalog, Section, Window};
 
 #[test]
+fn the_context_limit_accepts_grouped_tokens_and_clears_to_model_defaults() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings_section(Section::Models);
+        s.settings_page_mut().unwrap().settings = Some(test_settings());
+    });
+    settle(&mut ui);
+    click_label(&mut ui, "Context window limit");
+    let select_all = rune::KeyEvent {
+        key: rune::Key::Command('a'),
+        mods: rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    ui.key(select_all.clone());
+    ui.paste("250,000");
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    let limit = |s: &crate::app::State| {
+        s.settings_page()
+            .unwrap()
+            .settings
+            .as_ref()
+            .unwrap()
+            .context_window_limit
+    };
+    assert_eq!(limit(&ui.state), Some(250_000));
+
+    click_label(&mut ui, "Context window limit");
+    ui.key(select_all);
+    ui.key(rune::Key::Backspace.into());
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    assert_eq!(limit(&ui.state), None);
+}
+
+#[test]
 fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings_section(Section::Providers);
+        s.open_settings_section(Section::Models);
         let page = s.settings_page_mut().unwrap();
         page.settings = Some(test_settings());
         page.accounts.list = Some(Ok(vec![crate::data::Account {
@@ -47,7 +85,7 @@ fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
 
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, tx| {
-        s.open_settings_section(Section::Providers);
+        s.open_settings_section(Section::Models);
         s.choose_provider("google");
         s.start_sign_in(false);
         let cancelled = s.sign_in_starts;
@@ -68,7 +106,7 @@ fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
 fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.open_settings_section(Section::Providers);
+        s.open_settings_section(Section::Models);
         let account = |provider: &str, name: &str, source: &str| crate::data::Account {
             provider: provider.into(),
             name: name.into(),
@@ -116,20 +154,17 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     ui.update(|s, _| s.show_settings_section(Section::General));
     settle(&mut ui);
     let general = ui.elements();
-    assert!(
-        general
-            .iter()
-            .any(|e| e.text.as_deref() == Some("openai-codex/gone (unavailable)")),
-        "a saved background model pi no longer offers stays visible in General"
-    );
+    assert!(!has_label(&general, "Background model"));
     assert!(
         !general.iter().any(|e| e.label.as_deref() == Some("Quit")),
         "General no longer shows Quit Piron"
     );
 
-    ui.update(|s, _| s.show_settings_section(Section::Providers));
+    ui.update(|s, _| s.show_settings_section(Section::Models));
     settle(&mut ui);
     let elements = ui.elements();
+    assert!(has_text(&elements, "openai-codex/gone (unavailable)"));
+    assert!(has_label(&elements, "Context window limit"));
     let anthropic_card = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("provider-anthropic"))
@@ -208,7 +243,7 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
 
     let page_scroll = elements
         .iter()
-        .find(|e| e.key.as_deref() == Some("settings-providers-page"))
+        .find(|e| e.key.as_deref() == Some("settings-models-page"))
         .unwrap();
     // At the page's edge, so the wheel can't land in a model list.
     let [px, py, _, ph] = page_scroll.rect;

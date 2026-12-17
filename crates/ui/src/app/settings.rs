@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use rune::{Image, TextEdit};
-use rune_kit::{ComboboxState, ShortcutRecorderState};
+use rune_kit::{ComboboxState, NumberFieldState, ShortcutRecorderState};
 use serde_json::{Value, json};
 
 use super::{ModelSelectorState, Page, State, Window};
@@ -27,7 +27,7 @@ pub enum Section {
     #[default]
     General,
     Appearance,
-    Providers,
+    Models,
     AgentTools,
     Instructions,
     Resources,
@@ -41,6 +41,7 @@ pub struct SettingsPage {
     pub settings: Option<Settings>,
     pub error: Option<String>,
     pub shortcut: ShortcutRecorderState,
+    pub context_window: NumberFieldState,
     pub model: ModelSelectorState,
     pub gui_model: ModelSelectorState,
     pub tools: Tools,
@@ -329,6 +330,7 @@ impl SettingsPage {
             settings: None,
             error: None,
             shortcut,
+            context_window: NumberFieldState::empty(),
             model: ModelSelectorState::default(),
             gui_model: ModelSelectorState::default(),
             tools: Tools::default(),
@@ -347,7 +349,7 @@ impl SettingsPage {
 
     pub fn for_tour() -> Self {
         Self::new(
-            Section::Providers,
+            Section::Models,
             ShortcutRecorderState::new(None),
             Update::Latest,
             None,
@@ -455,7 +457,7 @@ impl State {
         page.close_open_picker();
         page.section = section;
         match section {
-            Section::Providers if page.accounts.list.is_none() => self.load_accounts(),
+            Section::Models if page.accounts.list.is_none() => self.load_accounts(),
             Section::Instructions if page.instructions.loaded.is_none() => self.load_instructions(),
             Section::Resources if page.resources.is_none() => {
                 self.resources_call("list_resources", json!({}));

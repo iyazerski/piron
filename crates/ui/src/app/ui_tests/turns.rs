@@ -312,7 +312,7 @@ fn partial_tool_output_stays_marked_until_the_final_result_arrives() {
 }
 
 #[test]
-fn failed_turns_point_bad_keys_to_model_providers() {
+fn failed_turns_point_bad_keys_to_models() {
     let error = |error: &str| Part::Error {
         error: error.into(),
         attempts: 1,
@@ -327,7 +327,7 @@ fn failed_turns_point_bad_keys_to_model_providers() {
     assert!(
         !elements
             .iter()
-            .any(|e| e.label.as_deref() == Some("Open Model providers"))
+            .any(|e| e.label.as_deref() == Some("Open Models"))
     );
 
     let (_rt, mut ui) = message_ui(
@@ -342,12 +342,12 @@ fn failed_turns_point_bad_keys_to_model_providers() {
     );
     let open = elements
         .iter()
-        .find(|e| e.label.as_deref() == Some("Open Model providers"))
+        .find(|e| e.label.as_deref() == Some("Open Models"))
         .unwrap();
     click(&mut ui, open);
     assert_eq!(
         ui.state.settings_page().map(|p| p.section),
-        Some(Section::Providers)
+        Some(Section::Models)
     );
 }
 

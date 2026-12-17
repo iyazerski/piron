@@ -641,6 +641,7 @@ pub enum McpState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    pub context_window_limit: Option<u32>,
     pub sidecar_model: Option<String>,
     pub notify: Notify,
     pub open_at_login: bool,

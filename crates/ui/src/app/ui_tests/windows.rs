@@ -220,7 +220,7 @@ fn pages_swap_without_showing_through_or_sliding() {
         &[
             State::open_settings,
             |s| s.show_settings_section(Section::Appearance),
-            |s| s.show_settings_section(Section::Providers),
+            |s| s.show_settings_section(Section::Models),
             |s| s.show_settings_section(Section::AgentTools),
             |s| s.show_settings_section(Section::Instructions),
             |s| s.show_settings_section(Section::Resources),

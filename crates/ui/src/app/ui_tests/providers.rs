@@ -1,5 +1,6 @@
 use super::{
-    by_key, click, click_key, click_label, has_label, has_text, runtime, settle, test_settings,
+    by_key, click, click_key, click_label, click_text, has_label, has_text, runtime, settle,
+    test_settings,
 };
 use crate::app::{Catalog, Section, Window};
 
@@ -103,7 +104,7 @@ fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
 }
 
 #[test]
-fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
+fn switching_providers_shows_only_their_models_and_scrolls_long_lists() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
         s.open_settings_section(Section::Models);
@@ -115,7 +116,19 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
             source: Some(source.into()),
             label: (source == "env").then(|| "OPENAI_API_KEY".into()),
         };
-        s.settings_page_mut().unwrap().accounts.list = Some(Ok(vec![
+        let accounts = &mut s.settings_page_mut().unwrap().accounts;
+        let quota = |label: &str, used| crate::data::QuotaWindow {
+            label: label.into(),
+            used,
+            resets_at: None,
+            spent: None,
+            limit: None,
+        };
+        accounts.quota.insert(
+            "anthropic".into(),
+            vec![quota("Week", 0.924), quota("Session", 0.4)],
+        );
+        accounts.list = Some(Ok(vec![
             account("anthropic", "Anthropic", "stored"),
             account("openai", "OpenAI", "env"),
         ]));
@@ -165,36 +178,45 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     let elements = ui.elements();
     assert!(has_text(&elements, "openai-codex/gone (unavailable)"));
     assert!(has_label(&elements, "Context window limit"));
-    let anthropic_card = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("provider-anthropic"))
-        .expect("anthropic account and models share a card");
-    let openai_card = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("provider-openai"))
-        .expect("openai account and models share a card");
-    let add = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("add-provider"))
-        .unwrap();
-    assert!(
-        add.rect[1] < anthropic_card.rect[1],
-        "the add button tops the list, so long cards don't hide it"
-    );
-    assert!(elements.iter().any(|e| {
-        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("Sign out")
-    }));
-    assert!(
-        elements.iter().any(|e| {
-            e.path.starts_with(&openai_card.path)
-                && e.text.as_deref() == Some("From OPENAI_API_KEY")
-        }),
-        "credentials from outside pi's sign-ins say where they come from"
-    );
-    let anthropic_scroll = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("chat-models-scroll-anthropic"))
-        .expect("provider with more than 10 models gets a scrollable grid");
+    let anthropic = by_key(&elements, "provider-anthropic").unwrap();
+    let openai = by_key(&elements, "provider-openai").unwrap();
+    let detail = by_key(&elements, "provider-detail-anthropic").unwrap();
+    assert!(by_key(&elements, "add-provider").unwrap().rect[1] < anthropic.rect[1]);
+    assert!(openai.rect[1] > anthropic.rect[1]);
+    let rail = by_key(&elements, "provider-rail").unwrap();
+    assert_eq!(rail.rect[3], detail.rect[3], "rail fills the card");
+    assert!(anthropic.rect[0] > rail.rect[0]);
+    assert!(detail.rect[0] > anthropic.rect[0] + anthropic.rect[2]);
+    assert!(has_text(&elements, "Sign out"));
+    assert!(has_text(&elements, "92.4%"));
+    assert!(has_text(&elements, "Session"));
+    assert!(has_text(&elements, "14 of 14"));
+    assert!(has_text(&elements, "2 in chat"));
+    assert!(!has_text(&elements, "GPT 1"));
+
+    click_key(&mut ui, "provider-openai");
+    let elements = ui.elements();
+    assert!(has_text(&elements, "From OPENAI_API_KEY"));
+    assert!(!has_text(&elements, "Session"));
+    assert!(!has_text(&elements, "Sign out"));
+    assert!(has_text(&elements, "2 of 2"));
+    assert!(!has_text(&elements, "Claude 1"));
+    assert!(by_key(&elements, "chat-models-scroll-openai").is_none());
+    click_text(&mut ui, "GPT 1");
+    assert!(has_text(&ui.elements(), "1 of 2"));
+
+    ui.set_viewport((720.0, 980.0), 1.0);
+    settle(&mut ui);
+    let narrow = ui.elements();
+    let openai = by_key(&narrow, "provider-openai").unwrap();
+    let detail = by_key(&narrow, "provider-detail-openai").unwrap();
+    assert!(detail.rect[1] >= openai.rect[1] + openai.rect[3]);
+    assert!(has_text(&narrow, "1 of 2"));
+    ui.set_viewport((1120.0, 620.0), 1.0);
+    settle(&mut ui);
+    click_key(&mut ui, "provider-anthropic");
+    let elements = ui.elements();
+    assert!(has_text(&elements, "1 in chat"));
     let anthropic_bar = elements
         .iter()
         .find(|e| {
@@ -215,32 +237,6 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         "scrollbar thumb is sized visibly at rest: {:?}",
         anthropic_thumb.rect
     );
-    assert!(
-        elements
-            .iter()
-            .all(|e| e.key.as_deref() != Some("chat-models-scroll-openai")),
-        "provider with 10 or fewer models does not get a nested scroll list"
-    );
-    assert!(
-        elements
-            .iter()
-            .all(|e| e.key.as_deref() != Some("chat-models-scroll-openai-scroll-area")),
-        "short provider list has no scrollbar"
-    );
-    assert!(
-        anthropic_scroll.rect[3] < 6.0 * 34.0,
-        "provider scroll grid shows five and a half rows: {:?}",
-        anthropic_scroll.rect
-    );
-    assert!(elements.iter().any(|e| {
-        e.path.starts_with(&anthropic_card.path) && e.text.as_deref() == Some("14 of 14")
-    }));
-    assert!(
-        elements.iter().any(|e| {
-            e.path.starts_with(&openai_card.path) && e.text.as_deref() == Some("2 of 2")
-        })
-    );
-
     let page_scroll = elements
         .iter()
         .find(|e| e.key.as_deref() == Some("settings-models-page"))
@@ -294,7 +290,26 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
     );
 
     ui.update(|s, _| {
-        s.show_settings_section(Section::AgentTools);
+        let settings = s.settings_page_mut().unwrap().settings.as_mut().unwrap();
+        settings.chat_models = vec!["openai/gpt-2".into()];
+    });
+    settle(&mut ui);
+    click_key(&mut ui, "provider-openai");
+    click_label(&mut ui, "Show GPT 2 in the chat model picker");
+    assert!(has_text(&ui.elements(), "1 of 2"));
+    click_text(&mut ui, "GPT 2");
+    assert!(
+        has_text(&ui.elements(), "1 of 2"),
+        "the last model stays on"
+    );
+}
+
+#[test]
+fn agent_tools_keep_working_when_a_tool_check_fails() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings_section(Section::AgentTools);
+        s.settings_page_mut().unwrap().settings = Some(test_settings());
         s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {
             web: Some(crate::data::ToolStatus::Missing),
             browser: Some(crate::data::ToolStatus::Missing),
@@ -372,78 +387,59 @@ fn provider_and_resource_settings_group_items_and_scroll_long_model_lists() {
         Some(crate::data::AgentTool::Web),
         "a failing computer-use probe leaves Web access interactive and ready"
     );
-    ui.update(|s, _| s.settings_page_mut().unwrap().tools.running = None);
+}
 
+#[test]
+fn skills_and_extensions_keep_separate_source_selections() {
+    use crate::data::{
+        Resource,
+        ResourceKind::{Extensions, Skills},
+    };
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.show_settings_section(Section::Resources);
+        s.open_settings_section(Section::Resources);
+        let resource = |kind, group: &str, name: &str, enabled| Resource {
+            kind,
+            name: name.into(),
+            path: format!("/{group}/{name}"),
+            group: group.into(),
+            package: group.starts_with("npm:"),
+            enabled,
+        };
         s.settings_page_mut().unwrap().resources = Some(Ok(vec![
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Skills,
-                name: "review".into(),
-                path: "/builtin/review/SKILL.md".into(),
-                group: "Built-in".into(),
-                package: false,
-                enabled: true,
-            },
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Skills,
-                name: "commit".into(),
-                path: "/builtin/commit/SKILL.md".into(),
-                group: "Built-in".into(),
-                package: false,
-                enabled: false,
-            },
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Skills,
-                name: "deploy".into(),
-                path: "/home/.agents/skills/deploy/SKILL.md".into(),
-                group: "~/.agents/skills".into(),
-                package: false,
-                enabled: true,
-            },
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Extensions,
-                name: "browse".into(),
-                path: "/builtin/browse.ts".into(),
-                group: "Built-in".into(),
-                package: false,
-                enabled: true,
-            },
+            resource(Skills, "npm:dev-tools", "review", true),
+            resource(Skills, "npm:dev-tools", "commit", false),
+            resource(Skills, "~/.agents/skills", "deploy", true),
+            resource(Extensions, "Built-in", "mcp", true),
+            resource(Extensions, "npm:dev-tools", "browse", true),
         ]));
     });
     settle(&mut ui);
     let elements = ui.elements();
-    let builtin_skills = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("resource-skills-Built-in"))
-        .expect("Built-in skills grouped into their own card");
-    let local_skills = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("resource-skills-~/.agents/skills"))
-        .expect("local skills grouped into their own card");
-    assert!(elements.iter().any(|e| {
-        e.path.starts_with(&builtin_skills.path) && e.text.as_deref() == Some("1 of 2")
-    }));
-    assert!(elements.iter().any(|e| {
-        e.path.starts_with(&local_skills.path) && e.text.as_deref() == Some("deploy")
-    }));
-    let review = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("/builtin/review/SKILL.md"))
-        .expect("review toggle item");
-    let commit = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("/builtin/commit/SKILL.md"))
-        .expect("commit toggle item");
-    assert!(
-        (review.rect[1] - commit.rect[1]).abs() < 1.0 && commit.rect[0] > review.rect[0],
-        "skills lay out in two columns: review={:?} commit={:?}",
-        review.rect,
-        commit.rect
-    );
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.key.as_deref() == Some("resource-extensions-Built-in"))
-    );
+    let source = by_key(&elements, "resource-skills-npm:dev-tools").unwrap();
+    let review = by_key(&elements, "/npm:dev-tools/review").unwrap();
+    let commit = by_key(&elements, "/npm:dev-tools/commit").unwrap();
+    assert!(review.rect[0] >= source.rect[0] + source.rect[2]);
+    assert!(commit.rect[1] > review.rect[1]);
+    assert!(has_text(&elements, "1 of 2 enabled"));
+    assert!(has_label(&elements, "Remove npm:dev-tools"));
+    assert!(!has_label(&elements, "Load deploy"));
+
+    click_key(&mut ui, "resource-skills-~/.agents/skills");
+    let elements = ui.elements();
+    assert!(has_label(&elements, "Load deploy"));
+    assert!(!has_label(&elements, "Load review"));
+    assert!(has_label(&elements, "Load mcp"));
+    assert!(!has_label(&elements, "Remove npm:dev-tools"));
+
+    click_key(&mut ui, "resource-extensions-npm:dev-tools");
+    let elements = ui.elements();
+    assert!(has_label(&elements, "Load browse"));
+    assert!(!has_label(&elements, "Load mcp"));
+    assert!(has_label(&elements, "Load deploy"));
+    assert!(has_label(&elements, "Remove npm:dev-tools"));
+
+    click_label(&mut ui, "Load browse");
+    assert!(has_text(&ui.elements(), "0 of 1 enabled"));
 }

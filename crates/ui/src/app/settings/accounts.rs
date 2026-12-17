@@ -36,7 +36,7 @@ impl State {
                     .iter()
                     .any(|a| Some(&a.provider) == accounts.chosen.as_ref() && a.source.is_some())
             {
-                accounts.chosen = None;
+                accounts.selected = accounts.chosen.take();
             }
             accounts.list = Some(result);
         }

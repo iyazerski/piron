@@ -2,7 +2,7 @@ use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 
 use super::super::{ActionLink, CONTROL, inline_row, inset, line, link_sep, wide_row};
-use super::provider_section;
+use super::provider_head_row;
 use crate::app::{SettingsPage, State};
 use crate::data::{Account, PromptKind, SignInPrompt};
 use crate::view::widgets::busy;
@@ -78,15 +78,17 @@ pub(super) fn pending_provider(page: &SettingsPage, chosen: &Account, k: &Kit) -
         };
         rows.push(inline_row(says, sign_in_buttons(chosen, k)));
     }
-    provider_section(
-        page,
-        &chosen.provider,
-        Some("Adding provider".to_owned()),
-        Some(dismiss),
-        col().w_full().pt(10.0).child(inset(k, rows)),
-        k,
-    )
-    .key("provider-pending")
+    col()
+        .w_full()
+        .key("provider-pending")
+        .child(provider_head_row(
+            page,
+            &chosen.provider,
+            Some("Adding provider".to_owned()),
+            Some(dismiss),
+            k,
+        ))
+        .child(inset(k, rows))
 }
 
 fn sign_in(page: &SettingsPage, k: &Kit) -> Vec<El> {

@@ -6,8 +6,9 @@ mod mcp;
 mod models;
 mod phone;
 mod resources;
+mod selection;
 
-use rune::{Color, Cursor, El, Icon, Link, LinkPaint, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, Link, LinkPaint, TextStyle, Tx, col, el, row, text};
 use rune_kit::shell::{Sidebar, SidebarRow, SidebarSection};
 use rune_kit::{Button, ButtonVariant, Kit};
 
@@ -24,7 +25,8 @@ use models::models;
 use phone::phone;
 use resources::{instructions, resources};
 
-const MAX_WIDTH: f32 = 640.0;
+const MAX_WIDTH: f32 = 896.0;
+const ABOUT_MAX_WIDTH: f32 = 640.0;
 const CONTROL: f32 = 280.0;
 
 /// The sidecar picker's id for pi's default model, which follows pi's
@@ -72,7 +74,11 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
     });
     let body = col()
         .w_full()
-        .max_w(MAX_WIDTH)
+        .max_w(if page.section == Section::About {
+            ABOUT_MAX_WIDTH
+        } else {
+            MAX_WIDTH
+        })
         .gap(26.0)
         .px(24.0)
         .py(28.0)
@@ -386,77 +392,6 @@ fn inset(k: &Kit, rows: Vec<El>) -> El {
         .gap(16.0)
         .child(el().w(1.0).fill(k.c.border_base))
         .child(col().grow(1.0).min_w(0.0).gap(10.0).children(rows))
-}
-
-fn two_col_grid(items: Vec<El>, row_gap: f32, col_gap: f32) -> El {
-    let mut grid = col().w_full().gap(row_gap);
-    let mut iter = items.into_iter();
-    while let Some(left) = iter.next() {
-        let right = iter.next().unwrap_or_else(|| el().grow(1.0).min_w(0.0));
-        grid = grid.child(row().w_full().gap(col_gap).child(left).child(right));
-    }
-    grid
-}
-
-fn toggle_grid(items: Vec<El>) -> El {
-    two_col_grid(items, 2.0, 16.0)
-}
-
-fn toggle_item(
-    k: &Kit,
-    label: &str,
-    a11y_label: String,
-    enabled: bool,
-    disabled: bool,
-    on_toggle: impl Fn(&mut State) + 'static,
-) -> El {
-    let indicator = el()
-        .size(14.0, 14.0)
-        .center()
-        .a11y_hidden()
-        .child(if enabled {
-            icon(&icons::CHECK, 13.0).color(k.c.bg_accent)
-        } else {
-            el().size(4.5, 4.5).radius(2.25).fill(k.c.border_strong)
-        });
-    let mut name = text(label.to_owned())
-        .font(k.ty.ui)
-        .color(if enabled {
-            k.c.text_base
-        } else {
-            k.c.text_faint
-        })
-        .truncate()
-        .grow(1.0)
-        .min_w(0.0);
-    if !enabled {
-        name = name.strike(0, label.len(), Some(k.c.text_faint.alpha(0.45)));
-    }
-    let mut item = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .px(6.0)
-        .py(6.0)
-        .min_h(32.0)
-        .radius(7.0)
-        .center_y()
-        .gap(9.0)
-        .role("switch")
-        .label(a11y_label)
-        .checked(enabled)
-        .disabled(disabled)
-        .focusable(!disabled)
-        .focus_ring(2.0, 2.0, k.c.border_focus)
-        .help(label)
-        .child(indicator)
-        .child(name);
-    if !disabled {
-        item = item
-            .cursor(Cursor::Pointer)
-            .hover_fill(k.c.hover)
-            .on_press(on_toggle);
-    }
-    item
 }
 
 fn labeled_row(k: &Kit, label: &str, hint: Option<&str>, shrink: bool, control: El) -> El {

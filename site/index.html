@@ -677,15 +677,15 @@
     <section id="tool-routing" class="section">
       <div class="wrap spotlight">
         <div class="spot-copy">
-          <h2>Tool routing and recovery hints</h2>
+          <h2>When a failed check looks like a successful build</h2>
           <p>
-            Piron routes shell commands through <code>sh()</code> in pi’s Codemode. A failed command stops the script unless it handles the error. If an edit matches more than once, Piron suggests how to narrow it down.
+            In nine development sessions, one model defined a shell helper 11 times. Most versions discarded the exit code. We replayed a failing check to see what the model would get back with its helper and with Piron’s.
           </p>
-          <a class="routing-link" href="research/tool-routing/">How Piron helps coding agents use tools <span aria-hidden="true">→</span></a>
+          <a class="routing-link" href="research/tool-routing/">Why Piron changes how agents use pi’s tools <span aria-hidden="true">→</span></a>
         </div>
         <dl class="trace">
           <div>
-            <dt>tools.bash() without an exit code check</dt>
+            <dt>The model’s helper</dt>
             <dd>bun check.mjs <span class="status failed">Exit 3</span></dd>
             <dd>bun build double.mjs <span class="status passed">Passed</span></dd>
           </div>

@@ -1,13 +1,15 @@
-import { type ExtensionAPI, isBashToolResult } from "@earendil-works/pi-coding-agent";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { toolPath } from "./tool-path.ts";
+import { outputTruncated } from "./tool-results.ts";
 import { hasCommand } from "./tool-routing.ts";
 
-export type HintKind = "parallel" | "recovery" | "output" | "truncated";
+export type HintKind = keyof typeof HINTS;
 
-const HINTS: Record<HintKind, string> = {
+const HINTS = {
 	parallel: "Calls in one message run in parallel. Chain dependent steps in one codemode script.",
-	recovery: "Reread the failed region. Retry `edit` with exact, unique, non-overlapping `oldText`; don't rewrite the whole file.",
+	missing: "Reread just the failed region and copy `oldText` from the current file, not from an earlier edit.",
+	ambiguous: "Include a nearby unique line in both `oldText` and `newText` to select the intended occurrence.",
+	overlap: "Combine the overlapping replacements into one edit against the original block. All edits match the same file version.",
 	output: "Bound output in the command or script (filters, `head`, `rg -m`, or `read` `offset`/`limit`) before returning it.",
 	truncated: "The middle of this output was cut. Read what you need from the full output file, not by rerunning. Project or filter fields in JS and return fewer whole files or raw payloads per script.",
 };
@@ -26,8 +28,10 @@ function watchesCi(command: string): boolean {
 	return CI_WATCH.test(remote < 0 ? stripped : stripped.slice(0, remote));
 }
 
-function resolvePath(base: string, path: string): string {
-	return resolve(base, path.replace(/^~(?=\/|$)/, homedir()));
+function editRecovery(message: string): HintKind | undefined {
+	if (/^Could not find (?:the exact text|edits\[\d+\]) in /.test(message)) return "missing";
+	if (/^Found \d+ occurrences of /.test(message)) return "ambiguous";
+	if (/^edits\[\d+\] and edits\[\d+\] overlap in /.test(message)) return "overlap";
 }
 
 function renderHint(kind: HintKind, hasCodemode: boolean, hasRg: boolean): string {
@@ -37,7 +41,10 @@ function renderHint(kind: HintKind, hasCodemode: boolean, hasRg: boolean): strin
 }
 
 function hintText(hints: Iterable<HintKind>, hasCodemode: boolean, hasRg: boolean): string {
-	return [...hints].map((kind) => `Hint [${kind}]: ${renderHint(kind, hasCodemode, hasRg)}`).join("\n");
+	return [...hints].map((kind) => {
+		const label = kind === "missing" || kind === "ambiguous" || kind === "overlap" ? "recovery" : kind;
+		return `Hint [${label}]: ${renderHint(kind, hasCodemode, hasRg)}`;
+	}).join("\n");
 }
 
 export default function (pi: ExtensionAPI) {
@@ -62,24 +69,23 @@ export default function (pi: ExtensionAPI) {
 		}
 		if (event.toolName !== "read" || typeof event.input.path !== "string") return;
 		const topCallId = event.parentToolCallId ?? event.toolCallId;
-		const file = resolvePath(ctx.cwd, event.input.path.replace(/^@/, ""));
+		const file = toolPath(ctx.cwd, event.input.path);
 		const leaf = ctx.sessionManager.getLeafEntry();
 		if (leaf?.type !== "message" || leaf.message.role !== "assistant") return;
 		const producer = leaf.message.content.some((part) =>
 			part.type === "toolCall" && part.id !== topCallId
 			&& ["edit", "write"].includes(part.name) && typeof part.arguments.path === "string"
-			&& resolvePath(ctx.cwd, part.arguments.path.replace(/^@/, "")) === file,
+			&& toolPath(ctx.cwd, part.arguments.path) === file,
 		);
 		if (producer) return { block: true, reason: renderHint("parallel", pi.getActiveTools().includes("codemode"), true) };
 	});
 	pi.on("tool_result", (event) => {
 		const hints = new Set<HintKind>();
-		if (event.toolName === "edit" && event.isError) hints.add("recovery");
-		if (isBashToolResult(event) && event.details?.truncation) hints.add("output");
-		if (event.toolName === "codemode" && (Boolean((event.details as { fullOutputPath?: string } | undefined)?.fullOutputPath)
-			|| event.content.some((part) => part.type === "text" && /^Warning: truncated output \(original token count:/m.test(part.text)))) {
-			hints.add("truncated");
+		if (event.toolName === "edit" && event.isError) {
+			const recovery = editRecovery(event.content.find((part) => part.type === "text")?.text ?? "");
+			if (recovery) hints.add(recovery);
 		}
+		if (outputTruncated(event)) hints.add(event.toolName === "bash" ? "output" : "truncated");
 		if (event.toolName === "read" && !event.parentToolCallId && event.isError && turnHasNonRead
 			&& event.content.some((part) => part.type === "text" && part.text.includes("ENOENT"))) {
 			hints.add("parallel");
@@ -99,9 +105,10 @@ export default function (pi: ExtensionAPI) {
 		results++;
 
 		for (const kind of hints) {
+			if (kind !== "parallel" && kind !== "output") continue;
 			const last = shown.get(kind);
 			const cooldown = HINT_COOLDOWN * 2 ** Math.min((last?.count ?? 1) - 1, 3);
-			if (last && results - last.result < cooldown && kind !== "recovery" && kind !== "truncated") hints.delete(kind);
+			if (last && results - last.result < cooldown) hints.delete(kind);
 			else shown.set(kind, { result: results, count: (last?.count ?? 0) + 1 });
 		}
 		if (hints.size === 0) return;

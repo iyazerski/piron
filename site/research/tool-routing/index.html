@@ -62,14 +62,26 @@
       overflow-wrap: anywhere;
       vertical-align: baseline;
     }
-    figure { margin: 20px 0; }
+    figure, table { margin: 20px 0; }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      border-spacing: 0;
+      text-align: left;
+      font-size: 15px;
+    }
+    th, td { padding: 8px 12px; }
+    th { background: var(--surface); }
+    td { border-top: 1px solid var(--line); }
+    th + th, td + td { border-left: 1px solid var(--line); }
+    td small { display: inline-block; color: var(--muted); }
     figcaption, .example p {
       padding: 10px 16px;
       font-size: 14px;
       line-height: 1.55;
     }
     figcaption { background: var(--surface); font-weight: 600; }
-    .example > * + * { border-top: 1px solid var(--line); }
+    figure.example > * + * { border-top: 1px solid var(--line); }
     .example p { margin: 0; }
     .example .hint {
       background: color-mix(in srgb, var(--accent) 7%, var(--bg));
@@ -130,10 +142,18 @@
       <h2>Which tools does the model see?</h2>
       <p>With Bash and Codemode enabled, pi gives the model two ways to run a command. It can request Bash directly or call <code>tools.bash()</code> from a script. Piron presents one path for commands and keeps the file tools available directly.</p>
 
-      <figure class="example">
-        <pre><code class="language-diff"><span class="keyword">- bash as a standalone tool</span>
-<span class="string">+ sh() inside codemode</span></code></pre>
-      </figure>
+      <table class="example" aria-label="Tools shown to the model">
+        <thead>
+          <tr><th scope="col">pi</th><th scope="col">Piron</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>read</code></td><td><code>read</code></td></tr>
+          <tr><td><code>edit</code></td><td><code>edit</code></td></tr>
+          <tr><td><code>write</code></td><td><code>write</code></td></tr>
+          <tr><td><code>bash</code></td><td><small>Not listed</small></td></tr>
+          <tr><td><code>codemode</code></td><td><code>codemode</code> <small>with <code>sh()</code></small></td></tr>
+        </tbody>
+      </table>
 
       <p>Piron hides Bash from the tool list but keeps it active in pi. That’s how <code>sh()</code> can still call <code>tools.bash()</code> with the usual permissions, tool hooks and cancellation rules. Piron only does this when both built-in tools are active. If Codemode is off, Bash stays available directly.</p>
       <p>Piron also tells the model to prefer <code>read</code>, <code>edit</code> and <code>write</code> for files. It can catch some ordering mistakes before a tool runs. For example, if the model requests a write and a read of the same file in one reply, pi can run them in parallel. Piron blocks the read and explains how to run the steps in order.</p>

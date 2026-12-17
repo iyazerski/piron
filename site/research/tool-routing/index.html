@@ -65,16 +65,18 @@
     figure, table { margin: 20px 0; }
     table {
       width: 100%;
-      table-layout: fixed;
       border-spacing: 0;
-      text-align: left;
       font-size: 15px;
+      text-align: center;
     }
-    th, td { padding: 8px 12px; }
-    th { background: var(--surface); }
-    td { border-top: 1px solid var(--line); }
-    th + th, td + td { border-left: 1px solid var(--line); }
-    td small { display: inline-block; color: var(--muted); }
+    th, td { padding: 8px 10px; }
+    thead th { background: var(--surface); }
+    @media (min-width: 480px) { table { table-layout: fixed; } }
+    th:first-child { text-align: left; }
+    tbody th { font-weight: 400; }
+    tbody th, td { border-top: 1px solid var(--line); }
+    th + th, td { border-left: 1px solid var(--line); }
+    td small { color: var(--muted); }
     figcaption, .example p {
       padding: 10px 16px;
       font-size: 14px;
@@ -144,14 +146,14 @@
 
       <table class="example" aria-label="Tools shown to the model">
         <thead>
-          <tr><th scope="col">pi</th><th scope="col">Piron</th></tr>
+          <tr><th scope="col">Tool</th><th scope="col">pi</th><th scope="col">Piron</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>read</code></td><td><code>read</code></td></tr>
-          <tr><td><code>edit</code></td><td><code>edit</code></td></tr>
-          <tr><td><code>write</code></td><td><code>write</code></td></tr>
-          <tr><td><code>bash</code></td><td><small>Not listed</small></td></tr>
-          <tr><td><code>codemode</code></td><td><code>codemode</code> <small>with <code>sh()</code></small></td></tr>
+          <tr><th scope="row"><code>read</code></th><td>✓</td><td>✓</td></tr>
+          <tr><th scope="row"><code>edit</code></th><td>✓</td><td>✓</td></tr>
+          <tr><th scope="row"><code>write</code></th><td>✓</td><td>✓</td></tr>
+          <tr><th scope="row"><code>bash</code></th><td>✓</td><td><small>Not listed</small></td></tr>
+          <tr><th scope="row"><code>codemode</code></th><td>✓</td><td>✓ with <code>sh()</code></td></tr>
         </tbody>
       </table>
 

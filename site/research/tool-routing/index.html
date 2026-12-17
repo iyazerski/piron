@@ -74,6 +74,7 @@
     @media (min-width: 480px) { table { table-layout: fixed; } }
     th:first-child { text-align: left; }
     tbody th { font-weight: 400; }
+    tbody th code { white-space: nowrap; }
     tbody th, td { border-top: 1px solid var(--line); }
     th + th, td { border-left: 1px solid var(--line); }
     td small { color: var(--muted); }
@@ -162,16 +163,18 @@
           <tr><th scope="col">Tool</th><th scope="col">pi</th><th scope="col">Piron</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row"><code>read</code></th><td>✓</td><td>✓</td></tr>
-          <tr><th scope="row"><code>edit</code></th><td>✓</td><td>✓</td></tr>
-          <tr><th scope="row"><code>write</code></th><td>✓</td><td>✓</td></tr>
+          <tr>
+            <th scope="row"><code>read</code> <code>write</code> <code>edit</code></th>
+            <td>✓</td>
+            <td>✓<br><small>Piron tells the model to prefer these tools over shell commands.</small></td>
+          </tr>
           <tr><th scope="row"><code>bash</code></th><td>✓</td><td><small>Not listed</small></td></tr>
           <tr><th scope="row"><code>codemode</code></th><td>✓</td><td>✓ with <code>sh()</code></td></tr>
         </tbody>
       </table>
 
       <p>Piron hides Bash from the tool list but keeps it active in pi. That’s how <code>sh()</code> can still call <code>tools.bash()</code> with the usual permissions, tool hooks and cancellation rules. Piron only does this when both built-in tools are active. If Codemode is off, Bash stays available directly.</p>
-      <p>Piron also tells the model to prefer <code>read</code>, <code>edit</code> and <code>write</code> for files. It can catch some ordering mistakes before a tool runs. For example, if the model requests a write and a read of the same file in one reply, pi can run them in parallel. Piron blocks the read and explains how to run the steps in order.</p>
+      <p>Piron also catches some ordering mistakes before a tool runs. For example, if the model requests a write and a read of the same file in one reply, pi can run them in parallel. Piron blocks the read and explains how to run the steps in order.</p>
 
       <h2>What happens when a command fails?</h2>
       <p>We ran two versions of a script in pi’s Codemode. Both were supposed to check a function called <code>double</code> before building the module. The function adds two instead of multiplying by two, so the check fails, but the code still compiles. The output column summarizes each command’s result.</p>

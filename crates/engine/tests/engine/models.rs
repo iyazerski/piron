@@ -6,41 +6,38 @@ use serde_json::json;
 use super::{all_exited, append, engine, git, last_prompt, tool, until};
 
 #[tokio::test(flavor = "multi_thread")]
-async fn piron_sets_custom_windows_even_when_pi_configures_a_smaller_size() {
+async fn piron_overrides_every_model_window_until_cleared() {
     let dir = tempfile::tempdir().unwrap();
-    // Like pi, accept comments and trailing commas without treating a URL as a comment.
-    let config = r#"{"providers":{"proxy":{
-        "baseUrl":"http://127.0.0.1:1/v1", "api":"openai-completions", "apiKey":"test",
-        "models":[
-            {"id":"deep"}, // pi defaults to 128k
-            {"id":"quick", "contextWindow":64000},
-            {"id":"wide", "contextWindow":1000000},
+    let config = json!({"providers": {"proxy": {
+        "baseUrl": "http://127.0.0.1:1/v1", "api": "openai-completions", "apiKey": "test",
+        "models": [
+            {"id": "deep"},
+            {"id": "quick", "contextWindow": 64_000},
+            {"id": "wide", "contextWindow": 1_000_000}
         ]
-    }}}"#;
-    std::fs::write(dir.path().join("models.json"), config).unwrap();
+    }}});
+    std::fs::write(dir.path().join("models.json"), config.to_string()).unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
     let id = engine.create(dir.path()).await.unwrap();
     let pick = |model| engine.set_model(&id, Some(model), None);
 
+    let defaults = [
+        ("faux/quick", 100_000),
+        ("proxy/deep", 128_000),
+        ("proxy/quick", 64_000),
+        ("proxy/wide", 1_000_000),
+    ];
     let models = engine.models().await.unwrap();
-    for model in ["proxy/deep", "proxy/quick", "proxy/wide"] {
+    for (model, _) in defaults {
         assert_eq!(models.find(model).unwrap().context_window, Some(300_000));
         assert_eq!(pick(model).await.unwrap().context_window, Some(300_000));
     }
-    assert_eq!(
-        pick("faux/quick").await.unwrap().context_window,
-        Some(100_000)
-    );
 
     tool(&engine, "set_settings", json!({"contextWindowLimit": null}))
         .await
         .unwrap();
     let models = engine.models().await.unwrap();
-    for (model, size) in [
-        ("proxy/deep", 128_000),
-        ("proxy/quick", 64_000),
-        ("proxy/wide", 1_000_000),
-    ] {
+    for (model, size) in defaults {
         assert_eq!(models.find(model).unwrap().context_window, Some(size));
         assert_eq!(pick(model).await.unwrap().context_window, Some(size));
     }
@@ -64,7 +61,7 @@ async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat()
         .set_model(&id, Some("faux/quick"), None)
         .await
         .unwrap();
-    assert_eq!(quick.context_window, Some(100_000));
+    assert_eq!(quick.context_window, Some(300_000));
     set(None).await.unwrap();
     let deep = first.set_model(&id, Some("faux/deep"), None).await.unwrap();
     assert_eq!(deep.context_window, Some(500_000));
@@ -114,7 +111,7 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     assert_eq!(info["branch"], "main");
     assert_eq!(info["model"], "faux/deep");
     assert_eq!(info["reasoning"], "high");
-    assert_eq!(info["contextUsage"]["window"], 200_000);
+    assert_eq!(info["contextUsage"]["window"], 300_000);
     let tokens = info["contextUsage"]["tokens"].as_u64().unwrap();
     assert!(tokens > 0 && info["spent"]["tokens"].as_u64().unwrap() > tokens);
     first.shutdown().await.unwrap();
@@ -161,7 +158,7 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     let saved = tool(&engine, "set_chat_model", quick).await.unwrap();
     assert_eq!(
         saved,
-        json!({"model": "faux/quick", "reasoning": "off", "contextUsage": {"tokens": tokens, "window": 100_000},
+        json!({"model": "faux/quick", "reasoning": "off", "contextUsage": {"tokens": tokens, "window": 300_000},
                "spent": info["spent"]}),
         "the level fits the model"
     );

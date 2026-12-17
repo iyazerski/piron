@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use piron_prompt::Completion;
-use rune::Tx;
+use rune::{Spring, Tx};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use super::page::{
 };
 use super::{ChatPage, Page, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
-    ChatView, ComposerInfo, Diff, Frame, Message, MessageStatus, Part, Polished, Skills,
+    ChatView, ComposerInfo, Diff, Frame, Message, MessageStatus, Part, Polished, Role, Skills,
     ToolOutput, ToolState,
 };
 use crate::dictation::{self, Heard, Listening};
@@ -105,16 +105,25 @@ impl State {
             }
         };
         chat.error = frame.failure;
-        // Springs would relayout each streaming update at the display refresh rate.
-        if !frame.reset
-            && frame
-                .messages
-                .iter()
-                .any(|m| m.status == MessageStatus::Streaming)
-        {
-            tx.instant();
-        }
         let old_page = chat.page.take().unwrap_or_default();
+        if !frame.reset
+            && frame.messages.iter().any(|m| {
+                m.role == Role::Assistant
+                    && (m.status == MessageStatus::Streaming || frame.chat.is_working())
+            })
+        {
+            // Don't replay the reply when pi replaces its temporary id on disk.
+            if old_page.last().is_some_and(|m| {
+                m.role == Role::Assistant && !m.written() && Some(&m.id) != frame.ids.last()
+            }) {
+                tx.instant();
+            } else {
+                // Keep entrances and word fades, but don't spring layout on each chunk.
+                tx.animated();
+                tx.motion(Spring::NONE);
+            }
+        }
+
         let has_message_updates = !frame.messages.is_empty();
         let old_mutating: FxHashMap<&str, usize> = if frame.messages.is_empty() {
             FxHashMap::default()
@@ -471,7 +480,7 @@ impl State {
             .messages()
             .find(|m| m.id == id)
             .and_then(|m| match m.role {
-                crate::data::Role::User => Some(m.text()),
+                Role::User => Some(m.text()),
                 _ => m.answer(),
             })
         else {

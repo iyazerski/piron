@@ -175,7 +175,9 @@ pub fn run(opts: Opts) -> Result<()> {
         })
         .windowless()
         .color_scheme(ColorScheme::Dark)
-        .unfocused_fps(30.0)
+        // Pace streaming and tool transitions together, but let user input run at display rate.
+        .ambient_fps(30.0)
+        .reveal_fps(30.0)
         .on_focus(|s, focused, _| {
             if !focused {
                 s.popup_menu = None;

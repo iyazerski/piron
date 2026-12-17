@@ -208,6 +208,8 @@ pub struct Mcp {
 pub struct Accounts {
     pub list: Option<Result<Vec<Account>, String>>,
     pub picker: ComboboxState,
+    /// Provider shown in Models, independent of the pending sign-in.
+    pub selected: Option<String>,
     pub chosen: Option<String>,
     pub sign_in: SignInFlow,
     pub signing_out: Option<String>,

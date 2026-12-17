@@ -1,23 +1,19 @@
 mod sign_in;
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement};
-
-use super::{
-    ActionLink, CONTROL, divided_rows, failed, group_by, loading, section, toggle_grid,
-    toggle_item, two_col_grid,
+use rune_kit::{
+    Button, ButtonVariant, Combobox, ComboboxOption, Kit, MasterDetail, Placement, Switch,
 };
+
+use super::{ActionLink, CONTROL, details, divided_rows, failed, group_by, loading, section};
 use crate::app::{Catalog, SettingsPage, State};
 use crate::data::{Account, Model};
 use crate::view::icons;
 use crate::view::widgets::{self, busy};
 use sign_in::{pending_provider, sign_in_button};
 
-const MODEL_GRID_COLS: usize = 2;
-const MODEL_GRID_VISIBLE_ROWS: usize = 5;
-/// Five 32 pt rows with their 2 pt gaps, plus half of the sixth row so a long
-/// model grid visibly continues alongside its scrollbar.
-const MODEL_GRID_MAX_HEIGHT: f32 = MODEL_GRID_VISIBLE_ROWS as f32 * 34.0 + 16.0;
+const MODEL_ROWS: usize = 8;
+const MODEL_ROW_HEIGHT: f32 = 32.0;
 
 const FEATURED_PROVIDERS: [&str; 4] = ["openai", "anthropic", "google", "github-copilot"];
 const GOOGLE_OAUTH_PROVIDER: &str = "google-ai-ultra";
@@ -200,15 +196,13 @@ pub(super) fn providers(
         }
         Some(Ok(list)) => list,
     };
-    let sections = provider_sections(s, page, list, k);
-    if sections.is_empty() {
+    let Some(panel) = provider_panel(s, page, list, k) else {
         let body = match page.accounts.chosen() {
             Some(chosen) => pending_provider(page, chosen, k),
             None => empty_providers(page, list, k, layer),
         };
         return (body, None);
-    }
-    // Sections with their models run long, so adding one starts at the top of the list.
+    };
     let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
     let add = pending.is_none().then(|| {
         provider_picker(
@@ -221,173 +215,253 @@ pub(super) fn providers(
             layer,
         )
     });
-    let body = col()
-        .w_full()
-        .gap(24.0)
-        .children(pending)
-        .child(divided_rows(k, sections).gap(18.0));
+    let body = col().w_full().gap(14.0).children(pending).child(panel);
     (body, add)
 }
 
-fn provider_sections(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> Vec<El> {
+fn provider_panel(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> Option<El> {
+    let accounts = &page.accounts;
     let models = s.catalog.ready();
-    let by_provider = models.map_or_else(Vec::new, |models| group_by(models, provider_of));
-    let mut providers: Vec<&str> = list
-        .iter()
-        .filter(|a| a.source.is_some())
-        .map(|a| a.provider.as_str())
-        .collect();
-    for (provider, _) in &by_provider {
-        if !providers.contains(provider) {
-            providers.push(provider);
+    let mut groups = group_by(models.unwrap_or_default(), provider_of);
+    // Keep signed-in providers visible even before their models arrive.
+    for account in list.iter().filter(|a| a.source.is_some()) {
+        if !groups.iter().any(|(id, _)| *id == account.provider) {
+            groups.push((&account.provider, Vec::new()));
         }
     }
-    providers.sort_by_cached_key(|p| page.accounts.name(p).to_lowercase());
-
+    groups.sort_by_cached_key(|(id, _)| accounts.name(id).to_lowercase());
+    let (provider, items) = groups
+        .iter()
+        .find(|(id, _)| Some(*id) == accounts.selected.as_deref())
+        .or_else(|| groups.first())?;
+    let account = list
+        .iter()
+        .find(|a| a.provider == *provider && a.source.is_some());
     let picked = page
         .settings
         .as_ref()
         .map_or(&[][..], |v| v.chat_models.as_slice());
-    let offered = |id: &str| picked.is_empty() || picked.iter().any(|m| m == id);
-    let total_offered = models
-        .unwrap_or_default()
-        .iter()
-        .filter(|m| offered(&m.id))
-        .count();
+    let offered = |m: &Model| picked.is_empty() || picked.contains(&m.id);
 
-    providers
+    let head = provider_head_row(
+        page,
+        provider,
+        account.and_then(credentials_hint),
+        account.and_then(|a| sign_out_control(page, a, k)),
+        k,
+    );
+    let now = chrono::Utc::now();
+    let limits = accounts
+        .quota
+        .get(*provider)
         .into_iter()
-        .map(|provider| {
-            let account = list
-                .iter()
-                .find(|a| a.provider == provider && a.source.is_some());
-            let hint = account.and_then(credentials_hint);
-            let trailing = account.and_then(|a| sign_out_control(page, a, k));
-            let items = by_provider
-                .iter()
-                .find(|(p, _)| *p == provider)
-                .map_or(&[][..], |(_, items)| items.as_slice());
-            let enabled = items.iter().filter(|m| offered(&m.id)).count();
+        .flatten()
+        .map(|window| details::limit(window, now, k).pb(12.0));
+    let detail = col()
+        .key(format!("provider-detail-{provider}"))
+        .w_full()
+        .px(16.0)
+        .pt(2.0)
+        .pb(12.0)
+        .child(head)
+        .children(limits)
+        .child(model_picker(&s.catalog, provider, items, offered, k));
 
-            let note = |says: String| {
-                row().w_full().py(8.0).child(
-                    text(says)
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                )
-            };
-            let list_el = if let Catalog::Failed(why) = &s.catalog {
-                note(format!("Couldn't load pi's models: {why}"))
-            } else if models.is_none() {
-                loading(k)
-            } else if items.is_empty() {
-                note("pi offers no models from this provider.".to_owned())
-            } else {
-                let toggles: Vec<El> = items
-                    .iter()
-                    .map(|m| {
-                        let on = offered(&m.id);
-                        let name = s.catalog.label(&m.id);
-                        let id = m.id.clone();
-                        // The picker can't be empty, and an empty list offers every model.
-                        let locked = on && total_offered == 1;
-                        toggle_item(
-                            k,
-                            name,
-                            format!("Show {name} in the chat model picker"),
-                            on,
-                            locked,
-                            move |s: &mut State| s.toggle_chat_model(&id),
-                        )
-                        .key(m.id.clone())
-                    })
-                    .collect();
-                let grid = toggle_grid(toggles);
-                if items.len() > MODEL_GRID_VISIBLE_ROWS * MODEL_GRID_COLS {
-                    let key = format!("chat-models-scroll-{provider}");
-                    widgets::visible_scroll_bar(k, key, MODEL_GRID_MAX_HEIGHT, grid)
-                } else {
-                    grid
-                }
-            };
+    let panel = if groups.len() == 1 {
+        detail
+    } else {
+        let rows = groups.iter().map(|(id, items)| {
+            let count = models.map(|_| items.iter().filter(|m| offered(m)).count());
+            provider_button(page, id, id == provider, count, k)
+        });
+        let rail = col()
+            .key("model-providers")
+            .padding(7.0)
+            .gap(3.0)
+            .radius(k.radius.lg)
+            .fill(k.c.bg_base)
+            .max_h(388.0)
+            .scroll(rune::ScrollSpec::default())
+            .children(rows);
+        MasterDetail::new(rail, detail)
+            .key("provider-panel")
+            .master_width(192.0)
+            .detail_min_width(290.0)
+            .gap(0.0)
+            .stacked_master_max_height(170.0)
+            .build(k)
+    };
+    Some(
+        panel
+            .radius(k.radius.lg)
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_muted),
+    )
+}
 
-            let sub_header = row()
+fn provider_button(
+    page: &SettingsPage,
+    provider: &str,
+    selected: bool,
+    count: Option<usize>,
+    k: &Kit,
+) -> El {
+    let name = page.accounts.name(provider);
+    // The most depleted window is the one most likely to block the next chat.
+    let quota = page
+        .accounts
+        .quota
+        .get(provider)
+        .into_iter()
+        .flatten()
+        .filter(|w| w.used.is_finite())
+        .max_by(|a, b| a.used.total_cmp(&b.used));
+    let summary = count.map(|n| format!("{n} in chat")).unwrap_or_default();
+    let mut label = if summary.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}, {summary}")
+    };
+    let mut info = row().w_full().center_y().child(
+        text(summary)
+            .font(k.ty.text_xsmall)
+            .color(k.c.text_muted)
+            .grow(1.0)
+            .truncate(),
+    );
+    if let Some(window) = quota {
+        let percent = format!("{:.1}%", window.used * 100.0);
+        label.push_str(&format!(", {}: {percent} used", window.label));
+        info = info.child(text(percent).font(k.ty.text_xsmall).color(k.c.text_muted));
+    }
+    let mut button = col()
+        .w_full()
+        .padding(10.0)
+        .gap(5.0)
+        .radius(k.radius.md)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(provider_mark(provider, k))
+                .child(
+                    text(name.to_owned())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .grow(1.0)
+                        .truncate(),
+                ),
+        )
+        .children((count.is_some() || quota.is_some()).then_some(info))
+        .children(quota.map(|w| details::quota_meter(w, k)));
+    if selected {
+        button = button.fill(k.c.layer_03);
+    }
+    let id = provider.to_owned();
+    k.interactive(button)
+        .key(format!("provider-{provider}"))
+        .role("button")
+        .checked(selected)
+        .label(label.clone())
+        .help(label)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .on_press(move |s: &mut State| {
+            if let Some(page) = s.settings_page_mut() {
+                page.accounts.selected = Some(id.clone());
+            }
+        })
+}
+
+fn model_picker(
+    catalog: &Catalog,
+    provider: &str,
+    items: &[&Model],
+    offered: impl Fn(&Model) -> bool,
+    k: &Kit,
+) -> El {
+    let models = match catalog {
+        Catalog::Failed(why) => return failed(k, format!("Couldn't load pi's models: {why}")),
+        Catalog::Unloaded | Catalog::Loading { .. } => return loading(k),
+        Catalog::Ready(_) if items.is_empty() => {
+            return failed(k, "pi offers no models from this provider.".into());
+        }
+        Catalog::Ready(ready) => &ready.models,
+    };
+    // Only the last model across all providers is locked.
+    let last = models.iter().filter(|m| offered(m)).nth(1).is_none();
+    let enabled = items.iter().filter(|m| offered(m)).count();
+    let rows = items.iter().map(|m| {
+        let on = offered(m);
+        model_row(k, m, on, on && last)
+    });
+    let list = col().w_full().children(rows);
+    let list = if items.len() > MODEL_ROWS {
+        // Leave half a row visible to hint that the list continues.
+        let height = (MODEL_ROWS as f32 + 0.5) * MODEL_ROW_HEIGHT;
+        widgets::visible_scroll_bar(k, format!("chat-models-scroll-{provider}"), height, list)
+    } else {
+        list
+    };
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(
+            row()
                 .w_full()
                 .center_y()
                 .gap(8.0)
                 .child(
-                    text("Shown in the chat model picker")
+                    text("Chat model picker")
                         .font(k.ty.text_xsmall)
                         .color(k.c.text_muted)
-                        .truncate()
                         .grow(1.0)
-                        .min_w(0.0),
-                )
-                .children((!items.is_empty()).then(|| {
-                    text(format!("{enabled} of {}", items.len()))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_faint)
-                }));
-
-            let body = col()
-                .w_full()
-                .gap(12.0)
-                .pt(4.0)
-                .children(limits(page, provider, k))
-                .child(sub_header)
-                .child(list_el);
-
-            provider_section(page, provider, hint, trailing, body, k)
-                .key(format!("provider-{provider}"))
-        })
-        .collect()
-}
-
-fn provider_section(
-    page: &SettingsPage,
-    provider: &str,
-    meta: Option<String>,
-    trailing: Option<El>,
-    body: El,
-    k: &Kit,
-) -> El {
-    let head_left = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .center_y()
-        .gap(8.0)
-        .child(provider_mark(provider, k))
-        .child(
-            text(page.accounts.name(provider).to_owned())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .truncate(),
-        )
-        .children(meta.map(|h| {
-            row()
-                .center_y()
-                .gap(6.0)
-                .child(text("·").font(k.ty.text_xsmall).color(k.c.text_faint))
-                .child(
-                    text(h)
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_faint)
                         .truncate(),
                 )
-        }));
-    col()
-        .w_full()
-        .child(
-            row()
-                .w_full()
-                .pb(6.0)
-                .center_y()
-                .gap(12.0)
-                .child(head_left)
-                .children(trailing),
+                .child(
+                    text(format!("{enabled} of {}", items.len()))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted),
+                ),
         )
-        .child(body)
+        .child(list)
+}
+
+fn model_row(k: &Kit, model: &Model, on: bool, locked: bool) -> El {
+    let name = model
+        .label
+        .as_deref()
+        .unwrap_or_else(|| crate::labels::short_model(&model.id));
+    let id = model.id.clone();
+    let toggle = move |s: &mut State| s.toggle_chat_model(&id);
+    let mut label = text(name.to_owned())
+        .font(if on { k.ty.ui_medium } else { k.ty.ui })
+        .color(if on { k.c.text_base } else { k.c.text_muted })
+        .grow(1.0)
+        .truncate()
+        .help(name);
+    if !locked {
+        label = label
+            .cursor(rune::Cursor::Pointer)
+            .on_press(toggle.clone())
+            .focusable(false);
+    }
+    row()
+        .key(model.id.clone())
+        .w_full()
+        .h(MODEL_ROW_HEIGHT)
+        .center_y()
+        .gap(8.0)
+        .child(label)
+        .child(
+            Switch::new(on)
+                .hide_label()
+                .label(format!("Show {name} in the chat model picker"))
+                .disabled(locked)
+                .on_toggle(toggle)
+                .build(k),
+        )
 }
 
 fn provider_head_row(
@@ -454,23 +528,6 @@ fn sign_out_control(page: &SettingsPage, account: &Account, k: &Kit) -> Option<E
             .disabled(signing_out.is_some())
             .build(k),
     )
-}
-
-fn limits(page: &SettingsPage, provider: &str, k: &Kit) -> Option<El> {
-    let limits = page
-        .accounts
-        .quota
-        .get(provider)
-        .filter(|q| !q.is_empty())?;
-    let now = chrono::Utc::now();
-    let cards: Vec<El> = limits
-        .iter()
-        .map(|w| super::details::limit(w, now, k).grow(1.0).min_w(0.0))
-        .collect();
-    if cards.len() == 1 {
-        return Some(col().w_full().pb(4.0).children(cards));
-    }
-    Some(two_col_grid(cards, 12.0, 18.0).pb(4.0))
 }
 
 fn empty_providers(

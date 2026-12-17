@@ -54,19 +54,16 @@ fn page_key(page: &ChatPage) -> String {
 
 fn body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let chat = chat_body(s, page, k, layer);
-    let Some(existing) = page
-        .existing()
-        .filter(|_| s.window == Window::Main && s.prefs.borrow().show_details)
-    else {
+    let Some(existing) = page.existing().filter(|_| s.window == Window::Main) else {
         return chat;
     };
-    let card = super::details::card(existing, k);
-    row()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(chat.min_w(0.0))
-        .child(col().w(280.0).shrink().pt(12.0).pr(12.0).child(card))
+    // Keep the chat in the same slot so Rune slides it instead of remounting it.
+    let mut layout = row().w_full().grow(1.0).min_h(0.0).child(chat.min_w(0.0));
+    if s.prefs.borrow().show_details {
+        let card = super::details::card(existing, k);
+        layout = layout.child(col().w(280.0).shrink().pt(12.0).pr(12.0).child(card));
+    }
+    layout
 }
 
 fn chat_body(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {

@@ -62,89 +62,37 @@
       overflow-wrap: anywhere;
       vertical-align: baseline;
     }
-    figure {
-      margin: 28px 0;
+    figure { margin: 20px 0; }
+    figcaption, .example p {
+      padding: 10px 16px;
       font-size: 14px;
-      line-height: 1.5;
+      line-height: 1.55;
     }
-    .comparison {
+    figcaption { background: var(--surface); font-weight: 600; }
+    .example > * + * { border-top: 1px solid var(--line); }
+    .example pre { padding: 14px 16px; }
+    .example p { margin: 0; }
+    .example .hint {
+      background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+      border-left: 3px solid var(--accent);
+    }
+    .hint strong { color: var(--accent); }
+    .commands {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 286px), 1fr));
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      overflow: hidden;
-      background: var(--line);
-      gap: 1px;
-    }
-    .panel {
-      background: var(--surface);
-      padding: 20px;
-    }
-    .panel strong { display: block; font-size: 16px; }
-    .panel p, figcaption { color: var(--muted); }
-    figcaption { margin-top: 10px; }
-    .timeline {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      row-gap: 8px;
-      margin: 20px 0 14px;
-      background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
-    }
-    .timeline::after {
-      content: "Time →";
-      grid-area: 3 / 1 / 4 / -1;
-      color: var(--muted);
-      background: var(--surface);
-      text-align: center;
-      font-size: 12px;
-    }
-    .timeline span, .route span {
-      text-align: center;
-      padding: 6px 0;
-      border-radius: 6px;
-      font: 600 13px/1.5 ui-monospace, monospace;
-    }
-    .edit, .route .script { color: light-dark(#174fb3, #93c5fd); }
-    .test { grid-row: 2; color: light-dark(#6736a8, #d0adff); }
-    .edit, .test, .route .script {
-      background: color-mix(in srgb, currentColor 10%, var(--bg));
-      border: 1px solid color-mix(in srgb, currentColor 32%, var(--bg));
-    }
-    .ordered .test { grid-column: 2; }
-    .route {
-      display: grid;
-      justify-items: center;
-      margin-top: 18px;
-      row-gap: 24px;
-      background: linear-gradient(var(--muted), var(--muted)) center / 1px 100% no-repeat;
-    }
-    .route span {
-      width: 100%;
-      background: var(--bg);
-      border: 1px solid var(--line);
-    }
-    .route small { display: block; font-size: 12px; font-weight: 400; }
-    .route > span { width: 60%; }
-    .paths {
-      display: flex;
-      width: 100%;
-      gap: 8px;
-      position: relative;
-      background: var(--surface);
-    }
-    .paths::before, .paths::after {
-      content: "";
-      position: absolute;
-      inset-inline: 25%;
-      height: 11px;
-      border: 1px solid var(--muted);
-      border-bottom: 0;
-      background: var(--surface);
-    }
-    .paths::before { bottom: 100%; }
-    .paths::after { top: 100%; transform: scaleY(-1); }
-    details {
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
       margin: 20px 0;
+    }
+    .commands figure {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      margin: 0;
+    }
+    .commands pre { font-size: 14px; }
+    .commands .output { background: var(--surface); }
+    .commands samp { font-size: 0.9em; }
+    details { margin: 20px 0; }
+    details, .example {
       border: 1px solid var(--line);
       border-radius: 12px;
       overflow: hidden;
@@ -174,17 +122,12 @@
     .string { color: light-dark(#11653b, #88dba9); }
     .property { color: light-dark(#0759a5, #83bfff); }
     .literal { color: light-dark(#92400e, #ffb978); }
-    blockquote {
-      margin: 20px 0;
-      border-left: 3px solid var(--accent);
-      padding: 4px 0 4px 18px;
-    }
     .note { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 24px; }
     @media (max-width: 480px) {
       .wrap { padding-inline: 18px; }
       article { font-size: 16px; }
       pre { font-size: 14px; padding: 14px 12px; }
-      summary, .result { padding-inline: 12px; }
+      summary, .result, .example pre { padding-inline: 12px; }
     }
   </style>
 </head>
@@ -211,30 +154,6 @@
       <p><a href="../../">Piron</a> uses <a href="https://pi.dev">pi</a> as its agent harness. The model requests tool calls, and pi schedules and executes them. By default, pi runs calls from the same reply in parallel. That works well for independent file reads. For an edit and a test, the order in which the model lists the calls doesn’t tell pi to wait for the edit.</p>
       <p>The model can wait for the edit result, then request the test in its next reply. That works, but it takes another round trip to the model for a decision it’s already made.</p>
       <p>Pi also has <strong>Codemode</strong>, a JavaScript sandbox where the model can call tools from a script. It can <code>await</code> the edit, run the test only if the edit succeeds and return the result in one call. Piron’s <strong>Tool routing</strong> setting guides the model toward this approach when one step depends on another.</p>
-
-      <figure>
-        <div class="comparison">
-          <div class="panel">
-            <strong>Vanilla pi</strong>
-            <p>Two direct calls in one reply</p>
-            <div class="timeline" aria-hidden="true">
-              <span class="edit">Edit file</span>
-              <span class="test">Run tests</span>
-            </div>
-            <p>The tests can start before the edit finishes.</p>
-          </div>
-          <div class="panel">
-            <strong>With Piron</strong>
-            <p>One Codemode script</p>
-            <div class="timeline ordered" aria-hidden="true">
-              <span class="edit">Edit file</span>
-              <span class="test">Run tests</span>
-            </div>
-            <p>The tests start only after the edit succeeds.</p>
-          </div>
-        </div>
-        <figcaption>Pi supports both patterns in a single reply. Piron recommends a script for dependent steps. The bars show execution order, not measured durations.</figcaption>
-      </figure>
 
       <h2>Where the model needs to step in</h2>
       <p>We gave GPT-6.3 Astra a small project with a broken <code>double</code> function. We asked it to fix the bug and report the initial check’s exit code and the final check’s output. We didn’t specify which tools to use. Here are the two scripts it wrote, formatted for readability.</p>
@@ -276,45 +195,65 @@
       <p>Unlike the first script, this one doesn’t catch errors. If <code>tools.edit()</code> fails, execution stops before the check. That rules out a passing test on the unchanged file.</p>
       <p>In this run, the model grouped four operations into two scripts. It needed the source to decide what to change, but it didn’t need another turn to decide whether to test the change. The model chose that split. Piron doesn’t automatically reorder or combine calls.</p>
 
-      <h2>Why route shell commands through JavaScript?</h2>
-      <p>With pi’s built-in Bash and Codemode tools active, the model normally has two ways to run a command: call Bash directly or call <code>tools.bash()</code> inside a script. For a command like <code>git status</code>, either works. For an edit followed by a test, only the script can express the dependency between pi’s edit tool and Bash in one call.</p>
-      <p>Piron removes the standalone Bash entry from the tool list it sends to the model. It leaves Bash active in pi and adds <code>sh()</code> to the script just before execution. The helper calls <code>tools.bash()</code>, returns text on success and exposes <code>exit_code</code> and <code>output</code> on failure. Its implementation stays out of the model’s prompt and the saved script.</p>
+      <h2>Direct Bash vs. <code>sh()</code></h2>
+      <p>Here’s the same failing check run two ways. With a direct Bash call, pi sends the error back to the model. With <code>sh()</code>, the script gets the error first. In this example it returns just the exit code and the trimmed message.</p>
 
-      <figure>
-        <div class="comparison">
-          <div class="panel">
-            <strong>Vanilla pi</strong>
-            <p>Two ways to request a command</p>
-            <div class="route" aria-hidden="true">
-              <span>Model</span>
-              <div class="paths">
-                <span>Bash<small>direct call</small></span>
-                <span class="script">Codemode<small>tools.bash()</small></span>
-              </div>
-              <span>pi’s Bash tool</span>
-            </div>
-          </div>
-          <div class="panel">
-            <strong>With Piron</strong>
-            <p>One way shown to the model</p>
-            <div class="route" aria-hidden="true">
-              <span>Model</span>
-              <span class="script">Codemode<small>sh()</small></span>
-              <span>pi’s Bash tool</span>
-            </div>
-          </div>
-        </div>
-        <figcaption>Piron hides the direct Bash call from the model. Both setups run commands through pi’s built-in Bash tool.</figcaption>
-      </figure>
+      <div class="commands">
+        <figure class="example">
+          <figcaption>Direct Bash · tool arguments</figcaption>
+          <pre><code class="language-json">{
+  <span class="property">"command"</span>: <span class="string">"bun check.mjs"</span>
+}</code></pre>
+          <pre class="output"><samp>expected 12, got 8
 
+
+Command exited with code 3</samp></pre>
+        </figure>
+        <figure class="example">
+          <figcaption>Codemode · script with sh()</figcaption>
+          <pre><code class="language-javascript"><span class="keyword">try</span> {
+  <span class="keyword">return await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
+} <span class="keyword">catch</span> (e) {
+  <span class="keyword">return</span> {
+    <span class="property">exit</span>: e.<span class="property">exit_code</span>,
+    <span class="property">message</span>: e.<span class="property">output</span>.<span class="function">trim</span>()
+  }
+}</code></pre>
+          <pre class="output"><samp>{
+  "exit": 3,
+  "message": "expected 12, got 8"
+}</samp></pre>
+        </figure>
+      </div>
+
+      <p>Both use pi’s built-in Bash tool. The difference is where the next decision happens. The script can branch on <code>e.exit_code</code>, read the source as in the first example, or rethrow the error. A direct Bash call returns to the model before it can request another tool based on the result.</p>
+      <p>When both Bash and Codemode are active, Piron hides the standalone Bash entry from the model and adds <code>sh()</code> just before the script runs. It calls <code>tools.bash()</code> and returns text on success. The helper’s implementation stays out of the prompt and the saved script.</p>
       <p>The trade-off is that even a single shell command goes through JavaScript. If Codemode is off, Bash stays available directly. Routing doesn’t change shell permissions or bypass pi’s tool checks.</p>
 
-      <h2>Why keep a separate edit tool?</h2>
+      <h2>How a failed edit gets a recovery hint</h2>
       <p>In an earlier run of the same task, the model used <code>cat</code> and <code>sed</code> instead of pi’s file tools. The fix worked, but it skipped a useful check: pi’s <code>edit</code> tool rejects a replacement if the original text matches more than once.</p>
       <p>Piron keeps <code>read</code>, <code>edit</code> and <code>write</code> available directly and asks the model to prefer them over shell commands. That’s guidance, not a restriction.</p>
-      <p>Suppose <code>n + 2</code> appeared in two functions. Pi would reject the edit in the second script. Piron would send the model this hint:</p>
-      <blockquote>Include a nearby unique line in both <code>oldText</code> and <code>newText</code> to select the intended occurrence.</blockquote>
-      <p>The model could then match the full line containing the function name. If the text were missing instead, Piron would suggest rereading the affected lines. Piron sends the relevant hint when an edit fails instead of listing every recovery strategy in the system prompt.</p>
+      <p>We added a second function to <code>double.mjs</code> and retried the original edit. Both functions now contain <code>n + 2</code>. Here’s the file and the result pi sent back to the model.</p>
+
+      <figure class="example">
+        <figcaption>First attempt · replace <code>n + 2</code> with <code>n * 2</code></figcaption>
+        <pre><code class="language-javascript"><span class="keyword">const</span> <span class="function">double</span> = n =&gt; n + <span class="literal">2</span>
+<span class="keyword">const</span> <span class="function">plusTwo</span> = n =&gt; n + <span class="literal">2</span></code></pre>
+        <p><strong>pi:</strong> Found 2 occurrences of the text in double.mjs. The text must be unique. Please provide more context to make it unique.</p>
+        <p class="hint"><strong>Hint [recovery]:</strong> Include a nearby unique line in both <code>oldText</code> and <code>newText</code> to select the intended occurrence.</p>
+      </figure>
+
+      <p>Piron adds the highlighted hint to pi’s error. We retried with the full line, including the function name, so only <code>double</code> matched.</p>
+
+      <figure class="example">
+        <figcaption>Retry · include the function name</figcaption>
+        <pre><code class="language-diff"><span class="keyword">- const double = n =&gt; n + 2</span>
+<span class="string">+ const double = n =&gt; n * 2</span>
+  const plusTwo = n =&gt; n + 2</code></pre>
+        <p><strong>pi:</strong> Successfully replaced 1 block(s) in double.mjs.</p>
+      </figure>
+
+      <p>The check now passed. If the text had been missing instead, Piron would have suggested rereading the affected lines. The model gets the relevant hint when an edit fails instead of a list of recovery strategies in every system prompt.</p>
 
       <h2>What the model sees and what you see</h2>
       <p>Inside Codemode, the script receives each tool’s result. The model gets the script’s output. That lets a script filter a long test log down to the failing assertions before returning it. It also means a hint attached only to a nested edit could get lost. Piron attaches the hint to the outer Codemode result so it reaches the model.</p>

@@ -83,7 +83,20 @@
       line-height: 1.55;
     }
     figcaption { background: var(--surface); font-weight: 600; }
-    figure.example > * + * { border-top: 1px solid var(--line); }
+    figure > * + * { border-top: 1px solid var(--line); }
+    .commands {
+      display: grid;
+      grid-template-columns: 3fr 2fr;
+      gap: 1px;
+      background: var(--line);
+      margin: 20px 0;
+    }
+    .commands figure { margin: 0; min-width: 0; background: var(--code-bg); }
+    .commands pre { padding: 14px 16px; }
+    .commands samp { font-size: 0.9em; }
+    @media (max-width: 680px) {
+      .commands { grid-template-columns: 1fr; }
+    }
     .example p { margin: 0; }
     .example .hint {
       background: color-mix(in srgb, var(--accent) 7%, var(--bg));
@@ -114,7 +127,7 @@
     @media (max-width: 480px) {
       .wrap { padding-inline: 18px; }
       article { font-size: 16px; }
-      pre { font-size: 14px; padding: 14px 12px; }
+      pre, .commands pre { font-size: 14px; padding: 14px 12px; }
       figcaption, .example p { padding-inline: 12px; }
     }
   </style>
@@ -161,23 +174,43 @@
       <p>Piron also tells the model to prefer <code>read</code>, <code>edit</code> and <code>write</code> for files. It can catch some ordering mistakes before a tool runs. For example, if the model requests a write and a read of the same file in one reply, pi can run them in parallel. Piron blocks the read and explains how to run the steps in order.</p>
 
       <h2>What happens when a command fails?</h2>
-      <p>We ran two versions of a script in pi’s Codemode. Both were supposed to check a function called <code>double</code> before building the module. The function adds two instead of multiplying by two, so the check fails, but the code still compiles.</p>
+      <p>We ran two versions of a script in pi’s Codemode. Both were supposed to check a function called <code>double</code> before building the module. The function adds two instead of multiplying by two, so the check fails, but the code still compiles. The output column summarizes each command’s result.</p>
 
-      <figure class="example">
-        <figcaption>Pi’s <code>tools.bash()</code> · the script ignores the first result</figcaption>
-        <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">bash</span>({ <span class="property">command</span>: <span class="string">"bun check.mjs"</span> })
-<span class="keyword">return await</span> tools.<span class="function">bash</span>({ <span class="property">command</span>: <span class="string">"bun build double.mjs"</span> })</code></pre>
-        <p><strong>Check:</strong> exit 3, expected 12 but got 8. <strong>Build:</strong> exit 0. The script returned the successful build result.</p>
-      </figure>
+      <div class="example commands">
+        <figure>
+          <figcaption>Input · pi</figcaption>
+          <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">bash</span>({
+  <span class="property">command</span>: <span class="string">"bun check.mjs"</span>
+})
+<span class="keyword">return await</span> tools.<span class="function">bash</span>({
+  <span class="property">command</span>: <span class="string">"bun build double.mjs"</span>
+})</code></pre>
+        </figure>
+        <figure>
+          <figcaption>Output</figcaption>
+          <pre><samp>Check: <span class="keyword">exit 3</span>
+Expected 12, got 8
 
-      <p>Inside Codemode, <code>tools.bash()</code> returns an object with <code>exit_code</code> and <code>output</code>. The first <code>await</code> waits for the check to finish. It doesn’t require the check to pass. The model would need to test the exit code explicitly or chain the commands in Bash with <code>&amp;&amp;</code>.</p>
+Build: <span class="string">exit 0</span></samp></pre>
+        </figure>
+      </div>
 
-      <figure class="example">
-        <figcaption>Piron’s <code>sh()</code> · a nonzero exit throws</figcaption>
-        <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
+      <p>Inside Codemode, <code>tools.bash()</code> returns an object with <code>exit_code</code> and <code>output</code>. The first <code>await</code> waits for the check to finish, but the script ignores the result and returns the successful build. To stop on failure, it would need to check the exit code or chain the commands in Bash with <code>&amp;&amp;</code>.</p>
+
+      <div class="example commands">
+        <figure>
+          <figcaption>Input · Piron</figcaption>
+          <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
 <span class="keyword">return await</span> <span class="function">sh</span>(<span class="string">"bun build double.mjs"</span>)</code></pre>
-        <p><strong>Check:</strong> exit 3, expected 12 but got 8. <strong>Build:</strong> skipped. The script returned the check failure.</p>
-      </figure>
+        </figure>
+        <figure>
+          <figcaption>Output</figcaption>
+          <pre><samp>Check: <span class="keyword">exit 3</span>
+Expected 12, got 8
+
+Build: skipped</samp></pre>
+        </figure>
+      </div>
 
       <p>On success, <code>sh()</code> returns the command’s output as text. On failure it throws an error with <code>exit_code</code> and <code>output</code>. A script can still catch an expected failure, such as <code>grep</code> exiting with code 1 when it finds no matches.</p>
       <p>Piron adds the helper just before pi executes the script. Its implementation stays out of the system prompt and the saved script. The trade-off is that even a single shell command goes through Codemode.</p>

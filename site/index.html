@@ -167,40 +167,11 @@
       line-height: 1.55;
     }
 
-    /* A run from the tool routing article */
     .routing-link {
       display: inline-block;
       margin-top: 16px;
       font-weight: 600;
     }
-    .trace {
-      margin: 0;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      background: var(--surface);
-      padding: 4px 20px;
-    }
-    .trace > div {
-      padding: 14px 0;
-      display: grid;
-      gap: 5px;
-    }
-    .trace > div + div { border-top: 1px solid var(--line); }
-    .trace dt {
-      color: var(--muted);
-      font-size: 13px;
-      font-weight: 600;
-    }
-    .trace dd {
-      display: flex;
-      gap: 8px;
-      align-items: baseline;
-      margin: 0;
-      font: 13px/1.6 ui-monospace, monospace;
-    }
-    .trace .status { margin-left: auto; font-weight: 600; }
-    .trace .failed { color: light-dark(#b42318, #ff938c); }
-    .trace .passed { color: light-dark(#13734a, #68d59c); }
 
     /* Feature spotlights */
     #features.section {
@@ -675,26 +646,12 @@
     </section>
 
     <section id="tool-routing" class="section">
-      <div class="wrap spotlight">
-        <div class="spot-copy">
-          <h2>When a failed check looks like a successful build</h2>
-          <p>
-            In nine development sessions, one model defined a shell helper 11 times. Most versions discarded the exit code. We replayed a failing check to see what the model would get back with its helper and with Piron’s.
-          </p>
-          <a class="routing-link" href="research/tool-routing/">Why Piron changes how agents use pi’s tools <span aria-hidden="true">→</span></a>
-        </div>
-        <dl class="trace">
-          <div>
-            <dt>The model’s helper</dt>
-            <dd>bun check.mjs <span class="status failed">Exit 3</span></dd>
-            <dd>bun build double.mjs <span class="status passed">Passed</span></dd>
-          </div>
-          <div>
-            <dt>Piron’s sh() helper</dt>
-            <dd>bun check.mjs <span class="status failed">Exit 3</span></dd>
-            <dd>bun build double.mjs <span class="status">Skipped</span></dd>
-          </div>
-        </dl>
+      <div class="wrap">
+        <h2>More than a UI for pi</h2>
+        <p class="section-intro">
+          Piron builds on community research from <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> and <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> to improve pi’s default harness. It helps agents choose the right tools and recover when commands or edits fail.
+        </p>
+        <a class="routing-link" href="research/tool-routing/">How Piron improves tool use <span aria-hidden="true">→</span></a>
       </div>
     </section>
 

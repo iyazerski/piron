@@ -275,7 +275,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Only the installer needs the WSL engines from both Linux runners.
+  # Both Windows packages use the same executable and both WSL engines.
   windows-installer:
     needs: [version, windows, linux]
     runs-on: windows-2025
@@ -284,11 +284,13 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - &download-windows
+        uses: actions/download-artifact@v8
         with:
           name: windows-app
           path: target/release
-      - uses: actions/download-artifact@v8
+      - &download-engines
+        uses: actions/download-artifact@v8
         with:
           pattern: wsl-engine-*
           path: target/wsl
@@ -303,6 +305,27 @@ jobs:
           path: target/Piron-Setup.exe
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
+          if-no-files-found: error
+
+  # Partner Center signs the MSIX. Never attach the unsigned package to GitHub releases.
+  windows-store:
+    needs: [version, windows, linux]
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - *download-windows
+      - *download-engines
+      - name: Build Microsoft Store package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: ./scripts/windows-msix.ps1 -Version $env:VERSION
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Piron-${{ needs.version.outputs.version }}-store
+          path: target/Piron.msix
+          compression-level: 0
+          retention-days: 14
           if-no-files-found: error
 
   publish:

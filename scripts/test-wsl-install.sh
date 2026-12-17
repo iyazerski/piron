@@ -13,14 +13,14 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-mkdir -p "$work/payload/piron/bin" "$work/payload/piron/share/piron/pi" "$work/assets" "$work/home/.pi/agent"
+mkdir -p "$work/payload/piron/bin" "$work/payload/piron/share/piron/pi" "$work/home/.pi/agent"
 cp "$binary" "$work/payload/piron/bin/piron"
 strip "$work/payload/piron/bin/piron"
 printf 'bundled extension\n' > "$work/payload/piron/share/piron/pi/extension.js"
 printf '{"keep":"my pi settings"}\n' > "$work/home/.pi/agent/settings.json"
-tar -czf "$work/assets/piron-engine-linux-$(uname -m).tar.gz" -C "$work/payload" piron
+tar -czf "$work/engine.tar.gz" -C "$work/payload" piron
 
-HOME="$work/home" sh scripts/wsl-install.sh "$work/assets" "$version"
+HOME="$work/home" sh -c "$(cat scripts/wsl-install.sh)" sh "$version" < "$work/engine.tar.gz"
 # An idle engine never calls pi. Stand in for that external executable at discovery only.
 ln -s /bin/false "$work/home/.local/bin/pi"
 HOME="$work/home" PIRON_DIR="$work/state" PI_CODING_AGENT_DIR="$work/home/.pi/agent" \
@@ -36,13 +36,13 @@ printf '{"id":"ready","call":"get_settings","args":{}}\n' | \
   HOME="$work/home" PIRON_DIR="$work/state" timeout 30 \
   "$work/home/.local/bin/piron" connect >"$work/ready.json"
 jq -e '.id == "ready" and has("ok")' "$work/ready.json" >/dev/null
-HOME="$work/home" sh scripts/wsl-install.sh "$work/assets" "$version"
+HOME="$work/home" sh -c "$(cat scripts/wsl-install.sh)" sh "$version" < "$work/engine.tar.gz"
 wait "$engine_pid"
 engine_pid=
 test "$("$work/home/.local/bin/piron" --version)" = "$version"
 cmp "$work/payload/piron/share/piron/pi/extension.js" "$work/home/.local/share/piron/pi/extension.js"
 test "$(cat "$work/home/.pi/agent/settings.json")" = '{"keep":"my pi settings"}'
-if HOME="$work/home" sh scripts/wsl-install.sh "$work/assets" 999.0.0; then
+if HOME="$work/home" sh -c "$(cat scripts/wsl-install.sh)" sh 999.0.0 < "$work/engine.tar.gz"; then
   echo "Setup accepted a mismatched engine." >&2
   exit 1
 fi

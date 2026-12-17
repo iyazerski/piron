@@ -11,6 +11,7 @@ const KEY: &[u8] = include_bytes!("../../../../assets/update-public-key.der");
 const ASSET: &str = "Piron-Setup.exe";
 
 pub fn install(version: &str) -> Result<PathBuf> {
+    ensure!(!crate::is_msix(), "Microsoft Store manages Piron updates");
     let base = release_base(version)?;
     let body = curl(&[
         "--max-filesize",

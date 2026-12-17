@@ -1,21 +1,15 @@
 #!/usr/bin/env sh
-# The Windows app passes its bundled payload folder, already mapped with wslpath.
+# The Windows app passes the bundled engine archive on stdin.
 set -eu
 
-assets=$1
-version=$2
-case "$(uname -m)" in
-  x86_64) arch=x86_64 ;;
-  aarch64) arch=aarch64 ;;
-  *) echo "This WSL architecture isn't supported." >&2; exit 1 ;;
-esac
+version=$1
 
 prefix="$HOME/.local"
 mkdir -p "$prefix/bin" "$prefix/share"
 work=$(mktemp -d "$prefix/.piron-install.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-tar -xzf "$assets/piron-engine-linux-$arch.tar.gz" -C "$work"
+tar -xzf - -C "$work"
 new="$work/piron"
 if [ "$("$new/bin/piron" --version)" != "$version" ]; then
   echo "The bundled engine doesn't match the Windows app." >&2

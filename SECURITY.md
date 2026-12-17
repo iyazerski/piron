@@ -10,7 +10,7 @@ Include what you found, how to reproduce it, and the Piron version (shown in Set
 
 ## Supported versions
 
-Only the latest release gets fixes. On Mac and Windows, Piron updates itself from Settings.
+Only the latest release gets fixes. On Mac and Windows, Piron updates itself from Settings unless installed through the Microsoft Store, which manages its own updates.
 
 ## Phone and relay
 
@@ -18,11 +18,11 @@ Everything sent between your phone and your computer over the relay is end-to-en
 
 ## How releases are protected
 
-- Every release is built by [GitHub Actions](.github/workflows/release.yml) from the public source. The workflow attests each download, so anyone can check which commit and workflow run built it.
+- Every release is built by [GitHub Actions](.github/workflows/release.yml) from the public source. The workflow attests each GitHub release download, so anyone can check which commit and workflow run built it.
 - Every macOS release is signed with Apple Developer ID (`78AKVJ55P3`) and notarized by Apple. Piron's updater refuses downloads that don't match it.
-- Every Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Piron (`assets/update-public-key.der`).
+- Each direct Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Piron (`assets/update-public-key.der`).
 - GitHub lists a SHA-256 digest for every release asset (shown on the release page and in the Releases API).
-- Windows installers aren't Authenticode-signed yet.
+- The Windows installer on GitHub isn't Authenticode-signed. Store installations rely on Microsoft's package signature instead.
 
 ## Check a download
 

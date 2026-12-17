@@ -185,6 +185,21 @@ jobs:
             }
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-windows-reopen.ps1 -App "$install/Piron.exe"
+      - name: Test Microsoft Store package
+        run: |
+          New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-aarch64.tar.gz -Value "test" | Out-Null
+          ./scripts/windows-msix.ps1 -Version 0.6.1 -BuildProfile debug
+          $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path target/Piron.msix))
+          try {
+            foreach ($path in "Piron.exe", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
+              if (!$package.GetEntry($path)) { throw "Missing $path in MSIX" }
+            }
+            $manifest = [xml]::new()
+            $manifest.Load($package.GetEntry("AppxManifest.xml").Open())
+            if ($manifest.Package.Identity.Version -ne "1.6.1.0") { throw "Wrong Store version" }
+          } finally {
+            $package.Dispose()
+          }
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

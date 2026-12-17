@@ -72,6 +72,26 @@ pub const VERSION: &str = match option_env!("PIRON_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+/// The same executable ships in both MSIX and Inno Setup. Only an unpackaged
+/// process should offer to run an installer outside the Store.
+fn is_msix() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+
+        static PACKAGED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            let mut len = 0;
+            // SAFETY: A zero-length query takes a writable length and a null buffer.
+            let status = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+            status != APPMODEL_ERROR_NO_PACKAGE
+        });
+        *PACKAGED
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 pub struct Opts {
     pub state_dir: PathBuf,
     pub hidden: bool,
@@ -121,12 +141,20 @@ pub fn run(opts: Opts) -> Result<()> {
     // After the instance check, so a forwarded launch doesn't rotate the running app's log.
     log::start(&opts.state_dir);
     #[cfg(windows)]
-    rune::set_app_icon_resource(1);
-    #[cfg(target_os = "windows")]
-    if let Err(error) =
-        rune_notify::register(&rune_notify::Identity::new("dev.iyazerski.piron", "Piron"))
     {
-        eprintln!("registering notifications: {error}");
+        rune::set_app_icon_resource(1);
+        // MSIX registers the package family name and manifest Application Id.
+        let result = if is_msix() {
+            rune_notify::adopt(&rune_notify::Identity::new(
+                "IharYazerski.Piron_h496h4mcj25rc!Piron",
+                "Piron",
+            ))
+        } else {
+            rune_notify::register(&rune_notify::Identity::new("dev.iyazerski.piron", "Piron"))
+        };
+        if let Err(error) = result {
+            eprintln!("registering notifications: {error}");
+        }
     }
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

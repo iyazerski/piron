@@ -301,7 +301,12 @@ fn prose(
     } else {
         md
     };
-    let built = md.build(k);
+    let built = if streaming {
+        // Fade only new words, not their enclosing Markdown blocks.
+        md.reveal(0.14).build(k).instant_entrances()
+    } else {
+        md.build(k)
+    };
     let Some(original) = original else {
         return built;
     };

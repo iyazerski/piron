@@ -1,4 +1,4 @@
-use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Spring, SpringPair, TextStyle, Transition, Tx, col, el, icon, row, text};
 use rune_kit::Kit;
 use rune_theme_opencode::file_icons;
 
@@ -15,6 +15,23 @@ use crate::view::widgets::{busy, tones};
 
 const TOOL_ROW_HEIGHT: f32 = 28.0;
 const RAIL_TEXT_X: f32 = 12.0 + 4.0 + 14.0 + 8.0;
+
+fn tool_entrance() -> Transition {
+    Transition::offset(0.0, 5.0)
+        .combined(Transition::opacity())
+        .springs(SpringPair::new(Spring::new(0.18, 0.0), Spring::NONE))
+}
+
+fn status_icon(state: ToolState, icon: El) -> El {
+    let key = if state == ToolState::Running {
+        "running"
+    } else {
+        "result"
+    };
+    let fade = Spring::new(0.14, 0.0);
+    icon.key(key)
+        .transition(Transition::opacity().springs(SpringPair::new(fade, fade)))
+}
 
 pub(super) enum Step<'a> {
     Tool(ToolCall<'a>),
@@ -63,11 +80,14 @@ pub(super) fn tool_group(
     let mut group = col()
         .key(format!("tools-{key}"))
         .w_full()
-        .child(row().w_full().child(head));
+        .transition(Transition::none())
+        .child(row().w_full().transition(tool_entrance()).child(head));
     if open {
         let last = steps.len().saturating_sub(1);
         let rail = steps.iter().enumerate().map(|(n, step)| match step {
-            Step::Tool(tool) => tool_step(page, k, key, tool, n == last),
+            Step::Tool(tool) => {
+                tool_step(page, k, key, tool, n == last).transition(tool_entrance())
+            }
             Step::Thought(i, text) => {
                 let key = format!("{key}:{i}");
                 let open = is_open(page, &key, false);
@@ -116,17 +136,21 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
     } else {
         tool.name
     };
+    let lead = status_icon(tool.state, lead);
     let head = rail_row(k, last && !open, lead, title, tint, Some(hover), subject)
         .hover_group()
         .on_press(move |s: &mut State| toggle_group(s, &key, open));
-    let mut out = col().w_full().child(head);
+    let mut out = col().key(format!("calls-{}", tool.id)).w_full().child(head);
     if open {
         let mut children = col().w_full().pl(RAIL_TEXT_X).border_sides(
             [0.0, 0.0, 0.0, if last { 0.0 } else { 1.0 }],
             k.c.border_muted,
         );
         for call in tool.calls {
-            children = children.child(tool_row(page, k, group_key, &ToolCall::from(call), false));
+            children = children.child(
+                tool_row(page, k, group_key, &ToolCall::from(call), false)
+                    .transition(tool_entrance()),
+            );
             let detail = call.error.clone().or_else(|| {
                 (call.state == ToolState::Cancelled).then(|| "Cancelled or unfinished".to_owned())
             });
@@ -228,9 +252,12 @@ fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bo
         ToolState::Cancelled => icon(&icons::STOP, 14.0).color(k.c.text_faint),
         ToolState::Failed => icon(icons::tool(tool.name), 14.0).color(tint),
     };
+    let lead = status_icon(tool.state, lead);
+    let key = format!("{group_key}#tool#{}", tool.id);
+    let anchor = format!("tool-{key}");
     if tool.on_file() {
         let subject = file_badge(k, tool.subject, failed);
-        return rail_row(k, last, lead, tool.verb(), tint, None, subject);
+        return rail_row(k, last, lead, tool.verb(), tint, None, subject).key(anchor);
     }
     // The row is cut to its width anyway, so don't shape the rest of a long command.
     let line: String = single_line(&tool.arg()).chars().take(300).collect();
@@ -240,12 +267,10 @@ fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bo
         .truncate()
         .min_w(0.0);
     if tool.subject.is_empty() {
-        return rail_row(k, last, lead, tool.verb(), tint, None, subject);
+        return rail_row(k, last, lead, tool.verb(), tint, None, subject).key(anchor);
     }
     let hover = if failed { tint } else { k.c.text_base };
-    let key = format!("{group_key}#tool#{}", tool.id);
     let open = is_open(page, &key, false);
-    let anchor = format!("tool-{key}");
     let line = rail_row(
         k,
         last && !open,

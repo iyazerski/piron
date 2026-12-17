@@ -9,6 +9,62 @@ use crate::app::{
 use crate::data::{Message, MessageStatus, Part, Role, ToolState};
 
 #[test]
+fn streamed_words_and_tools_fade_in_without_moving_existing_content() {
+    use serde_json::json;
+
+    let (_rt, mut ui) = message_ui(
+        Role::User,
+        Part::Text {
+            text: "Check".into(),
+        },
+    );
+    ui.state.engine_up = true;
+    ui.state.expand_tools.set(true);
+    let stream = |ui: &mut Runtime<State>, parts| {
+        ui.update(|s, tx| s.frame(0, json!({
+            "chat": {"id":"test", "status":"working", "cwd":"/tmp", "createdAt":"2026-01-01T00:00:00Z"},
+            "ids":["message", "reply"],
+            "messages":[{"id":"reply", "role":"assistant", "createdAt":2, "endedAt":2, "status":"streaming", "parts":parts}],
+            "queued":[], "turnChanges":[], "olderRemaining":0
+        }), tx));
+        ui.frame(0.0);
+    };
+    stream(&mut ui, json!([{"kind":"text","text":"Checking"}]));
+    settle(&mut ui);
+    let prose = json!({"kind":"text","text":"Checking files"});
+    stream(&mut ui, json!([prose]));
+    assert!(ui.animating(), "appended words should fade in");
+    settle(&mut ui);
+    assert!(!ui.animating(), "the fade should stop once caught up");
+
+    let tool = |id: &str, state: &str| json!({"kind":"tool","id":id,"name":"read","subject":id,"state":state,"calls":[]});
+    let first = tool("one.rs", "done");
+    stream(&mut ui, json!([prose, first]));
+    settle(&mut ui);
+    let first_rect = by_text(&ui.elements(), "one.rs").unwrap().rect;
+    stream(&mut ui, json!([prose, first, tool("two.rs", "running")]));
+    ui.frame(0.04);
+    let entering = ui.elements();
+    let second = by_text(&entering, "two.rs").unwrap();
+    assert!(second.opacity > 0.0 && second.opacity < 1.0);
+    assert_eq!(by_text(&entering, "one.rs").unwrap().rect, first_rect);
+    settle(&mut ui);
+    assert!(by_text(&ui.elements(), "two.rs").unwrap().rect[1] < second.rect[1]);
+
+    stream(&mut ui, json!([prose, first, tool("two.rs", "done")]));
+    ui.frame(0.04);
+    let changing = ui.elements();
+    let running = by_key(&changing, "running").unwrap();
+    assert!(running.exiting && running.opacity > 0.0 && running.opacity < 1.0);
+    assert!(
+        changing
+            .iter()
+            .any(|e| e.key.as_deref() == Some("result") && e.opacity > 0.0 && e.opacity < 1.0)
+    );
+    assert_eq!(by_text(&changing, "two.rs").unwrap().opacity, 1.0);
+}
+
+#[test]
 fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
     let thought_text = (1..=10)
         .map(|i| format!("Reasoning line {i} explaining the step in detail."))

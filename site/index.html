@@ -678,20 +678,20 @@
     <section id="tool-routing" class="section">
       <div class="wrap spotlight">
         <div class="spot-copy">
-          <h2>Save a round trip to the model</h2>
+          <h2>How an agent checks a fix</h2>
           <p>
-            Tool routing helps your agent edit a file and run the tests in one script. If an edit matches two places, Piron shows the agent how to narrow it down.
+            In this example, a test failed because a function added two instead of doubling a number. The agent changed the function and ran the test again. Piron shows which steps ran and whether they passed.
           </p>
           <a class="routing-link" href="research/tool-routing/">How Piron helps coding agents use tools <span aria-hidden="true">→</span></a>
         </div>
         <dl class="trace">
           <div>
-            <dt>Script 1 · Find the bug</dt>
-            <dd><span class="verb">run</span> bun check.mjs <span class="status failed">Exit 3</span></dd>
+            <dt>1. Find the bug</dt>
+            <dd><span class="verb">run</span> bun check.mjs <span class="status failed">Failed</span></dd>
             <dd><span class="verb">read</span> double.mjs</dd>
           </div>
           <div>
-            <dt>Script 2 · Fix and verify</dt>
+            <dt>2. Fix the bug and test again</dt>
             <dd><span class="verb">edit</span> double.mjs</dd>
             <dd><span class="verb">run</span> bun check.mjs <span class="status passed">Passed</span></dd>
           </div>

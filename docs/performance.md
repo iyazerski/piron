@@ -23,7 +23,7 @@ On an Apple silicon Mac, with no chat working:
 
 ## Rune lessons
 
-- **No layout springs on streaming frames.** Springing the layout on every chunk kept the window drawing at 120 Hz and took 20 to 25% of a core. Use `tx.motion(Spring::NONE)` to land layout immediately. `tx.instant()` also cancels word fades. Cap reveal-only redraws at 30 Hz.
+- **No layout springs on streaming frames.** Springing the layout on every chunk kept the window drawing at 120 Hz and took 20 to 25% of a core. Use `tx.motion(Spring::NONE)` to land layout immediately. `tx.instant()` also cancels word fades. Cap both word fades and other motion at 30 Hz when there's no user input. The word fade cap alone doesn't limit concurrent tool transitions.
 - **Entrances are one-off.** An entrance that mounts out of sight lands in the same commit that scrolls to it. When a prompt needs to scroll into view, mount it hidden and rise after its first layout.
 - **Key every page.** Without keys, Rune matches unkeyed parts by position and springs them from the last page's layout.
 - Rune keeps per-window state (text atlas, motion, layout) after a window closes, so the app doesn't drop all the way back to its hidden size.

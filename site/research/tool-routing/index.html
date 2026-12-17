@@ -131,10 +131,8 @@
       <p>With Bash and Codemode enabled, pi gives the model two ways to run a command. It can request Bash directly or call <code>tools.bash()</code> from a script. Piron presents one path for commands and keeps the file tools available directly.</p>
 
       <figure class="example">
-        <figcaption>Tool names sent to the model · pi 1.10.0</figcaption>
-        <pre><code class="language-diff"><span class="keyword">- read, bash, edit, write, codemode</span>
-<span class="string">+ read, edit, write, codemode</span></code></pre>
-        <p>Instead of advertising <code>bash</code> as a standalone tool, Piron tells the model to run commands inside <code>codemode</code> using <code>return await sh("git status")</code>.</p>
+        <pre><code class="language-diff"><span class="keyword">- bash as a standalone tool</span>
+<span class="string">+ sh() inside codemode</span></code></pre>
       </figure>
 
       <p>Piron hides Bash from the tool list but keeps it active in pi. That’s how <code>sh()</code> can still call <code>tools.bash()</code> with the usual permissions, tool hooks and cancellation rules. Piron only does this when both built-in tools are active. If Codemode is off, Bash stays available directly.</p>

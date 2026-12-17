@@ -97,6 +97,7 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
                     id: "t1".into(),
                     name: "read".into(),
                     subject: Some("a.rs".into()),
+                    error: None,
                     state: ToolState::Done,
                     calls: Vec::new(),
                 },
@@ -107,6 +108,7 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
                     id: "t2".into(),
                     name: "edit".into(),
                     subject: Some("b.rs".into()),
+                    error: None,
                     state: ToolState::Done,
                     calls: Vec::new(),
                 },
@@ -303,6 +305,7 @@ fn clicking_a_tool_call_shows_the_whole_command() {
             id: "t1".into(),
             name: "bash".into(),
             subject: Some(command.into()),
+            error: None,
             state: ToolState::Done,
             calls: Vec::new(),
         },
@@ -325,6 +328,31 @@ fn clicking_a_tool_call_shows_the_whole_command() {
 }
 
 #[test]
+fn codemode_previews_the_input_and_expands_to_the_script_and_error() {
+    let code = "const data = load(\"results\");\nreturn data.length";
+    let error = "TypeError: data is undefined";
+    let (_rt, mut ui) = message_ui(
+        Role::Assistant,
+        Part::Tool {
+            id: "script".into(),
+            name: "codemode".into(),
+            subject: Some(code.into()),
+            error: Some(error.into()),
+            state: ToolState::Failed,
+            calls: Vec::new(),
+        },
+    );
+    click_text(&mut ui, "Ran 1 script");
+    assert!(has_text(&ui.elements(), &code.replace('\n', " ")));
+    assert!(!has_text(&ui.elements(), error));
+    click_text(&mut ui, "Codemode");
+    assert!(has_text(&ui.elements(), code));
+    assert!(has_text(&ui.elements(), error));
+    click_text(&mut ui, "Codemode");
+    assert!(!has_text(&ui.elements(), code));
+}
+
+#[test]
 fn partial_tool_output_stays_marked_until_the_final_result_arrives() {
     let (_rt, mut ui) = message_ui(
         Role::Assistant,
@@ -332,6 +360,7 @@ fn partial_tool_output_stays_marked_until_the_final_result_arrives() {
             id: "outer".into(),
             name: "agent".into(),
             subject: None,
+            error: None,
             state: ToolState::Done,
             calls: vec![crate::data::NestedCall {
                 id: "inner".into(),

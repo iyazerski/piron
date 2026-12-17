@@ -151,16 +151,21 @@ function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
   };
   const items = tools.map(t => {
     if (t.name !== "codemode" && !t.calls?.length) return toolRow(t);
-    const key = `${t.id}#calls`;
-    const nested = h("div", { class: `nested${isOpen(key, true) ? " open" : ""}` });
+    const script = !t.calls?.length;
+    const key = `${t.id}#${script ? "script" : "calls"}`;
+    const nested = h("div", { class: `nested${isOpen(key, !script) ? " open" : ""}` });
     const label = t.name === "codemode" ? "Codemode" : t.name;
     const head = h("button", { class: `item ${STATE_CLASS[t.state] || ""}`, onclick: () => {
       nested.classList.toggle("open");
       toggleCall(key, nested.classList.contains("open"));
       haptic(4);
     } }, h("span", { class: "lead" }, t.state === "running" ? glyph("pulse") : icon("tool")),
-    h("span", { class: "verb" }, label), icon("chevDown", "chev"));
-    const children = (t.calls || []).flatMap(call => [
+    h("span", { class: "verb" }, label),
+    script ? h("span", { class: "arg" }, t.subject?.replace(/\s+/g, " ")) : icon("chevDown", "chev"));
+    const children = script ? [
+      h("div", { class: "script" }, t.subject),
+      t.error && h("div", { class: "script err" }, t.error),
+    ] : t.calls.flatMap(call => [
       toolRow(call),
       call.error || call.state === "cancelled" ? h("div", { class: `call-note ${STATE_CLASS[call.state] || ""}` }, call.error || "Cancelled or unfinished") : null,
     ]);

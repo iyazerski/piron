@@ -176,6 +176,7 @@ fn partial_arguments(raw: &str) -> Option<Arguments> {
     let mut args = Arguments {
         path: None,
         command: None,
+        code: None,
         pattern: None,
     };
     while let Some((key, after_key)) = take_json::<String>(rest) {

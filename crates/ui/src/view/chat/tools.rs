@@ -6,7 +6,6 @@ use super::disclosure::{
     RAIL_X, TOOL_HEADER_HEIGHT, TOOL_TEXT, chevron, disclosure_fade, is_open, rail_text,
     toggle_group,
 };
-use super::single_line;
 use crate::app::{Existing, State};
 use crate::data::ToolState;
 use crate::labels::{ToolCall, tool_summary};
@@ -100,7 +99,7 @@ pub(super) fn tool_group(
 }
 
 fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bool) -> El {
-    if tool.calls.is_empty() && tool.name != "codemode" {
+    if tool.calls.is_empty() {
         return tool_row(page, k, group_key, tool, last);
     }
     let key = format!("{group_key}#calls#{}", tool.id);
@@ -260,13 +259,12 @@ fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bo
         return rail_row(k, last, lead, tool.verb(), tint, None, subject).key(anchor);
     }
     // The row is cut to its width anyway, so don't shape the rest of a long command.
-    let line: String = single_line(&tool.arg()).chars().take(300).collect();
-    let subject = text(line)
+    let subject = text(tool.preview())
         .font(rail_text(k))
         .color(tint)
         .truncate()
         .min_w(0.0);
-    if tool.subject.is_empty() {
+    if tool.subject.is_empty() && tool.error.is_none() {
         return rail_row(k, last, lead, tool.verb(), tint, None, subject).key(anchor);
     }
     let hover = if failed { tint } else { k.c.text_base };
@@ -297,22 +295,30 @@ fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bo
         .child(line);
     if open {
         let trunk = if last { 0.0 } else { 1.0 };
-        out = out.child(
-            col()
-                .key("body")
-                .w_full()
-                .pl(RAIL_TEXT_X)
-                .pb(6.0)
-                .border_sides([0.0, 0.0, 0.0, trunk], k.c.border_muted)
-                .transition(disclosure_fade(k))
-                .child(
-                    text(tool.subject.to_owned())
-                        .font(rail_text(k))
-                        .color(k.c.text_faint)
-                        .wrap_anywhere()
-                        .selectable(true),
-                ),
-        );
+        let mut body = col()
+            .key("body")
+            .w_full()
+            .pl(RAIL_TEXT_X)
+            .pb(6.0)
+            .border_sides([0.0, 0.0, 0.0, trunk], k.c.border_muted)
+            .transition(disclosure_fade(k))
+            .child(
+                text(tool.subject.to_owned())
+                    .font(rail_text(k))
+                    .color(k.c.text_faint)
+                    .wrap_anywhere()
+                    .selectable(true),
+            );
+        if let Some(error) = tool.error {
+            body = body.child(
+                text(error.to_owned())
+                    .font(rail_text(k))
+                    .color(tones(k).failed)
+                    .wrap_anywhere()
+                    .selectable(true),
+            );
+        }
+        out = out.child(body);
     }
     out
 }

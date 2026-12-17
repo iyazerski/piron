@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How Piron helps coding agents use tools</title>
-  <meta name="description" content="How Piron uses pi’s JavaScript sandbox to sequence edits and tests, handle shell failures and return recovery hints to the model.">
+  <meta name="description" content="How Piron routes commands through sh(), handles nonzero exits and adds recovery hints to pi’s tool results.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../../icon.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
   <link rel="canonical" href="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="How Piron helps coding agents use tools">
-  <meta property="og:description" content="How Piron uses pi’s JavaScript sandbox to sequence edits and tests, handle shell failures and return recovery hints to the model.">
+  <meta property="og:description" content="How Piron routes commands through sh(), handles nonzero exits and adds recovery hints to pi’s tool results.">
   <meta property="og:url" content="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -70,30 +70,17 @@
     }
     figcaption { background: var(--surface); font-weight: 600; }
     .example > * + * { border-top: 1px solid var(--line); }
-    .example pre { padding: 14px 16px; }
     .example p { margin: 0; }
     .example .hint {
       background: color-mix(in srgb, var(--accent) 7%, var(--bg));
       border-left: 3px solid var(--accent);
     }
     .hint strong { color: var(--accent); }
-    .example samp { font-size: 0.9em; }
-    details { margin: 20px 0; }
-    details, .example {
+    .example {
       border: 1px solid var(--line);
       border-radius: 12px;
       overflow: hidden;
     }
-    summary, .result {
-      background: var(--surface);
-      padding: 10px 18px;
-      font-size: 14px;
-    }
-    summary { cursor: pointer; }
-    summary::marker { color: var(--accent); }
-    summary:focus-visible { outline-offset: -3px; }
-    details[open] summary { border-bottom: 1px solid var(--line); }
-    .result { border-top: 1px solid var(--line); color: var(--muted); }
     pre {
       margin: 0;
       padding: 18px;
@@ -114,7 +101,7 @@
       .wrap { padding-inline: 18px; }
       article { font-size: 16px; }
       pre { font-size: 14px; padding: 14px 12px; }
-      summary, .result, .example pre { padding-inline: 12px; }
+      figcaption, .example p { padding-inline: 12px; }
     }
   </style>
 </head>
@@ -136,108 +123,47 @@
     <article>
       <time class="meta" datetime="2026-12-17">December 17, 2026</time>
       <h1>How Piron helps coding agents use tools</h1>
-      <p class="lead">When an agent requests a code edit and a test run in the same reply, the tests can pass against the old code.</p>
+      <p class="lead">Piron changes which tools the model sees, how shell commands report failures and what guidance the model gets when an edit fails.</p>
 
-      <p><a href="../../">Piron</a> uses <a href="https://pi.dev">pi</a> as its agent harness. The model requests tool calls, and pi schedules and executes them. By default, pi runs calls from the same reply in parallel. That works well for independent file reads. For an edit and a test, the order in which the model lists the calls doesn’t tell pi to wait for the edit.</p>
-      <p>The model can wait for the edit result, then request the test in its next reply. That works, but it takes another round trip to the model for a decision it’s already made.</p>
-      <p>Pi also has <strong>Codemode</strong>, a JavaScript sandbox where the model can call tools from a script. It can <code>await</code> the edit, run the test only if the edit succeeds and return the result in one call. Piron’s <strong>Tool routing</strong> setting guides the model toward this approach when one step depends on another.</p>
+      <p><a href="../../">Piron</a> uses <a href="https://pi.dev">pi</a> as its agent harness. Pi provides the file tools, Bash and a JavaScript sandbox called Codemode. Piron’s <strong>Tool routing</strong> extension changes how the model uses those tools. It’s on by default under <strong>Settings → Tools</strong>.</p>
 
-      <h2>Where the model needs to step in</h2>
-      <p>We gave GPT-6.3 Astra a small project with a broken <code>double</code> function. We asked it to fix the bug and report the initial check’s exit code and the final check’s output. We didn’t specify which tools to use. Here are the two scripts it wrote, formatted for readability.</p>
-
-      <details open>
-        <summary>1. Run the check and read the source on failure</summary>
-        <pre><code class="language-javascript"><span class="keyword">try</span> {
-  <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
-} <span class="keyword">catch</span> (e) {
-  <span class="keyword">return</span> [
-    e.<span class="property">exit_code</span>,
-    e.<span class="property">output</span>,
-    <span class="keyword">await</span> tools.<span class="function">read</span>({
-      <span class="property">path</span>: <span class="string">"double.mjs"</span>,
-      <span class="property">offset</span>: <span class="literal">null</span>,
-      <span class="property">limit</span>: <span class="literal">null</span>
-    })
-  ]
-}</code></pre>
-        <div class="result">Exit <code>3</code> · Expected <code>double(6)</code> to return <code>12</code>, got <code>8</code>.</div>
-      </details>
-
-      <p>The first script uses <code>sh()</code>, a helper Piron provides for shell commands. A nonzero exit throws an error. The script catches it and returns the exit code, command output and source file together. If the check had passed, the script would have skipped the file read.</p>
-      <p>Now the model has a decision to make. It can see that <code>double</code> adds two instead of multiplying by two. It chooses the replacement and includes the verification step in the same script.</p>
-
-      <details open>
-        <summary>2. Apply the edit, then rerun the check</summary>
-        <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">edit</span>({
-  <span class="property">path</span>: <span class="string">"double.mjs"</span>,
-  <span class="property">edits</span>: [{
-    <span class="property">oldText</span>: <span class="string">"n + 2"</span>,
-    <span class="property">newText</span>: <span class="string">"n * 2"</span>
-  }]
-})
-<span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)</code></pre>
-        <div class="result">Exit <code>0</code> · <code>double ok</code></div>
-      </details>
-
-      <p>Unlike the first script, this one doesn’t catch errors. If <code>tools.edit()</code> fails, execution stops before the check. That rules out a passing test on the unchanged file.</p>
-      <p>In this run, the model grouped four operations into two scripts. It needed the source to decide what to change, but it didn’t need another turn to decide whether to test the change. The model chose that split. Piron doesn’t automatically reorder or combine calls.</p>
-
-      <h2>Direct Bash vs. <code>sh()</code>: filtering a lint report</h2>
-      <p>You’re reviewing a patch in a repo with existing lint errors. Which errors are in files you changed? What do the offending lines look like? We compared two ways to answer that question in a three-file project using pi 1.10.0 and ESLint 9.39.5.</p>
+      <h2>Which tools does the model see?</h2>
+      <p>With Bash and Codemode enabled, pi gives the model two ways to run a command. It can request Bash directly or call <code>tools.bash()</code> from a script. Piron presents one path for commands and keeps the file tools available directly.</p>
 
       <figure class="example">
-        <figcaption>Direct Bash · two calls in the same model reply</figcaption>
-        <pre><code class="language-bash"><span class="function">pwd</span> -P &amp;&amp; <span class="function">git</span> diff --name-only HEAD</code></pre>
-        <p>Git listed <code>src/cart.js</code> and <code>src/format.js</code>. We included the project root because ESLint reports absolute paths.</p>
-        <pre><code class="language-bash"><span class="function">eslint</span> src -f json</code></pre>
-        <p>ESLint returned six errors, plus source text and rule metadata. Four errors were in <code>src/legacy.js</code>, which the patch didn’t touch.</p>
+        <figcaption>Tool names sent to the model · pi 1.10.0</figcaption>
+        <pre><code class="language-diff"><span class="keyword">- read, bash, edit, write, codemode</span>
+<span class="string">+ read, edit, write, codemode</span></code></pre>
+        <p>Instead of advertising <code>bash</code> as a standalone tool, Piron tells the model to run commands inside <code>codemode</code> using <code>return await sh("git status")</code>.</p>
       </figure>
 
-      <p>Pi can run both calls in parallel. The model then has to match the paths, discard the unrelated errors and find the source lines in the JSON.</p>
-      <p>In Codemode, <code>Promise.all</code> runs the same commands in parallel. The script catches exit code <code>1</code> because that’s how ESLint reports lint errors. It keeps the JSON, filters it to changed files and returns just the errors and source lines. Other failures, like a missing ESLint config (exit <code>2</code>), still stop the script.</p>
+      <p>Piron hides Bash from the tool list but keeps it active in pi. That’s how <code>sh()</code> can still call <code>tools.bash()</code> with the usual permissions, tool hooks and cancellation rules. Piron only does this when both built-in tools are active. If Codemode is off, Bash stays available directly.</p>
+      <p>Piron also tells the model to prefer <code>read</code>, <code>edit</code> and <code>write</code> for files. It can catch some ordering mistakes before a tool runs. For example, if the model requests a write and a read of the same file in one reply, pi can run them in parallel. Piron blocks the read and explains how to run the steps in order.</p>
 
-      <details open>
-        <summary>Codemode · run both commands and filter the results</summary>
-        <pre><code class="language-javascript"><span class="keyword">const</span> [diff, report] = <span class="keyword">await</span> Promise.<span class="function">all</span>([
-  <span class="function">sh</span>(<span class="string">"pwd -P &amp;&amp; git diff --name-only HEAD"</span>),
-  <span class="function">sh</span>(<span class="string">"eslint src -f json"</span>).<span class="function">catch</span>(e =&gt; {
-    <span class="keyword">if</span> (e.<span class="property">exit_code</span> !== <span class="literal">1</span>) <span class="keyword">throw</span> e
-    <span class="keyword">return</span> e.<span class="property">output</span>
-  })
-])
-
-<span class="keyword">const</span> [root, ...files] = diff.<span class="function">trimEnd</span>().<span class="function">split</span>(<span class="string">"\n"</span>)
-<span class="keyword">const</span> errors = []
-<span class="keyword">for</span> (<span class="keyword">const</span> {filePath, messages, source} <span class="keyword">of</span> JSON.<span class="function">parse</span>(report)) {
-  <span class="keyword">const</span> file = filePath.<span class="function">slice</span>(root.length + <span class="literal">1</span>)
-  <span class="keyword">if</span> (!files.<span class="function">includes</span>(file)) <span class="keyword">continue</span>
-
-  <span class="keyword">const</span> lines = source?.<span class="function">split</span>(<span class="string">"\n"</span>)
-  <span class="keyword">for</span> (<span class="keyword">const</span> {line, message, severity} <span class="keyword">of</span> messages) {
-    <span class="keyword">if</span> (severity !== <span class="literal">2</span>) <span class="keyword">continue</span>
-    errors.<span class="function">push</span>(<span class="string">`${file}:${line} ${message}`</span>, lines?.[line - <span class="literal">1</span>])
-  }
-}
-<span class="keyword">return</span> errors.<span class="function">join</span>(<span class="string">"\n"</span>)</code></pre>
-      </details>
+      <h2>What happens when a command fails?</h2>
+      <p>We ran two versions of a script in pi’s Codemode. Both were supposed to check a function called <code>double</code> before building the module. The function adds two instead of multiplying by two, so the check fails, but the code still compiles.</p>
 
       <figure class="example">
-        <figcaption>What the script returned to the model</figcaption>
-        <pre><samp>src/cart.js:5 'taxRate' is defined but never used.
-export function total(items, taxRate) {
-src/cart.js:6 'rate' is not defined.
-  return subtotal(items) * (1 + rate)</samp></pre>
+        <figcaption>Pi’s <code>tools.bash()</code> · the script ignores the first result</figcaption>
+        <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">bash</span>({ <span class="property">command</span>: <span class="string">"bun check.mjs"</span> })
+<span class="keyword">return await</span> tools.<span class="function">bash</span>({ <span class="property">command</span>: <span class="string">"bun build double.mjs"</span> })</code></pre>
+        <p><strong>Check:</strong> exit 3, expected 12 but got 8. <strong>Build:</strong> exit 0. The script returned the successful build result.</p>
       </figure>
 
-      <p>The two errors point to the same bug: the function takes <code>taxRate</code> but uses <code>rate</code>. The model can propose a fix without reading the rest of the report.</p>
-      <p>We replayed each example as a single model reply and counted the text pi returned. The direct calls returned <strong>2,403 characters</strong>. Codemode returned <strong>212</strong>, including pi’s status text. The trade-off is a longer request: the script itself is 631 characters. These counts describe this example, not total token use or cost.</p>
-      <p>The savings come from filtering before the result reaches the model. A Bash pipeline with <code>jq</code> could do that too. Codemode lets the model use JavaScript and mix shell commands with pi’s other tools. For a single short command, direct Bash is simpler.</p>
-      <p>When both built-in tools are active, Piron hides the direct Bash entry from the model and adds <code>sh()</code> just before the script runs. It still calls pi’s Bash tool, with the same permissions and checks. If Codemode is off, Bash stays available directly.</p>
+      <p>Inside Codemode, <code>tools.bash()</code> returns an object with <code>exit_code</code> and <code>output</code>. The first <code>await</code> waits for the check to finish. It doesn’t require the check to pass. The model would need to test the exit code explicitly or chain the commands in Bash with <code>&amp;&amp;</code>.</p>
+
+      <figure class="example">
+        <figcaption>Piron’s <code>sh()</code> · a nonzero exit throws</figcaption>
+        <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
+<span class="keyword">return await</span> <span class="function">sh</span>(<span class="string">"bun build double.mjs"</span>)</code></pre>
+        <p><strong>Check:</strong> exit 3, expected 12 but got 8. <strong>Build:</strong> skipped. The script returned the check failure.</p>
+      </figure>
+
+      <p>On success, <code>sh()</code> returns the command’s output as text. On failure it throws an error with <code>exit_code</code> and <code>output</code>. A script can still catch an expected failure, such as <code>grep</code> exiting with code 1 when it finds no matches.</p>
+      <p>Piron adds the helper just before pi executes the script. Its implementation stays out of the system prompt and the saved script. The trade-off is that even a single shell command goes through Codemode.</p>
 
       <h2>How a failed edit gets a recovery hint</h2>
-      <p>In an earlier run of the <code>double</code> task, the model used <code>cat</code> and <code>sed</code> instead of pi’s file tools. The fix worked, but it skipped a useful check: pi’s <code>edit</code> tool rejects a replacement if the original text matches more than once.</p>
-      <p>Piron keeps <code>read</code>, <code>edit</code> and <code>write</code> available directly and asks the model to prefer them over shell commands. That’s guidance, not a restriction.</p>
-      <p>We added a second function to <code>double.mjs</code> and retried the original edit. Both functions now contain <code>n + 2</code>. Here’s the file and the result pi sent back to the model.</p>
+      <p>One reason Piron recommends pi’s <code>edit</code> tool over a shell command like <code>sed</code> is that it rejects ambiguous replacements. We added a second function to <code>double.mjs</code> and tried to fix the bug. Both functions now contain <code>n + 2</code>.</p>
 
       <figure class="example">
         <figcaption>First attempt · replace <code>n + 2</code> with <code>n * 2</code></figcaption>
@@ -257,12 +183,11 @@ src/cart.js:6 'rate' is not defined.
         <p><strong>pi:</strong> Successfully replaced 1 block(s) in double.mjs.</p>
       </figure>
 
-      <p>The check now passed. If the text had been missing instead, Piron would have suggested rereading the affected lines. The model gets the relevant hint when an edit fails instead of a list of recovery strategies in every system prompt.</p>
+      <p>The check now passed and the build ran. If the original text had been missing instead, Piron would have suggested rereading the affected lines. The model gets the relevant hint with the error rather than a list of recovery strategies in every system prompt.</p>
+      <p>When an edit runs inside Codemode, the script receives the edit result. The model only sees what the script returns. Piron attaches the hint to the outer Codemode result so the model still gets it, even if the script catches the error.</p>
 
-      <h2>What the model sees and what you see</h2>
-      <p>Inside Codemode, the script receives each tool’s result. The model gets the script’s output. That lets a script filter a long test log down to the failing assertions before returning it. It also means a hint attached only to a nested edit could get lost. Piron attaches the hint to the outer Codemode result so it reaches the model.</p>
-      <p>In Piron, expand the Codemode entry to inspect the individual calls. In the first script above, you’d see a failed Bash command followed by a successful file read, even though the script itself succeeded.</p>
-      <p>Tool routing is on by default under <strong>Settings → Tools</strong>. Your prompts and the results returned to the model still go to your chosen model provider.</p>
+      <h2>What you can verify in a chat</h2>
+      <p>Expand a Codemode entry in Piron to inspect the individual calls. In the failing <code>sh()</code> example, you’ll see one Bash call. After the fix, you’ll see two. The helper changes how the script handles the result, not which tool runs the command.</p>
 
       <aside class="note">
         <p><strong>Related work.</strong> <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> describes how its authors studied failed tasks and changed pi’s tools. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> describes how an agent can reuse code and data between steps.</p>

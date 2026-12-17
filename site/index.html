@@ -198,7 +198,6 @@
       margin: 0;
       font: 13px/1.6 ui-monospace, monospace;
     }
-    .trace .verb { width: 4ch; color: var(--accent); }
     .trace .status { margin-left: auto; font-weight: 600; }
     .trace .failed { color: light-dark(#b42318, #ff938c); }
     .trace .passed { color: light-dark(#13734a, #68d59c); }
@@ -678,22 +677,22 @@
     <section id="tool-routing" class="section">
       <div class="wrap spotlight">
         <div class="spot-copy">
-          <h2>Running tests after an edit</h2>
+          <h2>Tool routing and recovery hints</h2>
           <p>
-            By default, pi runs tool calls from the same model reply in parallel. Piron shows the model how to put an edit and a test in one script so the test runs only if the edit succeeds.
+            Piron routes shell commands through <code>sh()</code> in pi’s Codemode. A failed command stops the script unless it handles the error. If an edit matches more than once, Piron suggests how to narrow it down.
           </p>
           <a class="routing-link" href="research/tool-routing/">How Piron helps coding agents use tools <span aria-hidden="true">→</span></a>
         </div>
         <dl class="trace">
           <div>
-            <dt>Script 1 · Inspect the failure</dt>
-            <dd><span class="verb">run</span> bun check.mjs <span class="status failed">Failed</span></dd>
-            <dd><span class="verb">read</span> double.mjs</dd>
+            <dt>tools.bash() without an exit code check</dt>
+            <dd>bun check.mjs <span class="status failed">Exit 3</span></dd>
+            <dd>bun build double.mjs <span class="status passed">Passed</span></dd>
           </div>
           <div>
-            <dt>Script 2 · Edit and verify</dt>
-            <dd><span class="verb">edit</span> double.mjs</dd>
-            <dd><span class="verb">run</span> bun check.mjs <span class="status passed">Passed</span></dd>
+            <dt>Piron’s sh() helper</dt>
+            <dd>bun check.mjs <span class="status failed">Exit 3</span></dd>
+            <dd>bun build double.mjs <span class="status">Skipped</span></dd>
           </div>
         </dl>
       </div>
@@ -860,7 +859,7 @@
           <details>
             <summary>What are the optional agent tools in Settings?</summary>
             <div class="faq-body">
-              <p>Piron can load extensions into the pi chats it starts: <a href="research/tool-routing/">Tool routing</a> helps agents group related calls and recover from failed edits, <strong>Background jobs</strong> runs long commands without blocking a turn and can notify you or resume the chat when they finish, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
+              <p>Piron can load extensions into the pi chats it starts: <a href="research/tool-routing/">Tool routing</a> routes shell commands through <code>sh()</code> and adds hints to failed edits, <strong>Background jobs</strong> runs long commands without blocking a turn and can notify you or resume the chat when they finish, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
             </div>
           </details>
 

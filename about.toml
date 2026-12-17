@@ -27,5 +27,5 @@ ignore-dev-dependencies = true
 private = { ignore = true }
 
 # Rune declares its bundled fonts separately from its MIT code.
-[rune-text]
+[rune-text-fonts]
 accepted = ["OFL-1.1"]

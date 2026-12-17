@@ -104,6 +104,7 @@ pub struct Existing {
     pub file_links: FileLinks,
     pub file_links_gen: u64,
     pub prepared: PreparedCache,
+    pub reveal: ReplyReveal,
     pub(super) info_at: Option<Instant>,
     pub(super) copied: Option<(String, Instant)>,
     pub changes: Option<Changes>,
@@ -122,6 +123,54 @@ pub struct Existing {
 
 /// Rune asks for inline-code links while drawing; cache filesystem lookups within the frame.
 pub type FileLinks = Rc<RefCell<FxHashMap<String, Option<String>>>>;
+
+#[derive(Default)]
+pub struct ReplyReveal {
+    until: f64,
+    pub fade: f32,
+}
+
+impl ReplyReveal {
+    pub(super) fn update(&mut self, now: f64, previous: Option<&Message>, reply: &Message) {
+        let Some(Part::Text { text }) = reply.parts.last() else {
+            *self = Self::default();
+            return;
+        };
+        let added = if let Some(m) = previous
+            && m.id == reply.id
+            && m.parts.len() == reply.parts.len()
+            && let Some(Part::Text { text: old }) = m.parts.last()
+            && let Some(suffix) = text.strip_prefix(old)
+        {
+            suffix
+        } else {
+            self.until = now;
+            text.as_str()
+        };
+
+        // Rune starts paragraphs in parallel if queued words run past one fade.
+        // Budget 6 ms per word at burst speed, carrying over unfinished chunks.
+        const MAX_WORDS: usize = 80;
+        const WORD: f64 = 0.006;
+        let words = added.split_whitespace().take(MAX_WORDS).count();
+        let queued = (self.until - now).max(0.0) + words as f64 * WORD;
+        self.until = now + queued;
+
+        // Leave room for Rune's slower first words. Use fixed durations since
+        // changing the fade invalidates cached Markdown blocks.
+        self.fade = if queued < 0.04 {
+            0.14
+        } else if queued < 0.16 {
+            0.32
+        } else if queued < MAX_WORDS as f64 * WORD {
+            0.62
+        } else {
+            // Show very large bursts whole rather than falling behind the stream.
+            self.until = now;
+            0.0
+        };
+    }
+}
 
 pub struct PreparedText {
     pub source: Rc<str>,
@@ -415,6 +464,7 @@ impl Existing {
             file_links: FileLinks::default(),
             file_links_gen: 0,
             prepared: PreparedCache::default(),
+            reveal: ReplyReveal::default(),
             info_at: None,
             copied: None,
             changes: None,

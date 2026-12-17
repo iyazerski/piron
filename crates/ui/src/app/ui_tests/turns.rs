@@ -1,33 +1,71 @@
 use rune::{Runtime, TextEdit};
+use serde_json::json;
 
 use super::{
     by_key, by_text, click, click_label, click_text, has_text, message_ui, runtime, settle,
+    single_message_ui,
 };
 use crate::app::{
     ChangeTarget, Changes, ChatPage, DiffPage, Existing, Page, Section, State, Target, Window,
 };
 use crate::data::{Message, MessageStatus, Part, Role, ToolState};
 
+fn stream(ui: &mut Runtime<State>, parts: serde_json::Value) {
+    ui.state.engine_up = true;
+    ui.update(|s, tx| s.frame(0, json!({
+        "chat": {"id":"test", "status":"working", "cwd":"/tmp", "createdAt":"2026-01-01T00:00:00Z"},
+        "ids":["message", "reply"],
+        "messages":[{"id":"reply", "role":"assistant", "createdAt":2, "endedAt":2, "status":"streaming", "parts":parts}],
+        "queued":[], "turnChanges":[], "olderRemaining":0
+    }), tx));
+    ui.frame(0.0);
+}
+
+#[test]
+fn streamed_paragraphs_reveal_in_reading_order() {
+    let (_rt, mut ui) = single_message_ui(Role::User, "Check");
+    stream(&mut ui, json!([{"kind":"text","text":"Checking"}]));
+    settle(&mut ui);
+
+    let first = format!("Checking{}", " more".repeat(36));
+    let second = "Second paragraph starts here.";
+    let reply = format!("{first}\n\n{second}");
+    stream(&mut ui, json!([{"kind":"text","text":reply}]));
+    ui.frame(0.04);
+    let second_y = by_text(&ui.elements(), second).unwrap().rect[1];
+    assert!(ui.reveal_caret("reply#0").unwrap()[1] < second_y);
+
+    // Another chunk arriving during the burst must queue behind it too.
+    stream(
+        &mut ui,
+        json!([{"kind":"text","text":format!("{reply}\n\nThird paragraph.")}]),
+    );
+    ui.frame(0.04);
+    assert!(ui.reveal_caret("reply#0").unwrap()[1] < second_y);
+    settle(&mut ui);
+    assert!(ui.reveal_caret("reply#0").unwrap()[1] > second_y);
+    assert!(!ui.animating());
+}
+
+#[test]
+fn large_reply_bursts_catch_up_then_resume_fading() {
+    let (_rt, mut ui) = single_message_ui(Role::User, "Check");
+    stream(&mut ui, json!([{"kind":"text","text":"Checking"}]));
+    settle(&mut ui);
+    let burst = format!("Checking{}\n\nDone.", " more".repeat(120));
+    stream(&mut ui, json!([{"kind":"text","text":burst}]));
+    assert!(!ui.animating(), "a large backlog should land at once");
+
+    stream(
+        &mut ui,
+        json!([{"kind":"text","text":format!("{burst} Next step.")}]),
+    );
+    assert!(ui.animating());
+}
+
 #[test]
 fn streamed_words_and_tools_fade_in_without_moving_existing_content() {
-    use serde_json::json;
-
-    let (_rt, mut ui) = message_ui(
-        Role::User,
-        Part::Text {
-            text: "Check".into(),
-        },
-    );
-    ui.state.engine_up = true;
-    let stream = |ui: &mut Runtime<State>, parts| {
-        ui.update(|s, tx| s.frame(0, json!({
-            "chat": {"id":"test", "status":"working", "cwd":"/tmp", "createdAt":"2026-01-01T00:00:00Z"},
-            "ids":["message", "reply"],
-            "messages":[{"id":"reply", "role":"assistant", "createdAt":2, "endedAt":2, "status":"streaming", "parts":parts}],
-            "queued":[], "turnChanges":[], "olderRemaining":0
-        }), tx));
-        ui.frame(0.0);
-    };
+    let (_rt, mut ui) = single_message_ui(Role::User, "Check");
     stream(&mut ui, json!([{"kind":"text","text":"Checking"}]));
     settle(&mut ui);
     let prose = json!({"kind":"text","text":"Checking files"});

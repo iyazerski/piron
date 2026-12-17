@@ -121,6 +121,13 @@ impl State {
                 // Keep entrances and word fades, but don't spring layout on each chunk.
                 tx.animated();
                 tx.motion(Spring::NONE);
+                if let Some(reply) = frame
+                    .messages
+                    .iter()
+                    .find(|m| Some(&m.id) == frame.ids.last())
+                {
+                    chat.reveal.update(tx.clock(), old_page.last(), reply);
+                }
             }
         }
 

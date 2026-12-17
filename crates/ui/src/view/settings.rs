@@ -26,6 +26,7 @@ use phone::phone;
 use resources::{instructions, resources};
 
 const MAX_WIDTH: f32 = 896.0;
+const ABOUT_MAX_WIDTH: f32 = 640.0;
 const CONTROL: f32 = 280.0;
 
 /// The sidecar picker's id for pi's default model, which follows pi's
@@ -73,7 +74,11 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
     });
     let body = col()
         .w_full()
-        .max_w(MAX_WIDTH)
+        .max_w(if page.section == Section::About {
+            ABOUT_MAX_WIDTH
+        } else {
+            MAX_WIDTH
+        })
         .gap(26.0)
         .px(24.0)
         .py(28.0)

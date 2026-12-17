@@ -164,7 +164,7 @@ pub fn update_dot(k: &Kit) -> El {
 }
 
 pub fn busy(size: f32, k: &Kit) -> El {
-    // DotCycle lets Core Animation drive the pulse. Cap redraws on the fallback path.
+    // Rune shares the pulse clock. Sample GPU dots often enough to track Core Animation.
     const PULSE: Cycle = Cycle {
         period: 1.2,
         phase: 0.0,
@@ -178,11 +178,12 @@ pub fn busy(size: f32, k: &Kit) -> El {
             (1.0, 0.2),
         ],
         still: 0.8,
-        fps: 5.0,
+        fps: 30.0,
     };
     el().role("progressbar")
         .label(rune::labels::label(rune::Label::Loading))
         .size(size, size)
+        .transition(Transition::none())
         .pixel_snap(false)
         .dot_cycle(DotCycle {
             view: 10.0,

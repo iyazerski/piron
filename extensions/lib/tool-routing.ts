@@ -31,21 +31,23 @@ function shellExamples(): string {
 	].join(", ");
 }
 
-// Run inside pi's sandbox. A script-local sh can shadow the helper.
-const SHELL_HELPER = String.raw`globalThis.sh = async (command, timeout) => {
+// Hoisted in pi's async function body, so the helper can follow the script.
+const SHELL_HELPER = String.raw`async function sh(command, timeout) {
 	const result = await globalThis.tools.bash({ command, timeout });
 	let output = result.output.replace(${PROGRESS_FRAMES}, "$1");
 	if (result.full_output_path) output += "\n[Full output: " + result.full_output_path + "]";
 	if (result.full_output_error) output += "\n[Could not save full output: " + result.full_output_error + "]";
-	if (result.exit_code !== 0) throw new Error("Bash exited with code " + result.exit_code + "\n" + output);
+	if (result.exit_code !== 0) {
+		throw Object.assign(new Error("Bash exited with code " + result.exit_code + "\n" + output), result);
+	}
 	return output;
-};`.replace(/\n\s*/g, " ");
+}`;
 
 function withShell(code: string): string {
-	// Keep pi's options directive first and preserve source line numbers.
+	// Keep pi's options first. A block lets local bindings shadow sh without a long prefix shifting error columns.
 	const header = code.match(/^[^\S\n]*\/\/ @options:[^\n]*(?:\n|$)/)?.[0] ?? "";
 	const body = code.slice(header.length);
-	return body.trim() ? header + SHELL_HELPER + body : code;
+	return body.trim() ? `${header}{${body}\n}\n${SHELL_HELPER}` : code;
 }
 
 const TOOL_ROUTING_LINES = [
@@ -77,9 +79,11 @@ export default function (pi: ExtensionAPI) {
 			if (message.role !== "system") continue;
 			if (message.toolsAdded) message.toolsAdded = message.toolsAdded.filter((tool) => tool.name !== "bash");
 			if (message.toolsRemoved) message.toolsRemoved = message.toolsRemoved.filter((tool) => tool.name !== "bash");
-			if (message.sections?.rules) {
-				message.sections.rules = message.sections.rules.replace("- Use bash for file operations like ls, rg, find\n", "");
-			}
+			const sections = message.sections;
+			if (sections?.rules) sections.rules = sections.rules.replace(/^- Use bash(?: or PowerShell)? for file operations .*\n/m, "");
+			if (sections?.skills) sections.skills = sections.skills.replace("Use bash to load a skill's file", "Load a skill's file via codemode");
+			// In codemode-only mode pi also inlines the full Bash schema among the other tools.
+			if (sections?.codemode) sections.codemode = sections.codemode.replace(/\n### `bash`\n[\s\S]*?\n```\n/, "");
 		}
 	});
 	pi.on("tool_call", (event) => {
@@ -116,7 +120,10 @@ export default function (pi: ExtensionAPI) {
 		if (!active.includes("codemode")) return;
 		const lines = ["Minimize tool turns and returned output."];
 		if (routeShell) {
-			lines.push(`- Shell in \`codemode\`: \`return await sh("pwd")\`. \`sh(command, timeoutSeconds?)\` runs fresh Bash (${examples}), returns text and throws on failure. For exit codes use \`(await tools.bash({command})).exit_code\`.`);
+			if (["read", "edit", "write"].every((name) => active.includes(name))) {
+				lines.push("- Prefer `read`, `edit` and `write` over shell commands for reading and changing files.");
+			}
+			lines.push(`- Run commands in \`codemode\`: \`return await sh("pwd")\`. \`sh(command, timeoutSeconds?)\` runs fresh Bash (${examples}), returns text and throws on nonzero exit (\`error.exit_code\`, \`error.output\`).`);
 		}
 		lines.push(...TOOL_ROUTING_LINES);
 		if (active.includes("background_job")) lines.push(BACKGROUND);

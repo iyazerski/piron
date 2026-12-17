@@ -14,7 +14,7 @@ test("routes Bash through codemode and restores direct Bash when codemode is off
 		session.setActiveToolsByName([...direct, "codemode"]);
 		const code = `// @options: {"timeout_ms":5000}
 text(await sh("printf 'first\\\\rsecond\\\\rready'", 2));
-text("raw status: " + (await tools.bash({command: "exit 4"})).exit_code);
+try { await sh("printf failed; exit 4"); } catch (e) { text(e.exit_code + ": " + e.output); }
 return await sh("echo diagnostic >&2; exit 7")`;
 		const seen: { tools: string[]; prompt: string }[] = [];
 		const run = reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" });
@@ -29,13 +29,14 @@ return await sh("echo diagnostic >&2; exit 7")`;
 			expect(prompt).not.toContain("- bash:");
 			expect(prompt).not.toContain("Use bash for");
 			expect(prompt).toContain("await sh(");
+			expect(prompt).not.toContain("tools.bash");
 		}
 		const result = session.messages.find((message) => message.role === "toolResult");
 		expect(result?.isError).toBe(true);
 		const output = JSON.stringify(result?.content);
 		expect(output).toContain("ready");
 		expect(output).not.toContain("first");
-		expect(output).toContain("raw status: 4");
+		expect(output).toContain("4: failed");
 		expect(output).toContain("Bash exited with code 7");
 		expect(output).toContain("diagnostic");
 		expect(result?.nestedCalls?.calls.map((call) => call.name)).toEqual(["bash", "bash", "bash"]);
@@ -46,6 +47,34 @@ return await sh("echo diagnostic >&2; exit 7")`;
 		await session.prompt("again");
 		expect(seen[2].tools.sort()).toEqual(direct.sort());
 		expect(seen[2].prompt).not.toContain("await sh(");
+	});
+});
+
+test("codemode-only keeps file schemas and script previews without advertising a second shell API", async () => {
+	const faux = fauxProvider();
+	await withTestSession([routing, (pi) => pi.registerProvider(faux.provider)], async (session) => {
+		await session.bindExtensions({});
+		await session.setModel(faux.getModel());
+		session.settingsManager.applyOverrides({ codemode: { mode: "only" } });
+		session.setActiveToolsByName([...session.getActiveToolNames(), "codemode"]);
+		const code = 'const sh = "local"; throw new Error(sh)';
+		let prompt = "";
+		faux.setResponses([
+			({ messages }) => {
+				prompt = getCurrentSystemPrompt(messages);
+				return reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" });
+			},
+			reply("done"),
+		]);
+		await session.prompt("run");
+		expect(prompt).toContain("await sh(");
+		expect(prompt).not.toContain("### `bash`");
+		expect(prompt).toContain("### `read`");
+		expect(prompt).toContain("### `edit`");
+		const result = session.messages.find((message) => message.role === "toolResult");
+		expect(JSON.stringify(result?.content)).toMatch(/Error: local.*codemode\.js:1:\d{1,2}\)/);
+		expect(session.messages.find((message) => message.role === "assistant")?.content)
+			.toContainEqual(expect.objectContaining({ type: "toolCall", arguments: { code } }));
 	});
 });
 

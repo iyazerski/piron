@@ -1,6 +1,9 @@
 import { hash } from "node:crypto";
 import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
+// Only collapse repeated redraws. Leave isolated carriage returns and CRLF intact.
+export const PROGRESS_FRAMES = /(^|\n)(?:[^\r\n]*\r){2,}(?=[^\r\n])/g;
+
 export function outputTruncated(result: { toolName: string; details?: unknown; content: ToolResultEvent["content"] }): boolean {
 	const details = result.details as { fullOutputPath?: string; truncation?: { truncated: boolean } } | undefined;
 	if (result.toolName === "bash") return Boolean(details?.truncation?.truncated);
@@ -43,9 +46,8 @@ export default function toolResults(pi: ExtensionAPI) {
 		}
 
 		if (toolName === "bash" && event.content.some((part) => part.type === "text" && part.text.includes("\r"))) {
-			// Only collapse repeated redraws. Leave isolated carriage returns and CRLF intact.
 			const content = event.content.map((part) => part.type === "text"
-				? { ...part, text: part.text.replace(/(^|\n)(?:[^\r\n]*\r){2,}(?=[^\r\n])/g, "$1") }
+				? { ...part, text: part.text.replace(PROGRESS_FRAMES, "$1") }
 				: part);
 			return { content, structuredContent };
 		}

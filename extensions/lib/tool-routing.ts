@@ -1,6 +1,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir, getDocsPath } from "@earendil-works/pi-coding-agent";
+import { PROGRESS_FRAMES } from "./tool-results.ts";
 
 function searchDirs(): string[] {
 	const binDir = path.join(getAgentDir(), "bin");
@@ -20,26 +21,41 @@ export function hasCommand(name: string, dirs: readonly string[] = searchDirs())
 	return false;
 }
 
-function bashSnippet(): string {
+function shellExamples(): string {
 	const dirs = searchDirs();
-	const examples = [
+	return [
 		hasCommand("rg", dirs) ? "rg" : "grep",
 		hasCommand("fd", dirs) ? "fd" : "find",
 		...(hasCommand("jq", dirs) ? ["jq"] : []),
 		...(hasCommand("git", dirs) ? ["git"] : []),
-		"etc.",
-	];
-	return `Execute bash commands in the cwd, fresh each call (${examples.join(", ")})`;
+	].join(", ");
+}
+
+// Hoisted in pi's async function body, so the helper can follow the script.
+const SHELL_HELPER = String.raw`async function sh(command, timeout) {
+	const result = await globalThis.tools.bash({ command, timeout });
+	let output = result.output.replace(${PROGRESS_FRAMES}, "$1");
+	if (result.full_output_path) output += "\n[Full output: " + result.full_output_path + "]";
+	if (result.full_output_error) output += "\n[Could not save full output: " + result.full_output_error + "]";
+	if (result.exit_code !== 0) {
+		throw Object.assign(new Error("Bash exited with code " + result.exit_code + "\n" + output), result);
+	}
+	return output;
+}`;
+
+function withShell(code: string): string {
+	// Keep pi's options first. A block lets local bindings shadow sh without a long prefix shifting error columns.
+	const header = code.match(/^[^\S\n]*\/\/ @options:[^\n]*(?:\n|$)/)?.[0] ?? "";
+	const body = code.slice(header.length);
+	return body.trim() ? `${header}{${body}\n}\n${SHELL_HELPER}` : code;
 }
 
 const TOOL_ROUTING_LINES = [
-	"Minimize tool turns and returned output.",
-	"- Batch independent lookups, dependent steps, MCP/deferred/web calls, and edits with checks in `codemode`. Calls in one message run in parallel; chain dependent steps inside one script. Call `await api(...)` to inspect unfamiliar namespaces or tools before first use.",
-	"- Bound returned results: slice large reads with `offset`/`limit` and filter/project in JS before returning (output over ~10k tokens loses its middle).",
-	"- Waiting: keep short waits bounded in one command. Don't sleep across turns.",
+	"- Calls in one message run in parallel. Batch lookups and chain dependent steps in `codemode`. Inspect unfamiliar tools with `await api(...)`.",
+	"- Filter before returning results. Output over ~10k tokens loses its middle.",
 ];
 
-const BACKGROUND = "- Long waits: use `background_job` for CI watches (`gh pr checks --watch`, `gh run watch`) or long detached work instead of blocking in Bash.";
+const BACKGROUND = "- Use `background_job` for CI watches and long waits. Don't sleep across turns.";
 
 // With `"toolExposure": "deferred"` and `"toolActivation": "none"` in web-search.json, pi-web-access
 // hides its schemas (~1k tokens) from direct tools and codemode alike, so scripts need this pointer.
@@ -53,11 +69,40 @@ function webToolsBullet(registered: Set<string>): string | undefined {
 
 export default function (pi: ExtensionAPI) {
 	// Snapshot installed CLIs once per session so the system prompt stays cache-stable.
-	let bash: string | undefined;
+	let examples: string | undefined;
+	let routeShell = false;
+
+	// Hide only the model-facing declaration. Deactivating Bash would also remove tools.bash().
+	pi.on("context_with_system", ({ messages }) => {
+		if (!routeShell) return;
+		for (const message of messages) {
+			if (message.role !== "system") continue;
+			if (message.toolsAdded) message.toolsAdded = message.toolsAdded.filter((tool) => tool.name !== "bash");
+			if (message.toolsRemoved) message.toolsRemoved = message.toolsRemoved.filter((tool) => tool.name !== "bash");
+			const sections = message.sections;
+			if (sections?.rules) sections.rules = sections.rules.replace(/^- Use bash(?: or PowerShell)? for file operations .*\n/m, "");
+			if (sections?.skills) sections.skills = sections.skills.replace("Use bash to load a skill's file", "Load a skill's file via codemode");
+			// In codemode-only mode pi also inlines the full Bash schema among the other tools.
+			if (sections?.codemode) sections.codemode = sections.codemode.replace(/\n### `bash`\n[\s\S]*?\n```\n/, "");
+		}
+	});
+	pi.on("tool_call", (event) => {
+		if (routeShell && event.toolName === "codemode" && typeof event.input.code === "string") {
+			event.input.code = withShell(event.input.code);
+		}
+	});
 	pi.on("before_agent_start", (event) => {
-		bash ??= bashSnippet();
 		const options = event.systemPromptOptions;
-		if (options.toolSnippets.bash) options.toolSnippets.bash = bash;
+		const active = pi.getActiveTools();
+		const tools = pi.getAllTools();
+		// Third-party replacements can have different runtimes or result schemas.
+		routeShell = ["bash", "codemode"].every((name) => active.includes(name)
+			&& tools.some((tool) => tool.name === name && tool.sourceInfo.source === "builtin"));
+		examples ??= shellExamples();
+		// Deleting the snippet lets pi restore its default on the next model call.
+		if (routeShell) options.toolSnippets.bash = "";
+		else if (options.toolSnippets.bash) options.toolSnippets.bash = `Execute bash commands in the cwd, fresh each call (${examples}, etc.)`;
+
 		// Pi ignores an empty section override, so replace the ~320-token docs block with a pointer.
 		if (!options.sections.docs) {
 			options.sections.docs = `Pi harness docs: ${getDocsPath()} (read only when asked about pi itself).`;
@@ -72,15 +117,20 @@ export default function (pi: ExtensionAPI) {
 		options.toolGuidelines.write = (options.toolGuidelines.write ?? []).filter(
 			(rule) => !rule.startsWith("Use write only for"),
 		);
-		const active = pi.getActiveTools();
-		// The list routes work through codemode, so it only applies while codemode is available.
 		if (!active.includes("codemode")) return;
-		const web = webToolsBullet(
-			new Set(pi.getAllTools().filter((tool) => tool.exposure === "deferred").map((tool) => tool.name)),
-		);
-		const lines = [...TOOL_ROUTING_LINES, ...(active.includes("background_job") ? [BACKGROUND] : []), ...(web ? [web] : [])];
-		const existing = options.sections.tool_routing;
-		options.sections.tool_routing = existing ? `${lines.join("\n")}\n${existing}` : lines.join("\n");
+		const lines = ["Minimize tool turns and returned output."];
+		if (routeShell) {
+			if (["read", "edit", "write"].every((name) => active.includes(name))) {
+				lines.push("- Prefer `read`, `edit` and `write` over shell commands for reading and changing files.");
+			}
+			lines.push(`- Run commands in \`codemode\`: \`return await sh("pwd")\`. \`sh(command, timeoutSeconds?)\` runs fresh Bash (${examples}), returns text and throws on nonzero exit (\`error.exit_code\`, \`error.output\`).`);
+		}
+		lines.push(...TOOL_ROUTING_LINES);
+		if (active.includes("background_job")) lines.push(BACKGROUND);
+		const web = webToolsBullet(new Set(tools.filter((tool) => tool.exposure === "deferred").map((tool) => tool.name)));
+		if (web) lines.push(web);
+		if (options.sections.tool_routing) lines.push(options.sections.tool_routing);
+		options.sections.tool_routing = lines.join("\n");
 		options.toolGuidelines.codemode = (options.toolGuidelines.codemode ?? []).filter(
 			(rule) => !rule.startsWith("Use codemode to batch"),
 		);

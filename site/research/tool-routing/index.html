@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why Piron changes how agents use pi’s tools</title>
+  <meta name="description" content="In nine development sessions, one model defined a shell helper 11 times. What those helpers missed, and how Piron handles command failures and edit retries.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../icon.png">
+  <link rel="canonical" href="https://iyazerski.github.io/piron/research/tool-routing/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Why Piron changes how agents use pi’s tools">
+  <meta property="og:description" content="In nine development sessions, one model defined a shell helper 11 times. What those helpers missed, and how Piron handles command failures and edit retries.">
+  <meta property="og:url" content="https://iyazerski.github.io/piron/research/tool-routing/">
+  <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../../base.css">
+  <style>
+    article {
+      max-width: 700px;
+      margin: 0 auto;
+      padding-block: clamp(32px, 6vw, 72px) 80px;
+      font-size: 17px;
+      line-height: 1.7;
+    }
+    .meta, .note {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .meta { font-weight: 600; }
+    h1 {
+      font-size: clamp(2.25rem, 5vw, 3.25rem);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      margin: 14px 0 20px;
+      text-wrap: balance;
+    }
+    .lead {
+      color: var(--muted);
+      font-size: clamp(1.15rem, 2.4vw, 1.35rem);
+      line-height: 1.5;
+      margin-bottom: 36px;
+      text-wrap: pretty;
+    }
+    h2 { margin-top: 48px; text-wrap: balance; }
+    article p + p { margin-top: 16px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    :not(pre) > code {
+      display: inline-block;
+      max-width: 100%;
+      padding: 0.08em 0.35em;
+      border-radius: 5px;
+      background: var(--dl-btn-bg);
+      color: var(--text);
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+      vertical-align: baseline;
+    }
+    figure, article > pre { margin: 20px 0; }
+    figcaption, .example p {
+      padding: 10px 16px;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    figcaption { background: var(--surface); font-weight: 600; }
+    figure > * + * { border-top: 1px solid var(--line); }
+    .example p { margin: 0; }
+    .example .hint {
+      background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+      border-left: 3px solid var(--accent);
+    }
+    .hint strong { color: var(--accent); }
+    .example, article > pre {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    pre {
+      margin: 0;
+      padding: 18px;
+      background: var(--code-bg);
+      font-size: 16px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+    }
+    .keyword { color: light-dark(#a51c49, #ff8c9d); }
+    .function { color: light-dark(#6639ba, #c6a0ff); }
+    .string { color: light-dark(#11653b, #88dba9); }
+    .property { color: light-dark(#0759a5, #83bfff); }
+    .literal { color: light-dark(#92400e, #ffb978); }
+    .note { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 24px; }
+    @media (max-width: 480px) {
+      .wrap { padding-inline: 18px; }
+      article { font-size: 16px; }
+      pre { font-size: 14px; padding: 14px 12px; }
+      figcaption, .example p { padding-inline: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="../../">
+        <img src="../../icon.svg" alt="" width="28" height="28">
+        Piron
+      </a>
+      <nav aria-label="Main">
+        <a href="../../#install">Install</a>
+        <a href="https://github.com/iyazerski/piron">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <article>
+      <time class="meta" datetime="2026-12-17">December 17, 2026</time>
+      <h1>Why Piron changes how agents use pi’s tools</h1>
+      <p class="lead">In nine of our Piron development sessions, one LLM wrote a shell helper called <code>sh</code>. We found 11 definitions. Nine ignored the command’s exit code.</p>
+
+      <p>Here’s one of those helpers, formatted for readability:</p>
+
+      <pre><code class="language-javascript"><span class="keyword">const</span> <span class="function">sh</span> = <span class="keyword">async</span> command =&gt;
+  (<span class="keyword">await</span> tools.<span class="function">bash</span>({ command })).<span class="property">output</span></code></pre>
+
+      <p><a href="https://pi.dev">Pi</a>, the agent harness behind <a href="../../">Piron</a>, lets models call tools from JavaScript in a sandbox called Codemode. Inside a script, pi’s Bash tool returns an object with the command’s output, exit code and other details. The helper keeps just the text.</p>
+      <p>That’s convenient for <code>git status</code>. It’s a problem if the script runs a check before a build. The check can fail and the script can still report success.</p>
+
+      <p>That gave us a rule for Piron’s <strong>Tool routing</strong> extension. If the model keeps writing the same code, give it a tested implementation. If it only needs help when something goes wrong, give it that help with the error.</p>
+
+      <h2>What we found in 59 sessions</h2>
+      <p>We reviewed two weeks of local sessions from work on Piron. That LLM used Codemode in 19 sessions. In nine of those, it saved the source of a Bash wrapper under the name <code>sh</code>. Later scripts could use <code>eval(load("sh"))</code> to turn that string back into a function. We found that pattern in <strong>390 scripts</strong>.</p>
+      <p>The two helpers that checked the exit code printed it. None of the 11 stopped the script on a nonzero exit. A choice the model made once could affect dozens of later commands.</p>
+      <p>The same LLM made 1,457 of its 1,555 Bash calls from scripts. Another LLM made 614 of its 642 Bash calls directly. The tasks differed, so we can’t attribute that split to the models alone. But simply adding a helper to Codemode would have left nearly every shell call from the second LLM untouched.</p>
+
+      <h2>What a successful build can hide</h2>
+      <p>To isolate the effect of the helper, we ran the same script twice in pi 1.10.0. First we used the model’s helper above. Then we let Piron supply <code>sh()</code>. The script checks a function called <code>double</code> before building the module.</p>
+
+      <figure class="example">
+        <figcaption>Same script, same broken module</figcaption>
+        <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
+<span class="keyword">return await</span> <span class="function">sh</span>(<span class="string">"bun build double.mjs"</span>)</code></pre>
+        <p><strong>Model’s helper:</strong> The check exited with code 3. The build ran, succeeded and returned the compiled code to the model.</p>
+        <p><strong>Piron’s helper:</strong> The script stopped at the check. The model got the exit code and the diagnostic: <code>expected 12, got 8</code>.</p>
+      </figure>
+
+      <p>The function added two instead of multiplying by two. The build passed because that’s valid JavaScript. The check was the only step that could tell the model the answer was wrong.</p>
+      <p>Pi already exposes everything needed to handle this correctly. The model could inspect <code>exit_code</code> or use <code>&amp;&amp;</code> in Bash. Piron makes stopping on failure the default for <code>sh()</code>. It returns text on success and throws on a nonzero exit. If a failure is expected, the script can catch it and inspect <code>error.exit_code</code> and <code>error.output</code>.</p>
+
+      <h2>Why change the tool list?</h2>
+      <p>In vanilla pi with Codemode enabled, a model can request Bash directly or call <code>tools.bash()</code> inside a script. A direct Bash failure already comes back to the model as an error. It’s the script that has to decide what to do with a nonzero exit.</p>
+      <p>We wanted a command to behave the same way whether it stood alone or followed an edit. Rather than advertise <code>sh()</code> as a third option, Piron hides the standalone Bash entry when both built-in tools are active. The prompt shows one way to run a command: <code>return await sh("git status")</code>.</p>
+      <p>Bash stays active in pi. Piron adds the helper just before the script runs, so its implementation stays out of the system prompt and the saved script. Underneath, <code>sh()</code> calls <code>tools.bash()</code>. Pi’s validation, extension hooks and cancellation still apply.</p>
+      <p>The trade-off is that even a one-line shell command goes through JavaScript. With Codemode off, Bash remains a direct tool. Piron keeps <code>read</code>, <code>write</code> and <code>edit</code> available directly either way.</p>
+
+      <h2>What the agent needs after a failed edit</h2>
+      <p>In one attempt at the same bug fix, the model used <code>sed</code>. It worked, but it bypassed a check we wanted to keep. Pi’s <code>edit</code> tool refuses a replacement if the text matches twice. That’s why Piron asks the model to prefer the file tools over shell commands.</p>
+      <p>Consider the file we used for the replay. Both functions contain <code>n + 2</code>. Only one should change.</p>
+
+      <figure class="example">
+        <figcaption>Attempt: replace <code>n + 2</code> with <code>n * 2</code></figcaption>
+        <pre><code class="language-javascript"><span class="keyword">const</span> <span class="function">double</span> = n =&gt; n + <span class="literal">2</span>
+<span class="keyword">const</span> <span class="function">plusTwo</span> = n =&gt; n + <span class="literal">2</span></code></pre>
+        <p><strong>pi:</strong> Found 2 occurrences of the text in double.mjs. The text must be unique. Please provide more context to make it unique.</p>
+        <p class="hint"><strong>Hint [recovery]:</strong> Include a nearby unique line in both <code>oldText</code> and <code>newText</code> to select the intended occurrence.</p>
+      </figure>
+
+      <p>Pi supplies the error. Piron adds the highlighted hint. We retried with the full line, including the function name, and pi changed only <code>double</code>. This time the check passed and the build ran.</p>
+      <p>If the text no longer exists, adding more context won’t help. Piron suggests rereading the affected lines instead. If two replacements overlap, it suggests combining them into one edit.</p>
+      <p>We could put all of that in the system prompt. But in our sample, only 12 of the 59 sessions had a recorded edit failure. Sending the relevant hint with the error keeps those instructions out of unrelated requests. If the edit happened inside a script, Piron attaches the hint to the script’s result, where the model can see it.</p>
+
+      <h2>What changed in practice</h2>
+      <p>The shell helper and the edit hint solve different parts of the same problem. The helper keeps a failure from disappearing behind a later success. The hint tells the model what it can change on the next attempt. You can expand the tool calls in Piron to inspect what actually ran.</p>
+      <p>The replay verifies what the harness sends back. We chose the retry ourselves, so it doesn’t tell us how often a model would follow the hint. We haven’t measured whether these changes reduce retries, save tokens or improve task success compared with vanilla pi.</p>
+      <p>Tool routing is on by default in Piron. You can turn it off under <strong>Settings → Tools</strong>.</p>
+
+      <aside class="note">
+        <p><strong>How we counted.</strong> We <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/session-calls.ts">read pi’s local session files</a> for this repository, selecting sessions started December 3–16, 2026. We counted direct and nested Bash calls separately, inspected each saved <code>sh</code> definition and counted each script containing <code>eval(load("sh"))</code> once, with either quote style. These were local development sessions with earlier versions of Piron, not a vanilla pi control group. Piron doesn’t collect these statistics from users.</p>
+        <p><strong>Related work.</strong> <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> used session traces to redesign pi’s tools. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> lets agents reuse functions across calls. Piron takes a narrower approach: it supplies a recurring helper and recovery advice through pi’s existing extension hooks.</p>
+        <p><strong>Source.</strong> <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-routing.ts">Tool routing and sh()</a> · <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-hints.ts">Recovery hints</a> · <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/scripts/tool-stats.ts">Local tool statistics</a></p>
+      </aside>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <a href="../../">← Back to Piron</a>
+      <nav aria-label="Footer">
+        <a href="https://github.com/iyazerski/piron">GitHub</a>
+        <a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">Privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

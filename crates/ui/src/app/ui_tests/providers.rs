@@ -322,7 +322,7 @@ fn agent_tools_keep_working_when_a_tool_check_fails() {
         .elements()
         .into_iter()
         .find(|e| e.label.as_deref() == Some("Web access"))
-        .expect("Web access toggle shown in Agent tools");
+        .expect("Web access toggle shown in Tools");
     click(&mut ui, &web_switch);
     assert!(
         ui.elements().iter().any(|e| e

@@ -349,13 +349,13 @@ async fn chats_are_titled_as_soon_as_they_start() {
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
     let picked = json!({"sidecarModel": "faux/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
         "toolRouting": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "faux/quick", "guiThinking": "low",
-        "contextWindowLimit": 80_000, "chatModels": ["faux/quick"]});
+        "contextWindowLimit": 180_000, "chatModels": ["faux/quick"]});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
     let polished = tool(&engine, "polish_dictation", heard).await.unwrap();
     let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
     assert_eq!(response["model"], "quick");
-    assert_eq!(response["contextWindow"], 80_000);
+    assert_eq!(response["contextWindow"], 180_000);
     assert_eq!(
         tool(&engine, "get_settings", json!({})).await.unwrap(),
         picked

@@ -158,7 +158,7 @@ fn section_meta(section: Section) -> (&'static str, &'static str, &'static str, 
         ),
         Section::Models => ("Models", "models", "settings-models-page", &icons::MODELS),
         Section::AgentTools => (
-            "Agent tools",
+            "Tools",
             "agent-tools",
             "settings-agent-tools-page",
             &icons::EXTENSIONS,

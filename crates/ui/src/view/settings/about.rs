@@ -407,20 +407,16 @@ fn agent_tool_about(page: &SettingsPage, tool: AgentTool, k: &Kit) -> El {
     };
     let open_agent_tools = || {
         Some(
-            ActionLink::new("Agent tools", |s, _| {
-                s.show_settings_section(Section::AgentTools)
-            })
-            .a11y_label("Open Agent tools")
-            .build(k),
+            ActionLink::new("Tools", |s, _| s.show_settings_section(Section::AgentTools))
+                .a11y_label("Open Tools")
+                .build(k),
         )
     };
     let entry = page.tools.update(tool);
     let status = if entry.missing {
         Status {
             meta: None,
-            note: Some(Hint::Plain(
-                "Not installed. Set it up in Agent tools.".to_owned(),
-            )),
+            note: Some(Hint::Plain("Not installed. Set it up in Tools.".to_owned())),
             actions: open_agent_tools(),
         }
     } else if let Some(version) = &entry.version {
@@ -428,7 +424,7 @@ fn agent_tool_about(page: &SettingsPage, tool: AgentTool, k: &Kit) -> El {
             Status {
                 meta: Some(version_text(k, version, k.c.text_faint)),
                 note: Some(Hint::Plain(
-                    "Up to date. Re-grant permissions in Agent tools.".to_owned(),
+                    "Up to date. Re-grant permissions in Tools.".to_owned(),
                 )),
                 actions: open_agent_tools(),
             }

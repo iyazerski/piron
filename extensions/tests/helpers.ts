@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type AgentSession, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type AgentSession, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore, type AssistantMessage, type ToolCall } from "@earendil-works/pi-ai";
 
 const usage = { input: 1000, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -22,7 +22,8 @@ export async function withTestSession(factories: ExtensionFactory[], run: (sessi
 		const settingsManager = SettingsManager.inMemory();
 		const loader = new DefaultResourceLoader({ cwd: root, agentDir: root, settingsManager,
 			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-			extensionFactories: factories });
+			additionalExtensionPaths: ["builtin:codemode"],
+			extensionFactories: [{ name: "codemode", builtin: true, replaceable: true, factory: createCodemodeExtension() }, ...factories] });
 		await loader.reload();
 		if (loader.getExtensions().errors.length) throw new Error(JSON.stringify(loader.getExtensions().errors));
 		const runtime = await ModelRuntime.create({ credentials: new InMemoryCredentialStore(), modelsPath: null, refreshOnCreate: false });

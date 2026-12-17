@@ -173,7 +173,12 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
         body = body
             .child(rule(k))
             .child(text("Usage limits").font(k.ty.small).color(k.c.text_faint))
-            .children(details.quota.iter().map(|window| limit(window, now, k)));
+            .children(
+                details
+                    .quota
+                    .iter()
+                    .map(|window| limit(window, now, k, k.c.text_accent)),
+            );
     }
     let compactions = format!(
         "{} {}",
@@ -222,7 +227,7 @@ fn pr_state(state: PrState) -> El {
         .label(label)
 }
 
-pub(super) fn quota_meter(window: &QuotaWindow, k: &Kit) -> El {
+pub(super) fn quota_meter(window: &QuotaWindow, k: &Kit, height: f32, normal: rune::Color) -> El {
     let fraction = if window.used.is_finite() {
         window.used.clamp(0.0, 1.0)
     } else {
@@ -233,23 +238,28 @@ pub(super) fn quota_meter(window: &QuotaWindow, k: &Kit) -> El {
     } else if fraction >= 0.75 {
         k.c.warning.fg
     } else {
-        k.c.text_accent
+        normal
     };
     rune::el()
         .w_full()
-        .h(4.0)
+        .h(height)
         .radius(2.0)
         .fill(k.c.border_muted)
         .child(
             rune::el()
                 .w_frac(fraction as f32)
-                .h(4.0)
+                .h(height)
                 .radius(2.0)
                 .fill(fill),
         )
 }
 
-pub(super) fn limit(window: &QuotaWindow, now: chrono::DateTime<chrono::Utc>, k: &Kit) -> El {
+pub(super) fn limit(
+    window: &QuotaWindow,
+    now: chrono::DateTime<chrono::Utc>,
+    k: &Kit,
+    normal: rune::Color,
+) -> El {
     let used = quota_used(window);
     let reset = quota_reset(window, now);
     let mut out = col()
@@ -267,7 +277,7 @@ pub(super) fn limit(window: &QuotaWindow, now: chrono::DateTime<chrono::Utc>, k:
                 )
                 .child(text(used.clone()).font(k.ty.small).color(k.c.text_muted)),
         )
-        .child(quota_meter(window, k));
+        .child(quota_meter(window, k, 4.0, normal));
     if let Some(reset) = &reset {
         out = out.child(
             text(reset.clone())

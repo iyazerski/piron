@@ -183,7 +183,10 @@ fn switching_providers_shows_only_their_models_and_scrolls_long_lists() {
     let detail = by_key(&elements, "provider-detail-anthropic").unwrap();
     assert!(by_key(&elements, "add-provider").unwrap().rect[1] < anthropic.rect[1]);
     assert!(openai.rect[1] > anthropic.rect[1]);
-    assert!(detail.rect[0] >= anthropic.rect[0] + anthropic.rect[2]);
+    let rail = by_key(&elements, "provider-rail").unwrap();
+    assert_eq!(rail.rect[3], detail.rect[3], "rail fills the card");
+    assert!(anthropic.rect[0] > rail.rect[0]);
+    assert!(detail.rect[0] > anthropic.rect[0] + anthropic.rect[2]);
     assert!(has_text(&elements, "Sign out"));
     assert!(has_text(&elements, "92.4%"));
     assert!(has_text(&elements, "Session"));

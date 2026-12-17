@@ -1,9 +1,7 @@
 mod sign_in;
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, Kit, MasterDetail, Placement, Switch,
-};
+use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement, Switch};
 
 use super::{ActionLink, CONTROL, details, divided_rows, failed, group_by, loading, section};
 use crate::app::{Catalog, SettingsPage, State};
@@ -12,6 +10,7 @@ use crate::view::icons;
 use crate::view::widgets::{self, busy};
 use sign_in::{pending_provider, sign_in_button};
 
+const PROVIDER_RAIL_WIDTH: f32 = 192.0;
 const MODEL_ROWS: usize = 8;
 const MODEL_ROW_HEIGHT: f32 = 32.0;
 
@@ -256,7 +255,7 @@ fn provider_panel(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
         .get(*provider)
         .into_iter()
         .flatten()
-        .map(|window| details::limit(window, now, k).pb(12.0));
+        .map(|window| details::limit(window, now, k, k.c.success.fg).pb(12.0));
     let detail = col()
         .key(format!("provider-detail-{provider}"))
         .w_full()
@@ -274,29 +273,57 @@ fn provider_panel(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
             let count = models.map(|_| items.iter().filter(|m| offered(m)).count());
             provider_button(page, id, id == provider, count, k)
         });
-        let rail = col()
-            .key("model-providers")
-            .padding(7.0)
-            .gap(3.0)
-            .radius(k.radius.lg)
-            .fill(k.c.bg_base)
-            .max_h(388.0)
-            .scroll(rune::ScrollSpec::default())
-            .children(rows);
-        MasterDetail::new(rail, detail)
-            .key("provider-panel")
-            .master_width(192.0)
-            .detail_min_width(290.0)
-            .gap(0.0)
-            .stacked_master_max_height(170.0)
-            .build(k)
+        provider_split(rows, detail, k)
     };
     Some(
         panel
             .radius(k.radius.lg)
             .fill(k.c.layer_01)
-            .border(1.0, k.c.border_muted),
+            .border(1.0, k.c.border_muted)
+            .border_layout(),
     )
+}
+
+fn provider_split(rows: impl Iterator<Item = El>, detail: El, k: &Kit) -> El {
+    let stacked = rune::memo::layout_with("provider-panel", |rect| {
+        rect[2] < PROVIDER_RAIL_WIDTH + 290.0
+    })
+    .unwrap_or(false);
+    // Stretch the rail to the card, not the height of its scrollable list.
+    let rail = col()
+        .key("provider-rail")
+        .fill(k.c.layer_01.mix(k.c.bg_deep, 0.15))
+        .border_layout()
+        .child(
+            col()
+                .key("model-providers")
+                .w_full()
+                .padding(7.0)
+                .gap(3.0)
+                .max_h(if stacked { 170.0 } else { 388.0 })
+                .scroll(rune::ScrollSpec::default())
+                .children(rows),
+        );
+    let r = k.radius.lg - 1.0;
+    let split = if stacked {
+        col()
+            .child(
+                rail.w_full()
+                    .corners([r, r, 0.0, 0.0])
+                    .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted),
+            )
+            .child(detail)
+    } else {
+        row()
+            .items_stretch()
+            .child(
+                rail.w(PROVIDER_RAIL_WIDTH)
+                    .corners([r, 0.0, 0.0, r])
+                    .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_muted),
+            )
+            .child(detail.grow(1.0).min_w(0.0))
+    };
+    split.key("provider-panel").w_full()
 }
 
 fn provider_button(
@@ -334,9 +361,15 @@ fn provider_button(
         label.push_str(&format!(", {}: {percent} used", window.label));
         info = info.child(text(percent).font(k.ty.text_xsmall).color(k.c.text_muted));
     }
+    let (font, color) = if selected {
+        (k.ty.ui_medium, k.c.text_base)
+    } else {
+        (k.ty.ui, k.c.icon_base)
+    };
     let mut button = col()
         .w_full()
-        .padding(10.0)
+        .px(10.0)
+        .py(11.0)
         .gap(5.0)
         .radius(k.radius.md)
         .child(
@@ -347,16 +380,16 @@ fn provider_button(
                 .child(provider_mark(provider, k))
                 .child(
                     text(name.to_owned())
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base)
+                        .font(font)
+                        .color(color)
                         .grow(1.0)
                         .truncate(),
                 ),
         )
         .children((count.is_some() || quota.is_some()).then_some(info))
-        .children(quota.map(|w| details::quota_meter(w, k)));
+        .children(quota.map(|w| details::quota_meter(w, k, 3.0, k.c.success.fg)));
     if selected {
-        button = button.fill(k.c.layer_03);
+        button = button.fill(k.c.layer_02);
     }
     let id = provider.to_owned();
     k.interactive(button)

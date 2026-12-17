@@ -28,6 +28,10 @@ impl State {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
+        if crate::is_msix() {
+            page.update = Update::Latest;
+            return;
+        }
         if matches!(page.update, Update::Installing(_)) {
             return;
         }
@@ -49,6 +53,9 @@ impl State {
 
     /// Runs at most once an hour across both windows and restarts while a window is shown.
     pub fn check_release(&mut self) {
+        if crate::is_msix() {
+            return;
+        }
         let now = Utc::now();
         let last = self.prefs.borrow().release_checked;
         if let Some(at) = last

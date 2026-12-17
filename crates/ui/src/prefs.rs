@@ -172,7 +172,7 @@ impl Prefs {
 
     pub fn note_launch_version(&mut self, current: &str, existed: bool) -> bool {
         self.available_release
-            .take_if(|v| !crate::update::newer(v, current).unwrap_or(false));
+            .take_if(|v| crate::is_msix() || !crate::update::newer(v, current).unwrap_or(false));
 
         match self.last_version.as_deref() {
             Some(previous) => {

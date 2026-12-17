@@ -62,23 +62,34 @@ fn about_hero(page: &SettingsPage, k: &Kit) -> El {
         ..k.ty.body_medium
     };
     let status = match &page.update {
-        Update::Latest => Some(
-            row()
-                .center_y()
-                .gap(6.0)
-                .child(up_to_date_icon(k))
-                .child(
-                    text("Piron is up to date")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
+        Update::Latest => {
+            let (message, label, help) = if crate::is_msix() {
+                (
+                    "Piron updates via Microsoft Store",
+                    "Check components",
+                    "Checks for new versions of pi and enabled tools.",
                 )
-                .child(link_sep(k))
-                .child(
-                    ActionLink::new("Check for updates", |s, _| s.check_updates())
-                        .help("Checks for new versions of Piron, pi, and enabled tools.")
-                        .build(k),
-                ),
-        ),
+            } else {
+                (
+                    "Piron is up to date",
+                    "Check for updates",
+                    "Checks for new versions of Piron, pi, and enabled tools.",
+                )
+            };
+            Some(
+                row()
+                    .center_y()
+                    .gap(6.0)
+                    .children((!crate::is_msix()).then(|| up_to_date_icon(k)))
+                    .child(text(message).font(k.ty.text_small).color(k.c.text_muted))
+                    .child(link_sep(k))
+                    .child(
+                        ActionLink::new(label, |s, _| s.check_updates())
+                            .help(help)
+                            .build(k),
+                    ),
+            )
+        }
         Update::Checking => Some(
             row().center_y().gap(8.0).child(busy(14.0, k)).child(
                 text("Checking for updates…")
@@ -482,6 +493,18 @@ fn help(k: &Kit) -> El {
             "Report a bug",
             "Opens a bug report with your Piron and pi versions filled in.",
             State::report_bug,
+        ))
+        .child(link_sep(k))
+        .child(help_link(
+            k,
+            "Report AI content",
+            "Email the maintainer about inappropriate output. No chat data is attached.",
+            |s, tx| {
+                s.open_link(
+                    "mailto:ihar.yazerski@gmail.com?subject=Piron%20content%20report",
+                    tx,
+                )
+            },
         ))
 }
 

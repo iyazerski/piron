@@ -222,6 +222,12 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
         )]
     );
 
+    click_text(&mut ui, "Report AI content");
+    assert_eq!(
+        ui.take_url_requests(),
+        ["mailto:ihar.yazerski@gmail.com?subject=Piron%20content%20report"]
+    );
+
     click_text(&mut ui, "Report a bug");
     let urls = ui.take_url_requests();
     assert!(

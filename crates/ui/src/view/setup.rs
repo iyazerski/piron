@@ -464,6 +464,20 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
 {detail}"
                 )
             };
+            let (detail, action) = if crate::is_msix() {
+                (
+                    "Follow Microsoft's instructions, then come back and check again.",
+                    Button::new("WSL setup guide")
+                        .on_press(|s: &mut State, tx: &mut Tx| {
+                            s.open_link("https://learn.microsoft.com/windows/wsl/install", tx);
+                        }),
+                )
+            } else {
+                (
+                    "Opens Windows' WSL installer as administrator.",
+                    Button::new("Install WSL").on_press(State::install_wsl),
+                )
+            };
             col()
                 .w_full()
                 .gap(16.0)
@@ -477,11 +491,8 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 .child(action_card(
                     k,
                     "Windows Subsystem for Linux",
-                    "Opens Windows' WSL installer as administrator.",
-                    Button::new("Install WSL")
-                        .variant(ButtonVariant::Contrast)
-                        .on_press(State::install_wsl)
-                        .build(k),
+                    detail,
+                    action.variant(ButtonVariant::Contrast).build(k),
                 ))
                 .child(
                     row()

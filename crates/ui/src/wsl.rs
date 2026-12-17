@@ -1,9 +1,8 @@
 use std::os::windows::process::CommandExt;
-use std::process::{Output, Stdio};
+use std::process::Output;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 
@@ -182,38 +181,44 @@ fi
 }
 
 pub async fn install(distribution: &str) -> Result<Status> {
+    // WSL can't rely on access to the MSIX installation under WindowsApps.
+    // Open the matching archive in the Windows process and send it over stdin.
+    let distro = ["--distribution", distribution, "--cd", "~", "--exec"];
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        command().args(distro).args(["uname", "-m"]).output(),
+    )
+    .await
+    .context("checking WSL architecture timed out")??;
+    if !output.status.success() {
+        bail!("checking WSL architecture: {}", detail(&output));
+    }
+    let arch = match std::str::from_utf8(&output.stdout)?.trim() {
+        arch @ ("x86_64" | "aarch64") => arch,
+        other => bail!("unsupported WSL architecture: {other}"),
+    };
     let exe = std::env::current_exe().context("finding Piron")?;
-    let assets = exe.parent().context("finding Piron's folder")?.join("wsl");
-    let assets = assets
-        .to_str()
-        .context("the installation path isn't Unicode")?;
-    let mut child = command()
-        .args([
-            "--distribution",
-            distribution,
-            "--cd",
-            "~",
-            "--exec",
-            "sh",
-            "-c",
-            r#"assets=$(wslpath -a -u "$1") && exec sh -s -- "$assets" "$2""#,
-            "sh",
-            assets,
-            crate::VERSION,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("starting engine setup in WSL")?;
-    let mut stdin = child.stdin.take().context("opening WSL setup input")?;
-    stdin
-        .write_all(include_bytes!("../../../scripts/wsl-install.sh"))
-        .await?;
-    drop(stdin);
-    let output = tokio::time::timeout(Duration::from_secs(180), child.wait_with_output())
-        .await
-        .context("engine setup took too long. Check WSL, then try again")??;
+    let archive = exe
+        .parent()
+        .context("finding Piron's folder")?
+        .join(format!("wsl/piron-engine-linux-{arch}.tar.gz"));
+    let file = std::fs::File::open(archive).context("opening the bundled WSL engine")?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(180),
+        command()
+            .args(distro)
+            .args([
+                "sh",
+                "-c",
+                include_str!("../../../scripts/wsl-install.sh"),
+                "sh",
+                crate::VERSION,
+            ])
+            .stdin(file)
+            .output(),
+    )
+    .await
+    .context("engine setup took too long. Check WSL, then try again")??;
     if !output.status.success() {
         bail!("couldn't install the engine: {}", detail(&output));
     }

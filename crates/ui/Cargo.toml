@@ -55,7 +55,7 @@ unicode-segmentation.workspace = true
 [target.'cfg(windows)'.dependencies]
 tempfile.workspace = true
 windows-icons.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Console"] }
 
 # Keep the software startup and GPU-less fallback on Windows and Linux.
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]

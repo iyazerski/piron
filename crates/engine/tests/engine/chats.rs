@@ -281,6 +281,20 @@ async fn moving_a_chat_preserves_its_session_and_resumes_in_the_destination() {
     restarted.shutdown().await.unwrap();
 }
 
+#[test]
+fn tool_calls_default_to_expanded_unless_saved_as_collapsed() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(Settings::load(dir.path()).unwrap().expand_tools);
+
+    std::fs::write(Settings::path(dir.path()), r#"{"notify":"always"}"#).unwrap();
+    let mut settings = Settings::load(dir.path()).unwrap();
+    assert!(settings.expand_tools);
+
+    settings.expand_tools = false;
+    settings.save(dir.path()).unwrap();
+    assert!(!Settings::load(dir.path()).unwrap().expand_tools);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn chats_are_titled_as_soon_as_they_start() {
     let dir = tempfile::tempdir().unwrap();

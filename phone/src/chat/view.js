@@ -80,11 +80,12 @@ export function chatView(machine, id, fromList) {
   let info = null, infoFor = "", infoAt = 0;
   const rendered = new Map();
   const { userBubble, assistantMessage } = messageRenderer({ chatUrl: chatHash(machine, id), openImage, isWorking });
-  let expandTools = false;
+  let expandTools = true;
   if (machine) {
     call(machine, "get_settings").then(s => {
-      if (gone || !!s.expandTools === expandTools) return;
-      expandTools = !!s.expandTools;
+      const expanded = s.expandTools ?? true;
+      if (gone || expanded === expandTools) return;
+      expandTools = expanded;
       if (read) drawMessages();
     }, () => {});
   }

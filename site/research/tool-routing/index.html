@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Four tool calls, two scripts: how Piron routes tool calls</title>
+  <title>How Piron helps coding agents use tools</title>
   <meta name="description" content="Follow a real bug fix through Piron’s tool routing, from a failing check to a verified edit. See how the agent groups tool calls and gets hints when something goes wrong.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="../../icon.png">
   <link rel="canonical" href="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="Four tool calls, two scripts">
+  <meta property="og:title" content="How Piron helps coding agents use tools">
   <meta property="og:description" content="How Piron routes shell commands, groups related work, and gives coding agents hints when something goes wrong.">
   <meta property="og:url" content="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
@@ -122,8 +122,8 @@
   <main class="wrap">
     <article>
       <time class="meta" datetime="2026-12-17">December 17, 2026</time>
-      <h1>Four tool calls, two scripts</h1>
-      <p class="lead">Once an agent has picked a fix, why ask the model again just to run the test?</p>
+      <h1>How Piron helps coding agents use tools</h1>
+      <p class="lead">Follow a coding agent as it finds a bug, edits a file and tests the fix. See which steps it can combine and how Piron helps when an edit fails.</p>
 
       <p><a href="../../">Piron</a> runs on <a href="https://pi.dev">pi</a>, an open-source coding agent. In pi’s default parallel mode, two tool calls in the same reply can run at the same time. That’s useful for reading unrelated files. It’s a problem if a test starts before the edit it’s meant to check.</p>
       <p>The agent could send the edit result back to the model and wait for it to request the test. Or the model could write both steps in a short script, using pi’s built-in JavaScript sandbox, <strong>Codemode</strong>. Piron guides shell commands through that sandbox and gives the model specific hints when a step fails.</p>

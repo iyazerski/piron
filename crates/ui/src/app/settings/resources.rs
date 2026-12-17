@@ -98,7 +98,20 @@ impl State {
                 };
                 page.resource_saving = false;
                 match (result, page.add_package.as_mut()) {
-                    (Ok(list), _) => {
+                    (Ok(list), form) => {
+                        // pi can normalize the entered URL, so select the source it added.
+                        if let Some(form) = form
+                            && let Some(Ok(before)) = &page.resources
+                            && let Some(added) = list.iter().find(|r| {
+                                r.kind == form.kind
+                                    && r.package
+                                    && !before
+                                        .iter()
+                                        .any(|old| old.kind == r.kind && old.group == r.group)
+                            })
+                        {
+                            page.selected_sources.insert(form.kind, added.group.clone());
+                        }
                         page.resources = Some(Ok(list));
                         page.add_package = None;
                         s.load_tools();

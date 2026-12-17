@@ -1,18 +1,16 @@
 mod sign_in;
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement, Switch};
+use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement};
 
-use super::{ActionLink, CONTROL, details, divided_rows, failed, group_by, loading, section};
+use super::{
+    ActionLink, CONTROL, details, divided_rows, failed, group_by, loading, section, selection,
+};
 use crate::app::{Catalog, SettingsPage, State};
 use crate::data::{Account, Model};
 use crate::view::icons;
-use crate::view::widgets::{self, busy};
+use crate::view::widgets::busy;
 use sign_in::{pending_provider, sign_in_button};
-
-const PROVIDER_RAIL_WIDTH: f32 = 192.0;
-const MODEL_ROWS: usize = 8;
-const MODEL_ROW_HEIGHT: f32 = 32.0;
 
 const FEATURED_PROVIDERS: [&str; 4] = ["openai", "anthropic", "google", "github-copilot"];
 const GOOGLE_OAUTH_PROVIDER: &str = "google-ai-ultra";
@@ -266,64 +264,16 @@ fn provider_panel(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
         .children(limits)
         .child(model_picker(&s.catalog, provider, items, offered, k));
 
-    let panel = if groups.len() == 1 {
-        detail
-    } else {
-        let rows = groups.iter().map(|(id, items)| {
-            let count = models.map(|_| items.iter().filter(|m| offered(m)).count());
-            provider_button(page, id, id == provider, count, k)
-        });
-        provider_split(rows, detail, k)
-    };
-    Some(
-        panel
-            .radius(k.radius.lg)
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_muted)
-            .border_layout(),
-    )
-}
-
-fn provider_split(rows: impl Iterator<Item = El>, detail: El, k: &Kit) -> El {
-    let stacked = rune::memo::layout_with("provider-panel", |rect| {
-        rect[2] < PROVIDER_RAIL_WIDTH + 290.0
-    })
-    .unwrap_or(false);
-    // Stretch the rail to the card, not the height of its scrollable list.
-    let rail = col()
-        .key("provider-rail")
-        .fill(k.c.layer_01.mix(k.c.bg_deep, 0.15))
-        .border_layout()
-        .child(
-            col()
-                .key("model-providers")
-                .w_full()
-                .padding(7.0)
-                .gap(3.0)
-                .max_h(if stacked { 170.0 } else { 388.0 })
-                .scroll(rune::ScrollSpec::default())
-                .children(rows),
-        );
-    let r = k.radius.lg - 1.0;
-    let split = if stacked {
-        col()
-            .child(
-                rail.w_full()
-                    .corners([r, r, 0.0, 0.0])
-                    .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_muted),
-            )
-            .child(detail)
-    } else {
-        row()
-            .items_stretch()
-            .child(
-                rail.w(PROVIDER_RAIL_WIDTH)
-                    .corners([r, 0.0, 0.0, r])
-                    .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_muted),
-            )
-            .child(detail.grow(1.0).min_w(0.0))
-    };
-    split.key("provider-panel").w_full()
+    let rows = groups.iter().map(|(id, items)| {
+        let count = models.map(|_| items.iter().filter(|m| offered(m)).count());
+        provider_button(page, id, id == provider, count, k)
+    });
+    Some(selection::panel(
+        k,
+        "provider",
+        (groups.len() > 1).then_some(rows),
+        detail,
+    ))
 }
 
 fn provider_button(
@@ -361,45 +311,11 @@ fn provider_button(
         label.push_str(&format!(", {}: {percent} used", window.label));
         info = info.child(text(percent).font(k.ty.text_xsmall).color(k.c.text_muted));
     }
-    let (font, color) = if selected {
-        (k.ty.ui_medium, k.c.text_base)
-    } else {
-        (k.ty.ui, k.c.icon_base)
-    };
-    let mut button = col()
-        .w_full()
-        .px(10.0)
-        .py(11.0)
-        .gap(5.0)
-        .radius(k.radius.md)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(8.0)
-                .child(provider_mark(provider, k))
-                .child(
-                    text(name.to_owned())
-                        .font(font)
-                        .color(color)
-                        .grow(1.0)
-                        .truncate(),
-                ),
-        )
-        .children((count.is_some() || quota.is_some()).then_some(info))
-        .children(quota.map(|w| details::quota_meter(w, k, 3.0, k.c.success.fg)));
-    if selected {
-        button = button.fill(k.c.layer_02);
-    }
     let id = provider.to_owned();
-    k.interactive(button)
+    selection::source_button(k, provider_mark(provider, k), name, selected, label)
         .key(format!("provider-{provider}"))
-        .role("button")
-        .checked(selected)
-        .label(label.clone())
-        .help(label)
-        .focusable(true)
-        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .children((count.is_some() || quota.is_some()).then_some(info))
+        .children(quota.map(|w| details::quota_meter(w, k, 3.0, k.c.success.fg)))
         .on_press(move |s: &mut State| {
             if let Some(page) = s.settings_page_mut() {
                 page.accounts.selected = Some(id.clone());
@@ -427,16 +343,22 @@ fn model_picker(
     let enabled = items.iter().filter(|m| offered(m)).count();
     let rows = items.iter().map(|m| {
         let on = offered(m);
-        model_row(k, m, on, on && last)
+        let name = m
+            .label
+            .as_deref()
+            .unwrap_or_else(|| crate::labels::short_model(&m.id));
+        let id = m.id.clone();
+        selection::switch_row(
+            k,
+            name,
+            format!("Show {name} in the chat model picker"),
+            on,
+            on && last,
+            move |s| s.toggle_chat_model(&id),
+        )
+        .key(m.id.clone())
     });
-    let list = col().w_full().children(rows);
-    let list = if items.len() > MODEL_ROWS {
-        // Leave half a row visible to hint that the list continues.
-        let height = (MODEL_ROWS as f32 + 0.5) * MODEL_ROW_HEIGHT;
-        widgets::visible_scroll_bar(k, format!("chat-models-scroll-{provider}"), height, list)
-    } else {
-        list
-    };
+    let list = selection::switch_list(k, format!("chat-models-scroll-{provider}"), rows);
     col()
         .w_full()
         .gap(4.0)
@@ -459,42 +381,6 @@ fn model_picker(
                 ),
         )
         .child(list)
-}
-
-fn model_row(k: &Kit, model: &Model, on: bool, locked: bool) -> El {
-    let name = model
-        .label
-        .as_deref()
-        .unwrap_or_else(|| crate::labels::short_model(&model.id));
-    let id = model.id.clone();
-    let toggle = move |s: &mut State| s.toggle_chat_model(&id);
-    let mut label = text(name.to_owned())
-        .font(if on { k.ty.ui_medium } else { k.ty.ui })
-        .color(if on { k.c.text_base } else { k.c.text_muted })
-        .grow(1.0)
-        .truncate()
-        .help(name);
-    if !locked {
-        label = label
-            .cursor(rune::Cursor::Pointer)
-            .on_press(toggle.clone())
-            .focusable(false);
-    }
-    row()
-        .key(model.id.clone())
-        .w_full()
-        .h(MODEL_ROW_HEIGHT)
-        .center_y()
-        .gap(8.0)
-        .child(label)
-        .child(
-            Switch::new(on)
-                .hide_label()
-                .label(format!("Show {name} in the chat model picker"))
-                .disabled(locked)
-                .on_toggle(toggle)
-                .build(k),
-        )
 }
 
 fn provider_head_row(

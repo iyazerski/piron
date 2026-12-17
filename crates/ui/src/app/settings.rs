@@ -47,6 +47,7 @@ pub struct SettingsPage {
     pub tools: Tools,
     /// Listing them starts a pi, so they load when their section first shows.
     pub resources: Option<Result<Vec<Resource>, String>>,
+    pub selected_sources: HashMap<ResourceKind, String>,
     /// A switch, install, or removal is saving; the next one waits, since each rewrites pi's
     /// settings.
     pub resource_saving: bool,
@@ -337,6 +338,7 @@ impl SettingsPage {
             gui_model: ModelSelectorState::default(),
             tools: Tools::default(),
             resources: None,
+            selected_sources: HashMap::new(),
             resource_saving: false,
             add_package: None,
             removing: None,

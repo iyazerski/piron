@@ -1,12 +1,12 @@
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextArea, TextInput};
 
 use super::{
     ActionLink, CONTROL, divided_rows, entity_row, failed, group_by, inline_row, inset, line,
-    link_sep, loading, retry_load, section, toggle_grid, toggle_item, wide_row,
+    link_sep, loading, retry_load, section, selection, wide_row,
 };
 use crate::app::{AddPackage, SettingsPage, State};
-use crate::data::ResourceKind;
+use crate::data::{Resource, ResourceKind};
 use crate::markup::{self, Shade};
 use crate::view::icons;
 use crate::view::widgets::{self, busy, markdown_spans};
@@ -52,61 +52,34 @@ pub(super) fn resources(page: &SettingsPage, k: &Kit) -> El {
             };
             blocks = blocks.child(failed(k, empty.to_owned()));
         }
-        for (source, items) in groups {
-            let enabled = items.iter().filter(|r| r.enabled).count();
-            let toggles: Vec<El> = items
-                .iter()
-                .map(|r| {
-                    let path = r.path.clone();
-                    toggle_item(
-                        k,
-                        &r.name,
-                        format!("Load {}", r.name),
-                        r.enabled,
-                        page.resource_saving,
-                        move |s: &mut State| s.toggle_resource(kind, &path),
-                    )
-                    .key(r.path.clone())
+        let selected = page.selected_sources.get(&kind).map(String::as_str);
+        if let Some((source, items)) = groups
+            .iter()
+            .find(|(id, _)| Some(*id) == selected)
+            .or_else(|| groups.first())
+        {
+            let sources = groups.iter().map(|(id, resources)| {
+                let enabled = resources.iter().filter(|r| r.enabled).count();
+                let summary = format!("{enabled} of {} enabled", resources.len());
+                let name = source_name(resources[0]);
+                let group = (*id).to_owned();
+                selection::source_button(
+                    k,
+                    source_icon(kind, k),
+                    name,
+                    id == source,
+                    format!("{id}, {summary}"),
+                )
+                .key(format!("resource-{kind_id}-{id}"))
+                .child(text(summary).font(k.ty.text_xsmall).color(k.c.text_muted))
+                .on_press(move |s: &mut State| {
+                    if let Some(page) = s.settings_page_mut() {
+                        page.selected_sources.insert(kind, group.clone());
+                    }
                 })
-                .collect();
-            let remove = items.first().is_some_and(|r| r.package).then(|| {
-                if page.removing.as_deref() == Some(source) {
-                    return busy(14.0, k);
-                }
-                let package = source.to_owned();
-                ActionLink::new("Remove", move |s, _| s.remove_package(&package))
-                    .a11y_label(format!("Remove {source}"))
-                    .subtle()
-                    .disabled(page.resource_saving)
-                    .help("Uninstall this package's extensions and skills")
-                    .build(k)
             });
-            let source_bar = row()
-                .w_full()
-                .center_y()
-                .gap(8.0)
-                .child(
-                    text(source)
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
-                        .truncate()
-                        .help(source),
-                )
-                .child(
-                    text(format!("{enabled} of {}", items.len()))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_faint)
-                        .grow(1.0),
-                )
-                .children(remove);
-            blocks = blocks.child(
-                col()
-                    .key(format!("resource-{kind_id}-{source}"))
-                    .w_full()
-                    .gap(6.0)
-                    .child(source_bar)
-                    .child(toggle_grid(toggles)),
-            );
+            let detail = resource_detail(page, kind_id, items, k);
+            blocks = blocks.child(selection::panel(k, kind_id, Some(sources), detail));
         }
         let add = page.add_package.is_none().then(|| {
             Button::new(add_label)
@@ -123,6 +96,86 @@ pub(super) fn resources(page: &SettingsPage, k: &Kit) -> El {
         out = out.child(section(k, label, add, blocks));
     }
     out
+}
+
+fn source_icon(kind: ResourceKind, k: &Kit) -> El {
+    let mark = match kind {
+        ResourceKind::Skills => &icons::SKILL,
+        ResourceKind::Extensions => &icons::EXTENSIONS,
+    };
+    icon(mark, 18.0).color(k.c.icon_base)
+}
+
+// Keep the full package source in the detail header and tooltip.
+fn source_name(resource: &Resource) -> &str {
+    let source = &resource.group;
+    if !resource.package {
+        return source;
+    }
+    if let Some(name) = source.strip_prefix("npm:") {
+        return name;
+    }
+    source
+        .trim_end_matches('/')
+        .rsplit_once('/')
+        .map_or(source, |(_, name)| name)
+}
+
+fn resource_detail(page: &SettingsPage, kind_id: &str, items: &[&Resource], k: &Kit) -> El {
+    let first = items[0];
+    let kind = first.kind;
+    let source = &first.group;
+    let remove = first.package.then(|| {
+        if page.removing.as_ref() == Some(source) {
+            return busy(14.0, k);
+        }
+        let package = source.clone();
+        ActionLink::new("Remove", move |s, _| s.remove_package(&package))
+            .a11y_label(format!("Remove {source}"))
+            .subtle()
+            .disabled(page.resource_saving)
+            .help("Uninstall this package's extensions and skills")
+            .build(k)
+    });
+    let head = row()
+        .w_full()
+        .center_y()
+        .min_h(44.0)
+        .gap(10.0)
+        .child(source_icon(kind, k))
+        .child(
+            text(source.clone())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .grow(1.0)
+                .truncate()
+                .help(source),
+        )
+        .children(remove);
+    let switches = items.iter().map(|r| {
+        let path = r.path.clone();
+        selection::switch_row(
+            k,
+            &r.name,
+            format!("Load {}", r.name),
+            r.enabled,
+            page.resource_saving,
+            move |s| s.toggle_resource(kind, &path),
+        )
+        .key(r.path.clone())
+    });
+    col()
+        .key(format!("{kind_id}-detail-{source}"))
+        .w_full()
+        .px(16.0)
+        .pt(2.0)
+        .pb(12.0)
+        .child(head)
+        .child(selection::switch_list(
+            k,
+            format!("{kind_id}-scroll-{source}"),
+            switches,
+        ))
 }
 
 fn package_add_rows(form: &AddPackage, k: &Kit) -> Vec<El> {

@@ -305,7 +305,7 @@ fn switching_providers_shows_only_their_models_and_scrolls_long_lists() {
 }
 
 #[test]
-fn agent_tools_and_resource_settings_group_items() {
+fn agent_tools_keep_working_when_a_tool_check_fails() {
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
         s.open_settings_section(Section::AgentTools);
@@ -387,78 +387,59 @@ fn agent_tools_and_resource_settings_group_items() {
         Some(crate::data::AgentTool::Web),
         "a failing computer-use probe leaves Web access interactive and ready"
     );
-    ui.update(|s, _| s.settings_page_mut().unwrap().tools.running = None);
+}
 
+#[test]
+fn skills_and_extensions_keep_separate_source_selections() {
+    use crate::data::{
+        Resource,
+        ResourceKind::{Extensions, Skills},
+    };
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.show_settings_section(Section::Resources);
+        s.open_settings_section(Section::Resources);
+        let resource = |kind, group: &str, name: &str, enabled| Resource {
+            kind,
+            name: name.into(),
+            path: format!("/{group}/{name}"),
+            group: group.into(),
+            package: group.starts_with("npm:"),
+            enabled,
+        };
         s.settings_page_mut().unwrap().resources = Some(Ok(vec![
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Skills,
-                name: "review".into(),
-                path: "/builtin/review/SKILL.md".into(),
-                group: "Built-in".into(),
-                package: false,
-                enabled: true,
-            },
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Skills,
-                name: "commit".into(),
-                path: "/builtin/commit/SKILL.md".into(),
-                group: "Built-in".into(),
-                package: false,
-                enabled: false,
-            },
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Skills,
-                name: "deploy".into(),
-                path: "/home/.agents/skills/deploy/SKILL.md".into(),
-                group: "~/.agents/skills".into(),
-                package: false,
-                enabled: true,
-            },
-            crate::data::Resource {
-                kind: crate::data::ResourceKind::Extensions,
-                name: "browse".into(),
-                path: "/builtin/browse.ts".into(),
-                group: "Built-in".into(),
-                package: false,
-                enabled: true,
-            },
+            resource(Skills, "npm:dev-tools", "review", true),
+            resource(Skills, "npm:dev-tools", "commit", false),
+            resource(Skills, "~/.agents/skills", "deploy", true),
+            resource(Extensions, "Built-in", "mcp", true),
+            resource(Extensions, "npm:dev-tools", "browse", true),
         ]));
     });
     settle(&mut ui);
     let elements = ui.elements();
-    let builtin_skills = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("resource-skills-Built-in"))
-        .expect("Built-in skills grouped into their own card");
-    let local_skills = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("resource-skills-~/.agents/skills"))
-        .expect("local skills grouped into their own card");
-    assert!(elements.iter().any(|e| {
-        e.path.starts_with(&builtin_skills.path) && e.text.as_deref() == Some("1 of 2")
-    }));
-    assert!(elements.iter().any(|e| {
-        e.path.starts_with(&local_skills.path) && e.text.as_deref() == Some("deploy")
-    }));
-    let review = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("/builtin/review/SKILL.md"))
-        .expect("review toggle item");
-    let commit = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some("/builtin/commit/SKILL.md"))
-        .expect("commit toggle item");
-    assert!(
-        (review.rect[1] - commit.rect[1]).abs() < 1.0 && commit.rect[0] > review.rect[0],
-        "skills lay out in two columns: review={:?} commit={:?}",
-        review.rect,
-        commit.rect
-    );
-    assert!(
-        elements
-            .iter()
-            .any(|e| e.key.as_deref() == Some("resource-extensions-Built-in"))
-    );
+    let source = by_key(&elements, "resource-skills-npm:dev-tools").unwrap();
+    let review = by_key(&elements, "/npm:dev-tools/review").unwrap();
+    let commit = by_key(&elements, "/npm:dev-tools/commit").unwrap();
+    assert!(review.rect[0] >= source.rect[0] + source.rect[2]);
+    assert!(commit.rect[1] > review.rect[1]);
+    assert!(has_text(&elements, "1 of 2 enabled"));
+    assert!(has_label(&elements, "Remove npm:dev-tools"));
+    assert!(!has_label(&elements, "Load deploy"));
+
+    click_key(&mut ui, "resource-skills-~/.agents/skills");
+    let elements = ui.elements();
+    assert!(has_label(&elements, "Load deploy"));
+    assert!(!has_label(&elements, "Load review"));
+    assert!(has_label(&elements, "Load mcp"));
+    assert!(!has_label(&elements, "Remove npm:dev-tools"));
+
+    click_key(&mut ui, "resource-extensions-npm:dev-tools");
+    let elements = ui.elements();
+    assert!(has_label(&elements, "Load browse"));
+    assert!(!has_label(&elements, "Load mcp"));
+    assert!(has_label(&elements, "Load deploy"));
+    assert!(has_label(&elements, "Remove npm:dev-tools"));
+
+    click_label(&mut ui, "Load browse");
+    assert!(has_text(&ui.elements(), "0 of 1 enabled"));
 }

@@ -25,7 +25,7 @@ use models::models;
 use phone::phone;
 use resources::{instructions, resources};
 
-const MAX_WIDTH: f32 = 640.0;
+const MAX_WIDTH: f32 = 896.0;
 const CONTROL: f32 = 280.0;
 
 /// The sidecar picker's id for pi's default model, which follows pi's

@@ -1,10 +1,10 @@
-use rune::{Cursor, El, col, row, text};
+use rune::{Cursor, El, col, el, row, text};
 use rune_kit::{Kit, Switch};
 
 use crate::app::State;
 use crate::view::widgets;
 
-const RAIL_WIDTH: f32 = 192.0;
+const MIN_RAIL_WIDTH: f32 = 192.0;
 const VISIBLE_ROWS: usize = 8;
 const ROW_HEIGHT: f32 = 32.0;
 
@@ -21,8 +21,8 @@ pub(super) fn panel(k: &Kit, key: &str, rows: Option<impl Iterator<Item = El>>, 
 
 fn split(k: &Kit, key: &str, rows: impl Iterator<Item = El>, detail: El) -> El {
     let panel_key = format!("{key}-panel");
-    let stacked =
-        rune::memo::layout_with(&panel_key, |rect| rect[2] < RAIL_WIDTH + 290.0).unwrap_or(false);
+    let stacked = rune::memo::layout_with(&panel_key, |rect| rect[2] < MIN_RAIL_WIDTH + 290.0)
+        .unwrap_or(false);
     // Stretch the rail to the card, not the height of its scrollable list.
     let rail = col().key(format!("{key}-rail")).border_layout().child(
         col()
@@ -45,7 +45,8 @@ fn split(k: &Kit, key: &str, rows: impl Iterator<Item = El>, detail: El) -> El {
         row()
             .items_stretch()
             .child(
-                rail.w(RAIL_WIDTH)
+                rail.w_frac(0.32)
+                    .min_w(MIN_RAIL_WIDTH)
                     .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_muted),
             )
             .child(detail.grow(1.0).min_w(0.0))
@@ -54,14 +55,15 @@ fn split(k: &Kit, key: &str, rows: impl Iterator<Item = El>, detail: El) -> El {
 }
 
 pub(super) fn source_button(k: &Kit, mark: El, name: &str, selected: bool, label: String) -> El {
-    let (font, color) = if selected {
-        (k.ty.ui_medium, k.c.text_base)
+    let (font, color, mark) = if selected {
+        (k.ty.ui_medium, k.c.text_base, mark.color(k.c.icon_accent))
     } else {
-        (k.ty.ui, k.c.icon_base)
+        (k.ty.ui, k.c.icon_base, mark)
     };
     let mut button = col()
         .w_full()
-        .px(10.0)
+        .pl(14.0)
+        .pr(10.0)
         .py(11.0)
         .gap(5.0)
         .radius(k.radius.md)
@@ -75,7 +77,14 @@ pub(super) fn source_button(k: &Kit, mark: El, name: &str, selected: bool, label
             ),
         );
     if selected {
-        button = button.fill(k.c.layer_02);
+        button = button.child(
+            el().key("selection")
+                .pin(Some(0.0), Some(10.0), None, Some(10.0))
+                .w(3.0)
+                .radius(1.5)
+                .fill(k.c.bg_accent)
+                .a11y_hidden(),
+        );
     }
     k.interactive(button)
         .role("button")

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
+import { createEditTool, type ExtensionAPI, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import hints, { type HintKind } from "../lib/tool-hints.ts";
 import { assistant, withTestSession } from "./helpers.ts";
@@ -18,7 +18,7 @@ test("surfaces nested bash output and edit recovery hints on the codemode result
 		});
 		await runner.emitToolResult({
 			type: "tool_result", toolName: "edit", toolCallId: "script/2", parentToolCallId: "script",
-			input: { path: "file" }, content: [], isError: true, details: undefined,
+			input: { path: "file" }, content: [{ type: "text", text: "Could not find edits[1] in file." }], isError: true, details: undefined,
 		});
 		const result = await runner.emitToolResult({
 			type: "tool_result", toolName: "codemode", toolCallId: "script",
@@ -27,7 +27,28 @@ test("surfaces nested bash output and edit recovery hints on the codemode result
 		expect(result?.structuredContent).toEqual({ ok: true });
 		const text = JSON.stringify(result?.content ?? []);
 		expect(text).toContain("Hint [output]");
-		expect(text).toContain("Hint [recovery]");
+		expect(text).toContain("Hint [recovery]: Reread");
+	});
+});
+
+test("matches recovery advice to pi's edit errors, not unrelated failures", async () => {
+	await withTestSession([hints], async ({ extensionRunner }, root) => {
+		await writeFile(join(root, "file"), "first line\nsecond line\n");
+		const edit = createEditTool(root);
+		const advice = async (path: string, ...targets: string[]) => {
+			const input = { path, edits: targets.map((oldText) => ({ oldText, newText: "changed" })) };
+			const error = await edit.execute("edit", input).catch((err: Error) => err);
+			if (!(error instanceof Error)) throw new Error("Expected edit to fail");
+			const result = await extensionRunner.emitToolResult({
+				type: "tool_result", toolName: "edit", toolCallId: "edit", input, isError: true,
+				content: [{ type: "text", text: error.message }], details: undefined,
+			});
+			return result?.content?.at(-1);
+		};
+		expect(await advice("file", "missing")).toMatchObject({ text: expect.stringContaining("current file") });
+		expect(await advice("file", "line")).toMatchObject({ text: expect.stringContaining("nearby unique line") });
+		expect(await advice("file", "first", "first line")).toMatchObject({ text: expect.stringContaining("Combine") });
+		expect(await advice("absent", "first")).toBeUndefined();
 	});
 });
 

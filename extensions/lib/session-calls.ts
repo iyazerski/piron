@@ -4,8 +4,10 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Glob } from "bun";
 import type { SessionEntry, SessionHeader } from "@earendil-works/pi-coding-agent";
+import { outputTruncated } from "./tool-results.ts";
 
 export interface RecordedCall {
+	cwd: string;
 	name: string;
 	arguments: Record<string, unknown>;
 	model: string;
@@ -16,6 +18,7 @@ export interface RecordedCall {
 	failed?: boolean;
 	durationMs?: number;
 	output?: string;
+	truncated?: boolean;
 	incompleteNested?: boolean;
 	argumentsMissing?: boolean;
 }
@@ -39,6 +42,7 @@ export async function sessionFiles(selector: string, sessionsDir = `${process.en
 
 export async function* recordedCalls(path: string): AsyncGenerator<RecordedCall> {
 	const pending = new Map<string, RecordedCall>();
+	let cwd = "";
 	let afterCompaction = false;
 	let message = 0;
 	let line = 0;
@@ -52,6 +56,7 @@ export async function* recordedCalls(path: string): AsyncGenerator<RecordedCall>
 		} catch {
 			throw new Error(`Invalid session JSON at ${path}:${line}`);
 		}
+		if (entry.type === "session") cwd = entry.cwd;
 		if (entry.type === "compaction") afterCompaction = true;
 		if (entry.type !== "message") continue;
 		const value = entry.message;
@@ -60,7 +65,7 @@ export async function* recordedCalls(path: string): AsyncGenerator<RecordedCall>
 			for (const part of value.content) {
 				if (part.type !== "toolCall") continue;
 				pending.set(part.id, {
-					name: part.name, arguments: part.arguments,
+					cwd, name: part.name, arguments: part.arguments,
 					model: value.model, context: value.usage.input + value.usage.cacheRead + value.usage.cacheWrite,
 					message, afterCompaction, source: "direct",
 				});
@@ -72,12 +77,14 @@ export async function* recordedCalls(path: string): AsyncGenerator<RecordedCall>
 			yield {
 				...call, failed: value.isError, durationMs: value.durationMs,
 				output: value.content.map((part) => part.type === "text" ? part.text : "").join("\n"),
+				truncated: outputTruncated(value),
 				incompleteNested: value.nestedCalls?.complete === false,
 			};
 			for (const nested of value.nestedCalls?.calls ?? []) {
 				yield {
 					...call, name: nested.name, arguments: nested.arguments ?? {},
-					source: "nested", failed: nested.status !== "ok", durationMs: nested.durationMs,
+					source: "nested", failed: nested.status === "unfinished" ? undefined : nested.status === "error",
+					durationMs: nested.durationMs,
 					output: nested.error, argumentsMissing: nested.arguments === undefined,
 				};
 			}

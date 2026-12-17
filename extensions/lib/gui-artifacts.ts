@@ -1,6 +1,7 @@
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
+import { toolPath } from "./tool-path.ts";
 
 /** Bridge local files to GUI servers without using a repository. browse reaches only the temp folders. */
 export class GuiArtifacts {
@@ -17,7 +18,7 @@ export class GuiArtifacts {
 			await mkdir(join(directory, "inputs"), { mode: 0o700 });
 			await mkdir(join(directory, "outputs"), { mode: 0o700 });
 			for (const [index, file] of files.entries()) {
-				const source = resolve(cwd, file.replace(/^@/, "").replace(/^~(?=\/|$)/, homedir()));
+				const source = toolPath(cwd, file);
 				if (!(await lstat(source)).isFile()) throw new Error(`GUI input must be a regular file: ${source}`);
 				const staged = join(directory, "inputs", `${index}-${basename(source)}`);
 				await copyFile(source, staged);

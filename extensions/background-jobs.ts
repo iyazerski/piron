@@ -1,4 +1,4 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { createConnection } from "node:net";
 import { Type } from "typebox";
@@ -44,7 +44,7 @@ function call(path: string, chat: string, request: unknown): Promise<unknown> {
 	});
 }
 
-export default function (pi: ExtensionAPI) {
+export default function (pi: ExtensionAPI, refreshWindow: (ctx: ExtensionContext) => Promise<void>) {
 	const socket = process.env.PIRON_ENGINE_SOCKET;
 	if (!socket) return;
 	if (process.env.PIRON_BACKGROUND_JOBS !== "0") {
@@ -62,9 +62,11 @@ export default function (pi: ExtensionAPI) {
 	}
 	pi.registerCommand(RESULT_COMMAND, {
 		description: "Deliver an engine background job result",
-		async handler(args) {
+		async handler(args, ctx) {
 			const content: unknown = JSON.parse(args);
 			if (typeof content !== "string" || !content.startsWith("Piron background job: ")) throw new Error("Not a Piron background job result");
+			// Extension commands bypass pi's input hook. Refresh before preflight compaction.
+			await refreshWindow(ctx);
 			pi.sendMessage({ customType: RESULT_COMMAND, content, display: true }, { triggerTurn: true, deliverAs: "followUp" });
 		},
 	});

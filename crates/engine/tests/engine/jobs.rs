@@ -14,6 +14,14 @@ async fn background_job_runs_its_hook_then_resumes_after_the_chat_is_idle() {
     engine.send(&id, "ask", Vec::new()).await.unwrap();
     let waiting = view_until(&engine, &id, |view| view.question.is_some()).await;
     let question = waiting.question.unwrap();
+    // A job continuation doesn't go through pi's normal prompt input hook.
+    super::tool(
+        &engine,
+        "set_settings",
+        json!({"contextWindowLimit": 175_000}),
+    )
+    .await
+    .unwrap();
     let mut alerts = engine.alerts();
     let started = job(
         &engine,
@@ -69,6 +77,7 @@ async fn background_job_runs_its_hook_then_resumes_after_the_chat_is_idle() {
     let message = completion(&view).unwrap();
     assert!(message.contains("Review the build result."));
     assert!(!message.contains("cleaned up"));
+    assert_eq!(super::last_reply(&engine, &id).await, "175000");
     engine.shutdown().await.unwrap();
 }
 

@@ -50,6 +50,9 @@ export default function (pi: ExtensionAPI) {
 			}
 			return reply(text.split(/\s+/).slice(0, 3).join(" "));
 		}
+		if (text.startsWith("Piron background job:") || text === "context window") {
+			return reply(String(model.contextWindow));
+		}
 		switch (text) {
 			case "ask":
 			case "ask-briefly": {

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build context-window.ts routing.ts gui.ts second-opinion.ts pi-setup.ts background-jobs.ts quota.ts --target node --external '@earendil-works/*' --external typebox --outdir",
+    "build": "bun build chat.ts context-window.ts routing.ts gui.ts second-opinion.ts pi-setup.ts --target node --external '@earendil-works/*' --external typebox --outdir",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

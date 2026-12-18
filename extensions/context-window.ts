@@ -4,7 +4,12 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 type Model = NonNullable<ExtensionContext["model"]>;
 
+// Child pi processes load only this extension, without the parent chat's tools.
 export default function (pi: ExtensionAPI) {
+	installContextWindow(pi);
+}
+
+export function installContextWindow(pi: ExtensionAPI) {
 	const socket = process.env.PIRON_ENGINE_SOCKET;
 	const settings = socket && join(dirname(socket), "settings.json");
 	const original = new WeakMap<Model, number>();
@@ -27,7 +32,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	async function refresh(_: unknown, ctx: ExtensionContext) {
+	async function refresh(ctx: ExtensionContext) {
 		// A chat's pi can outlive a settings change. Input runs before pi checks compaction.
 		const previous = limit;
 		if (settings) {
@@ -44,6 +49,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.on("session_start", (_, ctx) => apply(ctx, true));
-	pi.on("model_select", refresh);
-	pi.on("input", refresh);
+	pi.on("model_select", (_, ctx) => refresh(ctx));
+	pi.on("input", (_, ctx) => refresh(ctx));
+	return refresh;
 }

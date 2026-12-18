@@ -76,11 +76,8 @@ async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat()
         Some(125_000),
         "a settings change must not wait for the next prompt"
     );
-    first.send(&id, "hello", vec![]).await.unwrap();
-    until(&first, |c| {
-        c[0].status == Status::Idle && last_prompt(&c[0]) == Some("hello")
-    })
-    .await;
+    first.send(&id, "context window", vec![]).await.unwrap();
+    assert_eq!(super::last_reply(&first, &id).await, "125000");
     assert_eq!(
         first.composer(&id).await.unwrap().context_window,
         Some(125_000)

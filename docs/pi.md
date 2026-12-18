@@ -27,7 +27,7 @@ Piron uses pi's RPC mode (`docs/rpc.md`, `docs/rpc-extension-ui.md`), its sessio
 - `pi install` saves a local path relative to `settings.json`, so the engine finds a new package by comparing `packages` before and after. `pi install` and `pi remove` take no `--`, so a source can't start with `-`. `pi remove` resolves local paths from its working directory, even when `pi install` saved a bare directory name without `./`.
 - Without a `pi` manifest, a package loads skills only from its `skills/` folder. A repository with `SKILL.md` at its root installs but loads nothing.
 - The global instructions are the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, and `CLAUDE.MD` in the agent folder that is a file, following links (`loadContextFileFromDir`).
-- In pi 1.10.0, `ctx.model` is the mutable model that pi uses for compaction and `get_session_stats`. The `input` event runs before the preflight compaction check. A background catalog refresh can replace the model objects after `session_start`, so `get_available_models` isn't a reliable source of window overrides.
+- In pi 1.10.0, `ctx.model` is the mutable model that pi uses for compaction and `get_session_stats`. The `input` event runs before preflight compaction for ordinary prompts. Extension commands run first and skip `input`, even when they start a turn with `pi.sendMessage`. A background catalog refresh can replace the model objects after `session_start`, so `get_available_models` isn't a reliable source of window overrides.
 - `ctx.ui.setStatus` reaches the client as a fire-and-forget `extension_ui_request` with `statusKey` and `statusText`. The quota extension reports through it, so its readings arrive whenever they finish, not with any event.
 
 ## Subscription quota

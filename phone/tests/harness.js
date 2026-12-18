@@ -33,12 +33,14 @@ export async function mountPhone({ url = "https://relay.example/#/", fetch, setu
     const sealed = await seal.seal(link.key, seal.aad.reply(nonceOf(data)), JSON.stringify(payload));
     return Response.json({ sealed: sealed.data });
   };
-  const watch = async (path, options, frame) => {
+  const watch = async (path, options, ...frames) => {
     const data = new URL(path, window.location).searchParams.get("data");
-    const sealed = await seal.seal(link.key, seal.aad.frame(nonceOf(data), 0), JSON.stringify(frame));
     return new Response(new ReadableStream({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ sealed: sealed.data })}\n\n`));
+      async start(controller) {
+        for (const [index, frame] of frames.entries()) {
+          const sealed = await seal.seal(link.key, seal.aad.frame(nonceOf(data), index), JSON.stringify(await frame));
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ sealed: sealed.data })}\n\n`));
+        }
         options.signal.addEventListener("abort", () => controller.close(), { once: true });
       },
     }));

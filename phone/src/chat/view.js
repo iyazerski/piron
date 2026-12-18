@@ -77,7 +77,7 @@ export function chatView(machine, id, fromList) {
   let chat = null, read = null, frame = null, ids = [], keepAnchor = false, pending = [];
   const feedMessages = new Map();
   let before = [], beforeChanges = [];
-  let info = null, infoFor = "", infoAt = 0;
+  let info = null, infoFor = "", infoAt = 0, infoRequest = 0;
   const rendered = new Map();
   const { userBubble, assistantMessage } = messageRenderer({ chatUrl: chatHash(machine, id), openImage, isWorking });
   let expandTools = true;
@@ -330,15 +330,12 @@ export function chatView(machine, id, fromList) {
 
   async function loadInfo() {
     infoAt = Date.now();
+    const request = ++infoRequest;
     try {
-      if (!isDraft) info = await api("composer_info");
-      else {
-        const [from, project] = [machine, draft.project];
-        const got = await call(from, "composer_info", project ? { project } : {});
-        // The new chat's Mac or project may have changed while this loaded.
-        if (from !== machine || project !== draft.project) return;
-        info = got;
-      }
+      const from = machine, project = draft?.project;
+      const got = isDraft ? await call(from, "composer_info", project ? { project } : {}) : await api("composer_info");
+      if (gone || request !== infoRequest || from !== machine || project !== draft?.project) return;
+      info = got;
       drawInfo();
     } catch (e) { console.warn("composer_info", e); }
   }
@@ -390,8 +387,10 @@ export function chatView(machine, id, fromList) {
           drawHeader();
           return;
         }
+        const request = ++infoRequest;
         const saved = await api("set_chat_model", change);
-        info = { ...info, ...saved };
+        if (request === infoRequest) info = { ...info, ...saved };
+        else if (!gone) loadInfo();
         prefs.set({ ...prefs.get(), machine, model: saved.model, reasoning: saved.reasoning });
         drawInfo();
       },
@@ -542,7 +541,11 @@ export function chatView(machine, id, fromList) {
     drawHeader();
     const infoKey = `${chat.status}|${chat.lastMessageAt}`;
     const settled = was === "working" && chat.status !== "working";
-    if (configured || ((infoKey !== infoFor || chat.status === "working") && (settled || Date.now() - infoAt > 8000))) { infoFor = infoKey; loadInfo(); }
+    const due = (infoKey !== infoFor || chat.status === "working") && (settled || Date.now() - infoAt > 8000);
+    if (configured || next.contextWindowChanged || next.reset || due) {
+      infoFor = infoKey;
+      loadInfo();
+    }
     compose();
     drawMessages();
   }

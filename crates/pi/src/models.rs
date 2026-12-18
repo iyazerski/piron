@@ -38,8 +38,28 @@ pub struct Catalog {
 struct Cached {
     at: Instant,
     sources: Sources,
-    limit: Option<NonZeroU32>,
-    available: Available,
+    native: Available,
+    override_models: Option<(NonZeroU32, Available)>,
+}
+
+impl Cached {
+    fn available(&mut self, limit: Option<NonZeroU32>) -> Available {
+        let Some(limit) = limit else {
+            return self.native.clone();
+        };
+        if let Some((size, models)) = &self.override_models
+            && *size == limit
+        {
+            return models.clone();
+        }
+        // Keep pi's windows intact so clearing the setting doesn't need another pi process.
+        let mut available = self.native.clone();
+        for model in Arc::make_mut(&mut available.models) {
+            model.context_window = Some(u64::from(limit.get()));
+        }
+        self.override_models = Some((limit, available.clone()));
+        available
+    }
 }
 
 impl Catalog {
@@ -83,28 +103,21 @@ impl Catalog {
     pub async fn available(&self, limit: Option<NonZeroU32>) -> Result<Available> {
         let mut cached = self.cached.lock().await;
         let sources = self.sources()?;
-        if let Some(saved) = &*cached
+        if let Some(saved) = &mut *cached
             && saved.sources == sources
-            && saved.limit == limit
             && saved.at.elapsed() < FRESH
         {
-            return Ok(saved.available.clone());
+            return Ok(saved.available(limit));
         }
         let options = Options::probe(&self.program, &self.cwd);
-        let mut available = Pi::models(&options, self.grace).await?;
-        // pi can refresh its catalog after extensions run, replacing their overrides.
-        if let Some(limit) = limit {
-            for model in Arc::make_mut(&mut available.models) {
-                model.context_window = Some(u64::from(limit.get()));
-            }
-        }
-        *cached = Some(Cached {
+        let native = Pi::models(&options, self.grace).await?;
+        let saved = cached.insert(Cached {
             at: Instant::now(),
             sources,
-            limit,
-            available: available.clone(),
+            native,
+            override_models: None,
         });
-        Ok(available)
+        Ok(saved.available(limit))
     }
 }
 

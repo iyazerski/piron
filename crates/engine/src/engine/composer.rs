@@ -10,10 +10,7 @@ use piron_pi::skills::Skill;
 
 impl Engine {
     pub async fn models(&self) -> Result<Available> {
-        self.0
-            .catalog
-            .available(self.settings().context_window_limit)
-            .await
+        self.0.catalog.available(self.context_window_limit()).await
     }
 
     pub fn subscribe_models(&self) -> watch::Receiver<u64> {
@@ -81,7 +78,7 @@ impl Engine {
     async fn with_context_window(&self, mut composer: Composer) -> Composer {
         // pi can still report the previous window until the next prompt. Saved chats
         // need only the configured limit, even if the model is no longer available.
-        if let Some(limit) = self.settings().context_window_limit {
+        if let Some(limit) = self.context_window_limit() {
             composer.context_window = Some(u64::from(limit.get()));
         } else if let Some(model) = &composer.model {
             match self.0.catalog.available(None).await {

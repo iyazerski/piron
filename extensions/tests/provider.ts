@@ -39,6 +39,7 @@ export default function (pi: ExtensionAPI) {
 	const respond: FauxResponseFactory = async (context, options, _, model) => {
 		faux.appendResponses([respond]);
 		const last = context.messages.at(-1);
+		if (last?.role === "toolResult" && last.toolCallId === "window") return reply(String(model.contextWindow));
 		if (last?.role !== "user") return reply("Done.");
 		const text = typeof last.content === "string"
 			? last.content
@@ -54,6 +55,9 @@ export default function (pi: ExtensionAPI) {
 			return reply(String(model.contextWindow));
 		}
 		switch (text) {
+			case "window after tool":
+				await ui.select("Continue?", ["yes"], { signal: options?.signal });
+				return reply(fauxToolCall("bash", { command: "true" }, { id: "window" }), { stopReason: "toolUse" });
 			case "ask":
 			case "ask-briefly": {
 				const answer = await ui.select("Pick one", ["red", "blue"], {

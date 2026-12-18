@@ -51,5 +51,7 @@ export function installContextWindow(pi: ExtensionAPI) {
 	pi.on("session_start", (_, ctx) => apply(ctx, true));
 	pi.on("model_select", (_, ctx) => refresh(ctx));
 	pi.on("input", (_, ctx) => refresh(ctx));
+	// Tool continuations skip input. pi checks for compaction just after turn_end.
+	pi.on("turn_end", (_, ctx) => refresh(ctx));
 	return refresh;
 }

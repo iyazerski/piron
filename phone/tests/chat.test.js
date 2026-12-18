@@ -273,6 +273,35 @@ test("a slow Mac can't replace the new chat's project after switching Macs", asy
   }
 });
 
+test("an idle chat refreshes the ring when the desktop changes the window", async () => {
+  const frame = {
+    chat: { id: "test", cwd: "/tmp", status: "idle" },
+    ids: [], messages: [], queued: [], turnChanges: [], olderRemaining: 0,
+  };
+  let limit = 128000;
+  const changed = Promise.withResolvers();
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    fetch: async (path, options, { openCall, reply, watch }) => {
+      if (path.startsWith("/api/watch/")) return watch(path, options, { ...frame, reset: true }, changed.promise);
+      const { data, request } = await openCall(options);
+      const ok = request.tool === "composer_info" ? { contextUsage: { tokens: 182900, window: limit } } : {};
+      return reply(data, { ok });
+    },
+  });
+  try {
+    const ring = () => phone.document.querySelector(".ctx")?.textContent;
+    bootMac(phone);
+    await phone.waitFor(() => ring() === "143%");
+    limit = 300000;
+    changed.resolve({ ...frame, contextWindowChanged: true });
+    await phone.waitFor(() => ring() === "61%");
+    expect(phone.document.querySelector(".ctx").style.color).toBe("var(--secondary)");
+  } finally {
+    await phone.close();
+  }
+});
+
 test("chat details show PR states, the context used, and the provider's usage limits", async () => {
   const details = {
     compactions: 0,

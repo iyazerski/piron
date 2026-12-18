@@ -154,6 +154,28 @@ fn model_selector_navigates_filtered_results_in_display_order() {
 }
 
 #[test]
+fn saved_usage_shows_the_same_percentage_in_main_and_quick_windows() {
+    for (width, window) in [(420.0, Window::Quick), (1120.0, Window::Main)] {
+        let (_rt, mut ui) = runtime(width, window);
+        let mut chat = Existing::new("test".into(), None);
+        chat.page = Some(vec![]);
+        let mut page = ChatPage::new(0, Target::Existing(chat), TextEdit::default());
+        page.info = Some(
+            serde_json::from_value(serde_json::json!({
+                "contextUsage": {"tokens": 182_900, "window": 300_000}
+            }))
+            .unwrap(),
+        );
+        ui.state.page = Page::Chat(Box::new(page));
+        settle(&mut ui);
+        assert!(super::has_label(
+            &ui.elements(),
+            "61% of the context window used"
+        ));
+    }
+}
+
+#[test]
 fn model_selector_unifies_model_and_reasoning_in_main_and_quick_windows() {
     for (width, window) in [(420.0, Window::Quick), (1120.0, Window::Main)] {
         let (_rt, mut ui) = runtime(width, window);

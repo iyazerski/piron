@@ -33,10 +33,15 @@ async fn piron_overrides_every_model_window_until_cleared() {
         assert_eq!(pick(model).await.unwrap().context_window, Some(300_000));
     }
 
+    // Clearing the override should reuse the native catalog, even if pi is now offline.
+    let pi = dir.path().join("pi");
+    let offline = dir.path().join("pi-offline");
+    std::fs::rename(&pi, &offline).unwrap();
     tool(&engine, "set_settings", json!({"contextWindowLimit": null}))
         .await
         .unwrap();
     let models = engine.models().await.unwrap();
+    std::fs::rename(offline, pi).unwrap();
     for (model, size) in defaults {
         assert_eq!(models.find(model).unwrap().context_window, Some(size));
         assert_eq!(pick(model).await.unwrap().context_window, Some(size));
@@ -97,6 +102,10 @@ async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat()
     assert_eq!(details["contextUsage"], info["contextUsage"]);
 
     std::fs::rename(offline, pi).unwrap();
+    let mut changes = resumed.subscribe_chat(&id).unwrap();
+    let mut feed = piron_engine::feed::Feed::new(resumed.clone(), id.clone(), true);
+    assert!(!feed.next_frame().await.unwrap().context_window_changed);
+    changes.borrow_and_update();
     tool(
         &resumed,
         "set_settings",
@@ -104,6 +113,11 @@ async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat()
     )
     .await
     .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(feed.next_frame().await.unwrap().context_window_changed);
     assert_eq!(
         resumed.composer(&id).await.unwrap().context_window,
         Some(500_000)
@@ -279,6 +293,32 @@ async fn terminal_model_changes_refresh_the_catalog_and_an_existing_pi() {
         c[0].status == Status::Idle && last_prompt(&c[0]) == Some("please continue")
     })
     .await;
+    engine.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_continuation_uses_the_window_selected_during_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let id = engine.create(dir.path()).await.unwrap();
+    engine.send(&id, "window after tool", vec![]).await.unwrap();
+    let waiting = super::view_until(&engine, &id, |view| view.question.is_some()).await;
+    tool(
+        &engine,
+        "set_settings",
+        json!({"contextWindowLimit": 175_000}),
+    )
+    .await
+    .unwrap();
+    engine
+        .respond(
+            &id,
+            &waiting.question.unwrap().id,
+            piron_engine::engine::Reply::Value("yes".into()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(super::last_reply(&engine, &id).await, "175000");
     engine.shutdown().await.unwrap();
 }
 

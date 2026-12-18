@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { mountPhone } from "./harness.js";
 
 function bootMac(phone) {
@@ -79,27 +81,42 @@ test("Codemode keeps helper code out of headers and shows nested calls", async (
   }
 });
 
-test("phone sends ordered recorder fragments to the Mac and appends the transcript", async () => {
+test("phone streams mono PCM, flushes the last samples and appends the transcript", async () => {
   const calls = [];
   const first = Promise.withResolvers();
   let stopped = false;
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",
     setup({ window }) {
+      const track = { stop() { stopped = true; } };
       Object.defineProperty(window.navigator, "mediaDevices", { value: {
-        getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped = true; } }] }),
+        getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }),
       } });
-      window.MediaRecorder = class {
-        static isTypeSupported(type) { return type.startsWith("audio/mp4"); }
-        start() {
-          this.state = "recording";
-          this.ondataavailable({ data: new Blob(["first"]) });
+
+      // Run the actual worklet with a synthetic microphone, including a partial final block.
+      const { port1, port2 } = new MessageChannel();
+      let Processor;
+      window.AudioContext = class {
+        constructor({ sampleRate }) { this.sampleRate = sampleRate; }
+        resume() {}
+        close() { port1.close(); port2.close(); }
+        audioWorklet = {
+          addModule: path => runInNewContext(readFileSync(new URL("../src" + path, import.meta.url), "utf8"), {
+            sampleRate: this.sampleRate,
+            AudioWorkletProcessor: class { port = port2; },
+            registerProcessor(name, processor) { Processor = processor; },
+          }),
+        };
+        createMediaStreamSource() {
+          return { connect(node) {
+            node.processor.process([[new Float32Array(32000).fill(0.5)]]);
+            node.processor.process([[Float32Array.of(-1.1, 0, 1.1)]]);
+          } };
         }
-        stop() {
-          this.state = "inactive";
-          this.ondataavailable({ data: new Blob(["last"]) });
-          this.onstop();
-        }
+      };
+      window.AudioWorkletNode = class {
+        port = port1;
+        processor = new Processor();
       };
     },
     fetch: async (path, options, { openCall, reply }) => {
@@ -122,11 +139,12 @@ test("phone sends ordered recorder fragments to the Mac and appends the transcri
     mic.click();
     await phone.waitFor(() => input.value === "Now Fix Piron.");
     expect(stopped).toBe(true);
+    const pcm = new Int16Array(32000).fill(16384);
     expect(calls).toEqual([
       { tool: "start_dictation", args: { chat: "test" } },
-      { tool: "dictation_audio", args: { session: "recording", sequence: 0, data: "Zmlyc3Q=" } },
-      { tool: "dictation_audio", args: { session: "recording", sequence: 1, data: "bGFzdA==" } },
-      { tool: "finish_dictation", args: { session: "recording", sequence: 2 } },
+      { tool: "dictation_audio", args: { session: "recording", sequence: 0, data: new Uint8Array(pcm.buffer).toBase64() } },
+      { tool: "dictation_audio", args: { session: "recording", sequence: 1, data: "AIAAAP9/" } },
+      { tool: "finish_dictation", args: { session: "recording", sequence: 2, sampleRate: 16000 } },
     ]);
   } finally { await phone.close(); }
 });

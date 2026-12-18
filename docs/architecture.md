@@ -14,7 +14,8 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
  phone ──HTTPS──▶ relay ◀──WebSocket── engine ◀──socket── app (main + quick window)
                                          │
                                          ├── pi --mode rpc  (one per active chat)
-                                         ├── pi -p          (titles, dictation cleanup)
+                                         ├── pi -p          (titles)
+                                         ├── quill-speech   (Mac dictation, on demand)
                                          └── git            (turn changes)
 ```
 
@@ -26,7 +27,7 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 
 `piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. `piron-relay-client` owns phone links and authenticated transport. These three crates depend on neither the engine nor each other. The engine decides which tools a phone can call, what chat data to send and when to notify. The engine must finish the initial snapshot before it sends the prompt.
 
-Both processes run from the same binary. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
+The app and engine run from the same binary. The engine owns the separate signed Quill Speech child. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
 Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
 
@@ -120,7 +121,7 @@ Windows uses the process package identity, not its install path, to choose the u
 
 Direct Windows updates verify an RSA-SHA256 signature over the version and installer checksum before running the installer. The public key is pinned in the app and comes from the legacy release certificate (`MACOS_CERT_P12`). CI signs with that certificate's existing private key, never a key shipped in a download. The installer carries the matching engines, so they inherit its signature check. HTTPS and checksums alone don't authenticate an update. Manual Windows installers still lack Authenticode signing.
 
-Releases are published from `.github/workflows/release.yml` (`publish=true` on `main`). Every macOS release is signed with the Apple Developer ID Application certificate (`APPLE_CERT_P12`, Hardened Runtime with `assets/macos/entitlements.plist`) and notarized and stapled via Apple's notary service (`APPLE_NOTARY_KEY_P8`), so Gatekeeper accepts it and macOS keeps microphone, speech, and Keychain grants across updates. The macOS updater pins Team ID `78AKVJ55P3`. Release notes use the original commit subjects of each merged PR.
+Releases are published from `.github/workflows/release.yml` (`publish=true` on `main`). Every macOS release is signed with the Apple Developer ID Application certificate (`APPLE_CERT_P12`, Hardened Runtime with `assets/macos/entitlements.plist`) and notarized and stapled via Apple's notary service (`APPLE_NOTARY_KEY_P8`), so Gatekeeper accepts it and macOS keeps microphone and Keychain grants across updates. The macOS updater pins Team ID `78AKVJ55P3`. Release notes use the original commit subjects of each merged PR.
 
 ## Rejected alternatives
 

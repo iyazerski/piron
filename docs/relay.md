@@ -9,6 +9,7 @@ The phone app talks to the Mac through a relay the user hosts (`relay`, setup in
 - **Binding:** the associated data names what a message is. An answer is bound to its call's nonce, and a frame to its watch and its place in the stream. So the relay can't swap, reorder, drop, or replay messages without opening failing.
 - **Replays:** the engine refuses calls sealed more than 5 minutes ago, or ones it already took. It saves accepted nonces in `relay-replays/<phone id>.json` before running a request, so a restart doesn't reopen the window. If that file can't be read or saved, requests are blocked, not let through.
 - **Engine-side checks:** only the phone's tools are allowed, and the engine enforces that. The relay passes `get_settings` but refuses `set_settings`. The phone never gets tool output.
+- **Dictation:** Only the Mac can enable it. A sealed start call returns an opaque recording ID. Sealed audio chunks must arrive in sequence, and finish checks the count and consumes the ID. The Mac bounds incomplete recordings by size, count and lifetime. The relay never decodes audio.
 - **Relay address:** `https://`, or `http://` only for a relay on the same Mac, so the token never goes in the clear.
 
 What the relay still sees: which Macs a phone uses, when, and how much. It can block or delay messages. It also serves the phone app's code, so a hostile relay could serve code that leaks the key. Run it yourself, or trust whoever does.

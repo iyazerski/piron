@@ -122,6 +122,7 @@ fn test_settings() -> crate::data::Settings {
         context_window_limit: Some(300_000),
         sidecar_model: None,
         notify: crate::data::Notify::Away,
+        dictation: false,
         open_at_login: false,
         expand_tools: true,
         send_behavior: crate::data::SendBehavior::Queue,

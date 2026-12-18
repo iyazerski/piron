@@ -4,6 +4,7 @@ use rune_kit::{Kit, SegmentedControl, ShortcutRecorder, Switch, shortcut_error_m
 use super::{CONTROL, section, setting_row, wide_row};
 use crate::app::{SettingsPage, State};
 use crate::data::SendBehavior;
+use crate::dictation;
 use crate::prefs::{Accent, TextSize};
 use crate::view::theme;
 
@@ -167,10 +168,47 @@ pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
             k,
             "Chat",
             None,
-            col().w_full().pt(4.0).child(tools).child(send),
+            col()
+                .w_full()
+                .pt(4.0)
+                .child(tools)
+                .child(send)
+                .child(dictation_row(page, k)),
         ))
 }
 
 fn shortcut_conflict(s: &State, page: &SettingsPage) -> bool {
     s.prefs.borrow().shortcut.is_some() && s.hotkey.get().is_none() && !page.shortcut.is_recording()
+}
+
+fn dictation_row(page: &SettingsPage, k: &Kit) -> El {
+    use crate::data::DictationStatus;
+
+    let enabled = dictation::AVAILABLE && page.settings.as_ref().is_some_and(|s| s.dictation);
+    let status = enabled.then_some(page.dictation.as_ref()).flatten();
+    let description = match status {
+        _ if !dictation::AVAILABLE => dictation::COMING_SOON.to_owned(),
+        Some(DictationStatus::Ready) => "Transcribes speech from this Mac and your phone locally. Turning this off keeps the shared model.".to_owned(),
+        Some(DictationStatus::Failed(why)) => format!("{why}. Turn off and on to retry."),
+        Some(DictationStatus::Downloading(100)) => "Verifying and installing Ribbon…".to_owned(),
+        Some(DictationStatus::Downloading(percent)) => format!("Downloading Ribbon… {percent}% of 556 MB"),
+        _ if enabled => "Preparing dictation…".to_owned(),
+        _ => "Transcribe speech from this Mac and your phone locally. Downloads Ribbon 1 Clean (~556 MB) if needed. Requires macOS 14 or newer.".to_owned(),
+    };
+    let toggle = Switch::new(enabled)
+        .hide_label()
+        .label("Dictation")
+        .disabled(!dictation::AVAILABLE)
+        .on_toggle(move |s: &mut State| {
+            #[cfg(target_os = "macos")]
+            if !enabled && !objc2::available!(macos = 14.0) {
+                return s.fail(
+                    "Can't enable dictation",
+                    "Dictation requires macOS 14 or newer.",
+                );
+            }
+            s.change_settings(|v| v.dictation = !enabled);
+        })
+        .build(k);
+    setting_row(k, "Dictation", Some(&description), toggle)
 }

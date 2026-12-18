@@ -41,6 +41,7 @@ const SCRIPTS: &[(&str, &str, &[u8])] = scripts!(
     "/chat/completions.js",
     "/chat/composer.js",
     "/chat/details.js",
+    "/chat/dictation.js",
     "/chat/markdown.js",
     "/chat/messages.js",
     "/chat/model-picker.js",

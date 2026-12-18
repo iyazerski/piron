@@ -1,7 +1,9 @@
 use rune::TextEdit;
 
 use super::{by_key, click, click_key, runtime, settle, single_message_ui};
-use crate::app::{Catalog, ChatPage, Draft, Existing, Page, Pending, SkillList, Target, Window};
+use crate::app::{
+    Catalog, ChatPage, Draft, Existing, Page, Pending, Section, SkillList, Target, Voice, Window,
+};
 use crate::data::Role;
 
 #[test]
@@ -35,6 +37,41 @@ fn project_picker_navigates_filtered_paths_and_wraps_to_no_project() {
     assert!(ui.state.chat().unwrap().draft().unwrap().project.is_none());
     assert!(super::has_text(&ui.elements(), "What are we building?"));
     assert!(!super::has_label(&ui.elements(), "Open in"));
+}
+
+#[test]
+fn dictation_note_points_to_the_microphone_and_opens_general_settings() {
+    for (window, width) in [(Window::Quick, 340.0), (Window::Main, 1120.0)] {
+        let (_rt, mut ui) = runtime(width, window);
+        ui.state.new_chat();
+        settle(&mut ui);
+        let composer = by_key(&ui.elements(), "composer-box").unwrap().rect;
+        ui.update(|s, _| {
+            s.chat_mut().unwrap().voice =
+                Voice::Note("Enable Dictation in Settings → General on your Mac first.".into());
+        });
+        settle(&mut ui);
+        let elements = ui.elements();
+        let mic = by_key(&elements, "dictate").unwrap();
+        let note = by_key(&elements, "dictation-note-content").unwrap();
+        assert_eq!(by_key(&elements, "composer-box").unwrap().rect, composer);
+        assert!(note.rect[1] >= 0.0 && note.rect[1] + note.rect[3] <= mic.rect[1]);
+        if window == Window::Main {
+            let settings = elements
+                .iter()
+                .find(|e| e.role == "link" && e.label.as_deref() == Some("Open Settings"))
+                .unwrap();
+            click(&mut ui, settings);
+            assert!(matches!(
+                ui.state.settings_page().unwrap().section,
+                Section::General
+            ));
+        } else {
+            ui.key(rune::Key::Escape.into());
+            settle(&mut ui);
+            assert!(by_key(&ui.elements(), "dictation-note-content").is_none());
+        }
+    }
 }
 
 #[test]

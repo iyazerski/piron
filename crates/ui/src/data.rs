@@ -310,8 +310,12 @@ pub struct ChatImage {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Polished {
-    pub text: String,
+#[serde(rename_all = "camelCase")]
+pub enum DictationStatus {
+    Disabled,
+    Downloading(u8),
+    Ready,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -649,6 +653,8 @@ pub struct Settings {
     pub context_window_limit: Option<u32>,
     pub sidecar_model: Option<String>,
     pub notify: Notify,
+    #[serde(default)]
+    pub dictation: bool,
     pub open_at_login: bool,
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,

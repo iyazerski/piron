@@ -20,9 +20,7 @@ mod widgets;
 use rune::{
     Cx, Edge, El, Key, KeyEvent, SystemMaterial, TextStyle, Transition, Tx, col, row, text,
 };
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, Toast,
-};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Link, Menu, Toast};
 
 use super::app::{ChatPage, Overlay, Page, Section, State, ToastKind, Window};
 use super::prefs::TextSize;
@@ -133,13 +131,7 @@ fn notice_toast(
                 .truncate()
                 .a11y_hidden(),
         )
-        .child(
-            Button::new(action)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Regular)
-                .on_press(on_action)
-                .build(k),
-        )
+        .child(Link::new(action).on_press(on_action).build(k))
         .child(
             IconButton::new(k.glyph.close)
                 .variant(IconButtonVariant::GhostMuted)

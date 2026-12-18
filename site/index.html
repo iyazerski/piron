@@ -230,6 +230,7 @@
       max-width: 276px;
       border-radius: 14px;
     }
+    .dictation-stage .spot-capture,
     .tools-stage .spot-capture {
       max-width: 460px;
     }
@@ -651,6 +652,19 @@
 
     <section id="features" class="section">
       <div class="wrap spotlights">
+        <div id="dictation" class="spotlight reverse">
+          <div class="spot-copy">
+            <h2>Dictation built for developers</h2>
+            <p>
+              OpenWhispr’s state-of-the-art <a href="https://huggingface.co/OpenWhispr/ribbon-1">Ribbon 1 Clean</a> transcribes speech in 25 languages on your computer. Piron uses names from your project and chat to turn “use query” into <code>useQuery</code>. Audio from your phone is end-to-end encrypted.
+            </p>
+          </div>
+
+          <div class="spot-stage dictation-stage">
+            <img class="spot-capture" src="assets/feature-dictation.png" width="1356" height="369" alt="Piron recording a prompt with Claude Opus 4.6 Medium selected. Below the waveform, the composer shows the fix/token-refresh branch and 24% context usage.">
+          </div>
+        </div>
+
         <div class="spotlight">
           <div class="spot-stage">
             <img class="spot-capture" src="assets/feature-diff.png" width="1940" height="1520" alt="Piron showing a turn’s edits to refresh.rs and auth_refresh.rs alongside the changed files tree">

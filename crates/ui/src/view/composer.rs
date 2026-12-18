@@ -1,15 +1,15 @@
 use piron_prompt::Completion;
 use rune::{El, Image, Key, KeyEvent, SurfaceFit, Tx, auto_grow, col, icon, row, text, text_input};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, PopupItem,
-    PopupList, ProgressCircle,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Link, Placement,
+    Popover, PopupItem, PopupList, ProgressCircle,
 };
 use rune_theme_opencode::file_icons;
 
 use super::icons;
 use super::model_selector::{ModelSelector, model_options};
 use super::widgets::{busy, input_box, markdown_spans};
-use crate::app::{Catalog, ChatPage, Config, LEVELS_KEPT, Pick, Prep, SkillList, State, Voice};
+use crate::app::{Catalog, ChatPage, Config, Pick, Prep, Section, SkillList, State, Voice};
 use crate::data::{Skill, levels_of};
 use crate::{markup, mentions};
 
@@ -20,7 +20,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         || !page.attached.is_empty()
         || editing.is_some_and(|edit| edit.images > 0);
     let stop = editing.is_none() && !typed && working;
-    let dictating = !matches!(page.voice, Voice::Idle);
+    let dictating = page.voice.active();
     let edit = &page.composer;
     let mut cached_markup = page.composer_markup.borrow_mut();
     if cached_markup.0 != edit.text {
@@ -114,24 +114,26 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             .press(rune::Color::TRANSPARENT);
     }
     let listening = page.voice.listening().is_some();
-    let dictate = crate::dictation::AVAILABLE.then(|| {
-        IconButton::new(&icons::MIC)
-            .variant(if listening {
-                IconButtonVariant::Contrast
-            } else {
-                IconButtonVariant::GhostMuted
-            })
-            .pressed(listening)
-            .label(if listening {
-                "Stop dictating"
-            } else {
-                "Dictate"
-            })
-            .disabled(matches!(page.voice, Voice::Authorizing | Voice::Polishing))
-            .on_press(State::dictate)
-            .build(k)
-            .preserve_focus_on_press(true)
-    });
+    let dictate = IconButton::new(&icons::MIC)
+        .variant(if listening {
+            IconButtonVariant::Contrast
+        } else {
+            IconButtonVariant::GhostMuted
+        })
+        .pressed(listening)
+        .label(if listening {
+            "Stop dictating"
+        } else {
+            "Dictate"
+        })
+        .disabled(matches!(
+            page.voice,
+            Voice::Authorizing | Voice::Transcribing
+        ))
+        .on_press(State::dictate)
+        .build(k)
+        .key("dictate")
+        .preserve_focus_on_press(true);
     // Rune gives primary clicks in a text input to caret placement, not to inline links.
     let open_link = if !dictating && edit.focus == edit.anchor && !edit.is_composing() {
         parsed
@@ -161,7 +163,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(model_picker(s, page, k, layer))
         .child(rune::spacer())
         .children(open_link)
-        .children(dictate)
+        .child(dictate)
         .child(send);
     let mut field_box = input_box(k)
         .key("composer-box")
@@ -202,6 +204,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         })
         .child(tools);
     completion_menu(page, k, layer);
+    dictation_note(page, k, layer);
     let dock = col().key("dock").w_full().px(10.0).pb(6.0).gap(6.0).child(
         col()
             .key("composer-stack")
@@ -220,12 +223,51 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     dock.child(footer)
 }
 
+fn dictation_note(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
+    let Voice::Note(message) = &page.voice else {
+        return;
+    };
+    let settings = Link::new("Open Settings")
+        .font(k.ty.text_small)
+        .on_press(|s: &mut State| s.open_settings_section(Section::General))
+        .build(k);
+    Popover::new("dictation-note")
+        .anchor_key("dictate")
+        .label("Dictation")
+        .arrow(true)
+        .gutter(9.0)
+        .placement(Placement::TopEnd)
+        .width(244.0)
+        .open(true)
+        .non_blocking_dismiss(true)
+        .close_on_escape(true)
+        .on_close(|s: &mut State| {
+            if let Some(page) = s.chat_mut()
+                && matches!(page.voice, Voice::Note(_))
+            {
+                page.voice = Voice::Idle;
+            }
+        })
+        .child(
+            col()
+                .gap(8.0)
+                .child(
+                    text(message.clone())
+                        .font(k.ty.text_small)
+                        .color(k.c.text_base)
+                        .wrap(),
+                )
+                .child(row().justify_end().child(settings)),
+        )
+        .build_overlay(k, layer);
+}
+
 fn recorder(page: &ChatPage, k: &Kit) -> Option<El> {
     let line = row().key("recorder").w_full().h(19.0).gap(10.0).center_y();
-    if matches!(page.voice, Voice::Polishing) {
+    if matches!(page.voice, Voice::Transcribing) {
         return Some(
             line.child(busy(12.0, k)).child(
-                text("Cleaning up…")
+                text("Transcribing…")
                     .font(k.ty.text_small)
                     .color(k.c.text_muted),
             ),
@@ -234,23 +276,25 @@ fn recorder(page: &ChatPage, k: &Kit) -> Option<El> {
     let d = page.voice.listening()?;
     let bars = d.levels.iter().map(|level| {
         rune::el()
-            .size(2.0, (2.0 + level * 17.0).round())
-            .radius(1.0)
+            .grow(1.0)
+            .max_w(4.0)
+            .h((2.0 + level * 17.0).round())
+            .radius(2.0)
             .fill(k.c.text_accent)
     });
     let secs = d.started.elapsed().as_secs();
     Some(
         line.child(
             row()
-                .w(LEVELS_KEPT as f32 * 4.0 - 2.0)
+                .grow(1.0)
+                .min_w(0.0)
                 .h(19.0)
                 .gap(2.0)
                 .center_y()
-                .justify_end()
+                .justify_between()
                 .clip_fade_linear(24.0, 0.0, 0.0, 0.0)
                 .children(bars),
         )
-        .child(rune::spacer())
         .child(
             text(format!("{}:{:02}", secs / 60, secs % 60))
                 .font(k.ty.text_small)

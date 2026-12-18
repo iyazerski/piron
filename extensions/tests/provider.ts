@@ -45,10 +45,6 @@ export default function (pi: ExtensionAPI) {
 			? last.content
 			: last.content.map((block) => (block.type === "text" ? block.text : "")).join("");
 		if (process.argv.includes("-p")) {
-			if (text.startsWith("{")) {
-				const { transcript, vocabulary } = JSON.parse(text);
-				return reply(JSON.stringify({ transcript, vocabulary, model: model.id, contextWindow: model.contextWindow, thinking: options?.reasoning }));
-			}
 			return reply(text.split(/\s+/).slice(0, 3).join(" "));
 		}
 		if (text.startsWith("Piron background job:") || text === "context window") {

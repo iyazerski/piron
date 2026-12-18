@@ -230,6 +230,9 @@ impl Engine {
         settings.save(&config.state_dir)?;
         let picked = saved.chat_models != settings.chat_models;
         let window_changed = saved.context_window_limit != settings.context_window_limit;
+        if saved.dictation != settings.dictation {
+            self.configure_dictation(settings.dictation);
+        }
         *saved = settings.clone();
         drop(saved);
         if picked {

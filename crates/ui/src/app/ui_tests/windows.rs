@@ -90,7 +90,7 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
     );
     let update = elements
         .iter()
-        .find(|e| e.label.as_deref() == Some("Update"))
+        .find(|e| e.role == "link" && e.label.as_deref() == Some("Update"))
         .unwrap();
     let close = elements
         .iter()
@@ -99,7 +99,7 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
     assert!(
         (center_y(update) - center_y(close)).abs() < 1.0
             && (center_y(update) - center_y(release)).abs() < 1.0,
-        "title, update button and close button share one line: release={:?} update={:?} close={:?}",
+        "title, update link and close button share one line: release={:?} update={:?} close={:?}",
         release.rect,
         update.rect,
         close.rect
@@ -127,7 +127,7 @@ fn release_and_updated_notices_fit_one_line_and_dismiss() {
     );
     let notes = elements
         .iter()
-        .find(|e| e.label.as_deref() == Some("Release notes"))
+        .find(|e| e.role == "link" && e.label.as_deref() == Some("Release notes"))
         .unwrap();
     let close = elements
         .iter()

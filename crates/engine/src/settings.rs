@@ -10,9 +10,10 @@ use serde_json::{Map, Value};
 pub struct Settings {
     /// None leaves each model's configured context window unchanged.
     pub context_window_limit: Option<NonZeroU32>,
-    /// `provider/model`; None uses pi's default for titles and dictation cleanup.
+    /// `provider/model`; None uses pi's default for titles.
     pub sidecar_model: Option<String>,
     pub notify: Notify,
+    pub dictation: bool,
     pub open_at_login: bool,
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,
@@ -35,6 +36,7 @@ impl Default for Settings {
             context_window_limit: NonZeroU32::new(300_000),
             sidecar_model: None,
             notify: Notify::default(),
+            dictation: false,
             open_at_login: false,
             expand_tools: true,
             send_behavior: SendBehavior::default(),

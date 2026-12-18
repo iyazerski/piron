@@ -32,8 +32,8 @@ pub use self::chats::{ChatDialog, project_drop_key};
 pub use self::draft::{Catalog, Config, Draft, Load, Pick};
 pub use self::open_in::ProjectApp;
 pub use self::page::{
-    ChangeTarget, Changes, ChatPage, DiffPage, Existing, FileLinks, LEVELS_KEPT, Overlay, Pending,
-    PreparedText, QuestionForm, SkillList, Target, Top, Voice,
+    ChangeTarget, Changes, ChatPage, DiffPage, Existing, FileLinks, Overlay, Pending, PreparedText,
+    QuestionForm, SkillList, Target, Top, Voice,
 };
 pub use self::settings::{
     AddMcpForm, AddMcpKind, AddPackage, Outcome, QR_SIZE, Section, SettingsPage, Update,

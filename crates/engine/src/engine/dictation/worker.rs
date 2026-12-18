@@ -1,4 +1,4 @@
-//! One Quill child per engine. Only the worker task owns the pipes or waits on inference.
+//! One Sten child per engine. Only the worker task owns the pipes or waits on inference.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -36,7 +36,7 @@ fn launch(binary: &Path, mode: &str) -> Result<(Child, Lines<BufReader<ChildStdo
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context("Can't run Quill Speech. Use Piron.app on Apple silicon with macOS 14 or newer")?;
+        .context("Can't run Sten. Use Piron.app on Apple silicon with macOS 14 or newer")?;
     let out = child.stdout.take().context("Missing speech output")?;
     Ok((child, BufReader::new(out).lines()))
 }

@@ -140,7 +140,8 @@ jobs:
           plutil -lint target/Piron.app/Contents/Info.plist
           plutil -lint assets/macos/entitlements.plist
           codesign --verify --strict --deep target/Piron.app
-          target/Piron.app/Contents/Helpers/quill-speech status
+          test -s target/Piron.app/Contents/Resources/sten-notices.txt
+          STEN_MODEL_DIR="$RUNNER_TEMP/empty-models" target/Piron.app/Contents/Helpers/sten status | grep -Fx '{"installed":false}'
 
   # Windows runs only the app; its engine is the Linux one, in WSL.
   windows:

@@ -26,6 +26,14 @@ const MAX_LOG_BYTES: usize = 32 * 1024;
 const MAX_TIMEOUT: u64 = 24 * 60 * 60;
 pub(super) const CUSTOM_TYPE: &str = "piron-job-result";
 
+#[derive(Debug, Serialize)]
+pub(super) struct Continuation {
+    id: String,
+    title: String,
+    status: String,
+    next: String,
+}
+
 #[derive(Debug)]
 pub(super) struct Jobs(Mutex<Registry>);
 
@@ -376,11 +384,11 @@ impl Engine {
                         ),
                         None => outcome.description(),
                     };
-                    let resume = actions.resume_chat.map(|next| {
-                        format!(
-                            "Piron background job: {}\nStatus: {status}\nJob ID: {}\nUse background_job status to read its output.\n\nContinuation requested when this job started: {next}",
-                            task.title, task.id
-                        )
+                    let resume = actions.resume_chat.map(|next| Continuation {
+                        id: task.id.clone(),
+                        title: task.title.clone(),
+                        status: status.clone(),
+                        next,
                     });
                     if actions.notify_user {
                         engine.alert(

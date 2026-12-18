@@ -119,6 +119,7 @@ impl ToolCall<'_> {
     fn known_verb(&self) -> Option<&'static str> {
         match self.name {
             "bash" => Some("Run"),
+            "background_job" => Some("Background"),
             "codemode" if matches!(self.helper, Some(ScriptHelper::Define(_))) => Some("Define"),
             "codemode" => Some("Codemode"),
             "read" => Some("Read"),
@@ -142,7 +143,9 @@ impl ToolCall<'_> {
                 ScriptHelper::Use(name) => format!("· {name}()"),
             };
         }
-        let arg = if self.known_verb().is_some() {
+        let arg = if self.name == "background_job" && !self.subject.is_empty() {
+            &format!("· {}", self.subject)
+        } else if self.known_verb().is_some() {
             self.subject
         } else if self.subject.is_empty() {
             self.name
@@ -216,6 +219,7 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
     let mut edited: Vec<&str> = Vec::new();
     let (
         mut commands,
+        mut jobs,
         mut reads,
         mut searches,
         mut fetches,
@@ -223,7 +227,7 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
         mut other,
         mut failed,
         mut cancelled,
-    ) = (0, 0, 0, 0, 0, 0, 0, 0);
+    ) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
     for t in calls {
         if t.state == ToolState::Cancelled {
             cancelled += 1;
@@ -234,6 +238,7 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
         }
         match t.name {
             "bash" => commands += 1,
+            "background_job" => jobs += 1,
             "write" | "edit" => {
                 let file = if t.subject.is_empty() {
                     t.id
@@ -262,6 +267,13 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
     add(reads, "read", "file", "files");
     add(searches, "searched", "time", "times");
     add(fetches, "fetched", "page", "pages");
+    if jobs > 0 {
+        parts.push(plural(
+            jobs,
+            "background job action",
+            "background job actions",
+        ));
+    }
     if todos > 0 {
         parts.push("updated todos".to_owned());
     }

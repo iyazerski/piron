@@ -8,7 +8,7 @@ use piron_pi::Pi;
 #[derive(Debug)]
 pub(super) enum Prompt<'a> {
     User(&'a str, Vec<Attachment>),
-    Job(&'a str),
+    Job(&'a jobs::Continuation),
 }
 
 impl Engine {

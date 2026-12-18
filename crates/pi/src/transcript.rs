@@ -1019,8 +1019,12 @@ struct Block {
     arguments: Option<Arguments>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct Arguments {
+    #[serde(default, deserialize_with = "string_argument")]
+    action: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
+    id: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
     path: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
@@ -1472,6 +1476,11 @@ fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
         // File subjects are also open targets; only presentation may shorten them.
         "read" | "write" | "edit" => return path.filter(|p| !p.is_empty()).map(str::to_owned),
         "bash" => args.command.as_deref()?,
+        "background_job" => match args.action.as_deref() {
+            Some(action @ ("status" | "cancel")) => &format!("{action} {}", args.id.as_deref()?),
+            Some("list") => "list",
+            _ => args.command.as_deref()?,
+        },
         "ls" => path?,
         "grep" if let Some(path) = path => &format!("{} in {path}", args.pattern.as_deref()?),
         "grep" | "find" => args.pattern.as_deref()?,

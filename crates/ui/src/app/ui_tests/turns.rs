@@ -395,8 +395,8 @@ fn codemode_previews_the_input_and_expands_to_the_script_and_error() {
 }
 
 #[test]
-fn codemode_labels_keep_the_definition_and_nested_command_accessible() {
-    let code = r#"define("verify", async () => sh("cargo test"))"#;
+fn codemode_labels_keep_the_definition_and_nested_job_accessible() {
+    let code = r#"define("verify", async () => tools.background_job({action:"start",title:"Test",command:"cargo test",timeout_seconds:300}))"#;
     let (_rt, mut ui) = message_ui(
         Role::Assistant,
         Part::Tool {
@@ -425,18 +425,19 @@ fn codemode_labels_keep_the_definition_and_nested_command_accessible() {
             state: ToolState::Done,
             calls: vec![crate::data::NestedCall {
                 id: "inner".into(),
-                name: "bash".into(),
+                name: "background_job".into(),
                 subject: Some("cargo test".into()),
                 state: ToolState::Done,
                 error: None,
             }],
         },
     );
-    click_text(&mut ui, "Ran 1 command");
+    click_text(&mut ui, "1 background job action");
     assert!(has_text(&ui.elements(), "· verify()"));
-    assert!(has_text(&ui.elements(), "cargo test"));
+    assert!(has_text(&ui.elements(), "Background"));
+    assert!(has_text(&ui.elements(), "· cargo test"));
     click_text(&mut ui, "Codemode");
-    assert!(!has_text(&ui.elements(), "cargo test"));
+    assert!(!has_text(&ui.elements(), "· cargo test"));
 }
 
 #[test]

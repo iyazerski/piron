@@ -43,7 +43,7 @@ test("changed files opens the selected folded diff, not a matching basename", as
 });
 
 test("Codemode names the helper without hiding its source or nested calls", async () => {
-  const subject = 'define("verify", async () => sh("cargo test"))';
+  const subject = 'define("verify", async () => tools.background_job({action:"start",title:"Test",command:"cargo test",timeout_seconds:300}))';
   const script = { kind: "tool", name: "codemode", state: "done" };
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",
@@ -53,7 +53,7 @@ test("Codemode names the helper without hiding its source or nested calls", asyn
         ids: ["a"], turnChanges: [], queued: [], olderRemaining: 0,
         messages: [{ id: "a", role: "assistant", status: "complete", parts: [
           { ...script, id: "d", helper: { define: "verify" }, subject, calls: [] },
-          { ...script, id: "u", helper: { use: "verify" }, calls: [{ name: "bash", state: "done", subject: "cargo test" }] },
+          { ...script, id: "u", helper: { use: "verify" }, calls: [{ name: "background_job", state: "done", subject: "cargo test" }] },
         ] }],
       });
       const { data } = await openCall(options);
@@ -70,7 +70,8 @@ test("Codemode names the helper without hiding its source or nested calls", asyn
     definition.querySelector("button").click();
     expect(definition.querySelector(".script").textContent).toBe(subject);
     expect(call.querySelector("button").textContent).toBe("Codemode· verify()");
-    expect(call.querySelector(".children .arg").textContent).toBe("cargo test");
+    expect(call.querySelector(".children .verb").textContent).toBe("Background");
+    expect(call.querySelector(".children .arg").textContent).toBe("· cargo test");
   } finally {
     await phone.close();
   }

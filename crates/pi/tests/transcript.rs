@@ -396,14 +396,21 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             {"id": "c1/2", "name": "edit", "status": "ok", "argumentsBytes": 14194},
             {"id": "c1/3", "name": "write", "status": "ok", "argumentsBytes": 45208},
             {"id": "c1/4", "name": "edit", "status": "ok", "argumentsBytes": 9000},
-            {"id": "c1/5", "name": "bash", "status": "ok", "argumentsBytes": 12000}
+            {"id": "c1/5", "name": "bash", "status": "ok", "argumentsBytes": 12000},
+            {"id": "c1/6", "name": "background_job", "status": "ok", "argumentsBytes": 12000},
+            {"id": "c1/7", "name": "background_job", "status": "ok", "argumentsBytes": 12000},
+            {"id": "c1/8", "name": "background_job", "status": "ok", "arguments": {"action":"status", "id":"a"}},
+            {"id": "c1/9", "name": "background_job", "status": "ok", "arguments": {"action":"cancel", "id":"b"}},
+            {"id": "c1/10", "name": "background_job", "status": "ok", "arguments": {"action":"list"}}
         ]},
         "details": {"calls": [
             {"id": "c1/1", "name": "edit", "args": "{\"path\":\"crates/ui/src/app/settings.rs\",\"edits\":[{\"oldText\":\" Account, GuiTool, LinkStatus...", "status": "ok"},
             {"id": "c1/2", "name": "edit", "args": "{\"edits\":[{\"oldText\":\"a\",\"newText\":\"b\"}],\"path\":\"C:\\\\src\\\\lib.rs\",\"extra\":\"...", "status": "ok"},
             {"id": "c1/3", "name": "write", "args": "{\"content\":\"very long body that pushes path out of the preview...", "status": "ok"},
             {"id": "c1/4", "name": "edit", "args": "{\"path\":\"crates/ui/src/app/truncated...", "status": "ok"},
-            {"id": "c1/5", "name": "bash", "args": "{\"command\":\"git diff --stat | tail -n 5\\nprintf 'done'...", "status": "ok"}
+            {"id": "c1/5", "name": "bash", "args": "{\"command\":\"git diff --stat | tail -n 5\\nprintf 'done'...", "status": "ok"},
+            {"id": "c1/6", "name": "background_job", "args": r#"{"action":"start","command":"gh pr checks --watch","on_success":{"resume_chat":"private..."#, "status":"ok"},
+            {"id": "c1/7", "name": "background_job", "args": r#"{"on_success":{"resume_chat":"private..."#, "status":"ok"}
         ]}
     });
     append(
@@ -434,6 +441,11 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             None,
             None,
             Some("git diff --stat | tail -n 5 printf 'done'..."),
+            Some("gh pr checks --watch"),
+            None,
+            Some("status a"),
+            Some("cancel b"),
+            Some("list"),
         ]
     );
 }
@@ -861,7 +873,10 @@ fn tool_subjects_keep_whole_commands_with_line_breaks_up_to_a_cap() {
                 Some("u1"),
                 json!({
                     "role": "assistant", "stopReason": "toolUse", "timestamp": 2,
-                    "content": [bash("c1", &format!("  {long}\n")), bash("c2", &huge)],
+                    "content": [bash("c1", &format!("  {long}\n")), bash("c2", &huge),
+                        {"type":"toolCall","id":"c3","name":"background_job","arguments":{
+                            "action":"start","title":"Test","command":"cargo test","on_failure":{"command":"echo failed"}
+                        }}],
                 }),
             ),
         ],
@@ -880,4 +895,5 @@ fn tool_subjects_keep_whole_commands_with_line_breaks_up_to_a_cap() {
     assert_eq!(subjects[0], long.trim_end());
     assert_eq!(subjects[1].chars().count(), 4001);
     assert!(subjects[1].ends_with('…'));
+    assert_eq!(subjects[2], "cargo test");
 }

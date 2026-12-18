@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use super::send::Prompt;
-use super::{Chat, Delivery, Engine};
+use super::{Chat, Delivery, Engine, jobs};
 use crate::attachments::Attachment;
 use piron_pi::skills;
 
@@ -207,7 +207,7 @@ impl Engine {
         result
     }
 
-    pub(super) fn resume_job(&self, id: &str, stops: u64, message: String) {
+    pub(super) fn resume_job(&self, id: &str, stops: u64, message: jobs::Continuation) {
         {
             let mut state = self.state();
             if state.stopping {

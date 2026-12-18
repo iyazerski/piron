@@ -86,7 +86,8 @@ export function messageRenderer({ chatUrl, openImage, isWorking }) {
 }
 
 const TOOL_VIEW = {
-  bash: ["Run", "terminal"], read: ["Read", "read"], write: ["Write", "edit"], edit: ["Edit", "edit"],
+  bash: ["Run", "terminal"], background_job: ["Background", "terminal"],
+  read: ["Read", "read"], write: ["Write", "edit"], edit: ["Edit", "edit"],
   grep: ["Search", "search"], find: ["Glob", "search"], ls: ["List", "read"],
 };
 const FILE_TOOLS = new Set(["read", "write", "edit"]);
@@ -110,12 +111,13 @@ function toolSummary(tools) {
   const scripts = tools.filter(t => t.name === "codemode").length;
   tools = tools.flatMap(t => t.calls?.length ? t.calls : t.name === "codemode" ? [] : [t]);
   if (!tools.length && scripts) return `Ran ${plural(scripts, "script", "scripts")}`;
-  let commands = 0, reads = 0, searches = 0, fetches = 0, todos = 0, other = 0, failed = 0, cancelled = 0;
+  let commands = 0, jobs = 0, reads = 0, searches = 0, fetches = 0, todos = 0, other = 0, failed = 0, cancelled = 0;
   const edited = new Set();
   for (const t of tools) {
     if (t.state === "cancelled") { cancelled++; continue; }
     if (t.state === "failed") failed++;
     if (t.name === "bash") commands++;
+    else if (t.name === "background_job") jobs++;
     else if (t.name === "write" || t.name === "edit") edited.add(t.subject || t.id);
     else if (t.name === "read") reads++;
     else if (t.name === "grep" || t.name === "find" || t.name === "ls") searches++;
@@ -129,6 +131,7 @@ function toolSummary(tools) {
   if (reads) parts.push(`read ${plural(reads, "file", "files")}`);
   if (searches) parts.push(`searched ${plural(searches, "time", "times")}`);
   if (fetches) parts.push(`fetched ${plural(fetches, "page", "pages")}`);
+  if (jobs) parts.push(plural(jobs, "background job action", "background job actions"));
   if (todos) parts.push("updated todos");
   if (other) parts.push(`called ${plural(other, "tool", "tools")}`);
   if (failed) parts.push(`${failed} failed`);
@@ -143,7 +146,8 @@ function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
     icon("chevDown", "chev"), h("span", { class: "sum" }, toolSummary(tools)));
   const toolRow = t => {
     const [verb, iconName] = TOOL_VIEW[t.name] || ["Tool", "tool"];
-    const arg = TOOL_VIEW[t.name] ? t.subject || "" : [t.name, t.subject].filter(Boolean).join(" · ");
+    const arg = t.name === "background_job" && t.subject ? `· ${t.subject}`
+      : TOOL_VIEW[t.name] ? t.subject || "" : [t.name, t.subject].filter(Boolean).join(" · ");
     const subject = FILE_TOOLS.has(t.name) && t.subject ? fileBadge(t.subject) : h("span", { class: "arg" }, arg.replace(/\s+/g, " "));
     return h("div", { class: `item ${STATE_CLASS[t.state] || ""}`, "aria-label": `${verb} ${arg} · ${t.state}` },
       h("span", { class: "lead" }, t.state === "running" ? glyph("pulse") : icon(iconName)),

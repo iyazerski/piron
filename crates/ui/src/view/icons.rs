@@ -268,7 +268,7 @@ pub fn pr_host(url: &str) -> &'static Icon {
 
 pub fn tool(name: &str) -> &'static Icon {
     match name {
-        "bash" => &TERMINAL,
+        "bash" | "background_job" => &TERMINAL,
         "read" | "ls" => &READ,
         "write" | "edit" => &EDIT,
         "grep" | "find" => &SEARCH,

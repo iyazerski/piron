@@ -9,7 +9,7 @@ function searchDirs(): string[] {
 	return envPath.includes(binDir) ? envPath : [binDir, ...envPath];
 }
 
-export function hasCommand(name: string, dirs: readonly string[] = searchDirs()): boolean {
+function hasCommand(name: string, dirs: readonly string[]): boolean {
 	for (const dir of dirs) {
 		const candidate = path.join(dir, name);
 		try {
@@ -108,17 +108,20 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 
 		// pi already inlines direct tools when its own "only" mode is on.
 		if (pi.getSettings().codemode?.mode !== "only") {
-			const direct = tools.filter(({ name, exposure }) => exposure === "direct" && active.includes(name) && !(shell && name === "bash"));
-			if (direct.length) lines.push(`- Available via \`await tools.<name>(args)\`: ${direct.map(({ name }) => name).join(", ")}.`);
-			if (["read", "edit", "write"].every((name) => active.includes(name))) {
-				lines.push("- Prefer `tools.read({path})`, `tools.edit({path, edits: [{oldText, newText}]})` and `tools.write({path, content})` over shell commands for files. Show image files with `image(await tools.read({path}))`.");
+			const files = ["read", "edit", "write"];
+			const hasFiles = files.every((name) => active.includes(name));
+			if (hasFiles) {
+				lines.push("- Files: `tools.read({path})`, `tools.edit({path, edits: [{oldText, newText}]})`, `tools.write({path, content})`. Show images with `image(await tools.read({path}))`.");
 			}
+			const other = tools.filter(({ name, exposure }) => exposure === "direct" && active.includes(name)
+				&& name !== "background_job" && !(shell && name === "bash") && !(hasFiles && files.includes(name)));
+			if (other.length) lines.push(`- Other tools (inspect with \`await api(...)\`): ${other.map(({ name }) => name).join(", ")}.`);
 		}
 		if (shell) {
 			examples ??= shellExamples();
 			lines.push(`- \`return await sh("pwd")\`: \`sh(command, timeoutSeconds?)\` runs fresh Bash (${examples}), returns text and throws on nonzero exit (\`error.exit_code\`, \`error.output\`).`);
 		}
-		if (active.includes("background_job")) lines.push("- Use `tools.background_job` for CI watches and long waits.");
+		if (active.includes("background_job")) lines.push('- For CI watches and long waits: `return await tools.background_job({action: "start", title, command, timeout_seconds})`. See `await api("background_job")` for hooks and status.');
 		const web = webToolsBullet(new Set(tools.filter((tool) => tool.exposure === "deferred").map((tool) => tool.name)));
 		if (web) lines.push(web);
 		if (options.sections.tool_guidance) lines.push(options.sections.tool_guidance);

@@ -35,7 +35,6 @@ pub fn view(page: &ChatPage, k: &Kit) -> Option<El> {
                 .build(k),
         );
     }
-    let accent = k.c.text_accent;
     let hover = k.c.layer_01;
     let mut list = col().w_full();
     for (i, message) in chat.queued.iter().enumerate() {
@@ -98,15 +97,6 @@ pub fn view(page: &ChatPage, k: &Kit) -> Option<El> {
                         .corners([0.0, 7.0, 7.0, 0.0])
                         .fill(hover)
                         .child(
-                            Button::new("Steer")
-                                .variant(ButtonVariant::Ghost)
-                                .control_size(ControlSize::Small)
-                                .label_with(move |font, _| text("Steer").font(font).color(accent))
-                                .help("Send now to the agent")
-                                .on_press(move |s: &mut State| s.steer_queued(&steer_id))
-                                .build(k),
-                        )
-                        .child(
                             IconButton::new(&icons::EDIT)
                                 .variant(IconButtonVariant::GhostMuted)
                                 .label("Edit queued message")
@@ -120,6 +110,13 @@ pub fn view(page: &ChatPage, k: &Kit) -> Option<El> {
                                 .variant(IconButtonVariant::GhostDanger)
                                 .label("Delete queued message")
                                 .on_press(move |s: &mut State| s.delete_queued(&delete_id))
+                                .build(k),
+                        )
+                        .child(
+                            IconButton::new(&icons::SEND)
+                                .variant(IconButtonVariant::GhostMuted)
+                                .help("Send queued message now")
+                                .on_press(move |s: &mut State| s.steer_queued(&steer_id))
                                 .build(k),
                         ),
                 ),

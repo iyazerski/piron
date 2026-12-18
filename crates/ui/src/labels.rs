@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use crate::data::{NestedCall, QuotaWindow, ScriptHelper, ToolState};
+use crate::data::{NestedCall, QuotaWindow, ToolState};
 
 pub fn ago(when: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let s = (now - when).num_seconds().max(0);
@@ -94,7 +94,6 @@ pub fn tone_index(path: &str) -> usize {
 pub struct ToolCall<'a> {
     pub id: &'a str,
     pub name: &'a str,
-    pub helper: Option<&'a ScriptHelper>,
     pub subject: &'a str,
     pub error: Option<&'a str>,
     pub state: ToolState,
@@ -106,7 +105,6 @@ impl<'a> From<&'a NestedCall> for ToolCall<'a> {
         Self {
             id: &call.id,
             name: &call.name,
-            helper: None,
             subject: call.subject.as_deref().unwrap_or_default(),
             error: None,
             state: call.state,
@@ -120,7 +118,6 @@ impl ToolCall<'_> {
         match self.name {
             "bash" => Some("Run"),
             "background_job" => Some("Background"),
-            "codemode" if matches!(self.helper, Some(ScriptHelper::Define(_))) => Some("Define"),
             "codemode" => Some("Codemode"),
             "read" => Some("Read"),
             "write" => Some("Write"),
@@ -137,12 +134,6 @@ impl ToolCall<'_> {
     }
 
     pub fn preview(&self) -> String {
-        if let Some(helper) = self.helper {
-            return match helper {
-                ScriptHelper::Define(name) => format!("{name}()"),
-                ScriptHelper::Use(name) => format!("· {name}()"),
-            };
-        }
         let arg = if self.name == "background_job" && !self.subject.is_empty() {
             &format!("· {}", self.subject)
         } else if self.known_verb().is_some() {
@@ -152,7 +143,20 @@ impl ToolCall<'_> {
         } else {
             &format!("{} · {}", self.name, self.subject)
         };
-        piron_prompt::one_line(arg, 300).unwrap_or_default()
+        let preview = piron_prompt::one_line(arg, 300).unwrap_or_default();
+        // Helper code belongs in the expanded script, not the row title.
+        if self.name == "codemode"
+            && preview.match_indices('(').any(|(i, _)| {
+                let name = preview[..i]
+                    .trim_end()
+                    .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next();
+                matches!(name, Some("define" | "use"))
+            })
+        {
+            return String::new();
+        }
+        preview
     }
 
     pub fn on_file(&self) -> bool {
@@ -323,7 +327,6 @@ mod tests {
         let mut script = ToolCall {
             id: "script",
             name: "codemode",
-            helper: None,
             subject: "",
             error: None,
             state: ToolState::Done,

@@ -121,18 +121,7 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
             .color(tint)
             .group_color(hover)
     };
-    let mut subject = row().center_y().gap(6.0).min_w(0.0);
-    if tool.helper.is_some() {
-        subject = subject.child(
-            text(tool.preview())
-                .font(rail_text(k))
-                .color(tint)
-                .group_color(hover)
-                .truncate()
-                .min_w(0.0),
-        );
-    }
-    subject = subject.child(chevron(k, open));
+    let mut subject = row().center_y().gap(6.0).child(chevron(k, open));
     if tool.name != "codemode" {
         subject = subject.child(
             text(format!("{} calls", tool.calls.len()))
@@ -142,7 +131,7 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
         );
     }
     let title = if tool.name == "codemode" {
-        tool.verb()
+        "Codemode"
     } else {
         tool.name
     };
@@ -270,16 +259,21 @@ fn tool_row(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: bo
         return rail_row(k, last, lead, tool.verb(), tint, None, subject).key(anchor);
     }
     // The row is cut to its width anyway, so don't shape the rest of a long command.
-    let subject = text(tool.preview())
-        .font(rail_text(k))
-        .color(tint)
-        .truncate()
-        .min_w(0.0);
+    let preview = tool.preview();
+    let open = is_open(page, &key, false);
+    let subject = if preview.is_empty() && !tool.subject.is_empty() {
+        chevron(k, open)
+    } else {
+        text(preview)
+            .font(rail_text(k))
+            .color(tint)
+            .truncate()
+            .min_w(0.0)
+    };
     if tool.subject.is_empty() && tool.error.is_none() {
         return rail_row(k, last, lead, tool.verb(), tint, None, subject).key(anchor);
     }
     let hover = if failed { tint } else { k.c.text_base };
-    let open = is_open(page, &key, false);
     let line = rail_row(
         k,
         last && !open,

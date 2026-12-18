@@ -42,7 +42,7 @@ test("changed files opens the selected folded diff, not a matching basename", as
   }
 });
 
-test("Codemode names the helper without hiding its source or nested calls", async () => {
+test("Codemode keeps helper code out of headers and shows nested calls", async () => {
   const subject = 'define("verify", async () => tools.background_job({action:"start",title:"Test",command:"cargo test",timeout_seconds:300}))';
   const script = { kind: "tool", name: "codemode", state: "done" };
   const phone = await mountPhone({
@@ -52,8 +52,9 @@ test("Codemode names the helper without hiding its source or nested calls", asyn
         reset: true, chat: { id: "test", name: "Tools", cwd: "/tmp", status: "idle" },
         ids: ["a"], turnChanges: [], queued: [], olderRemaining: 0,
         messages: [{ id: "a", role: "assistant", status: "complete", parts: [
-          { ...script, id: "d", helper: { define: "verify" }, subject, calls: [] },
-          { ...script, id: "u", helper: { use: "verify" }, calls: [{ name: "background_job", state: "done", subject: "cargo test" }] },
+          { ...script, id: "d", subject, calls: [] },
+          { ...script, id: "list", subject: "return use()", calls: [] },
+          { ...script, id: "u", calls: [{ name: "background_job", state: "done", subject: "cargo test" }] },
         ] }],
       });
       const { data } = await openCall(options);
@@ -65,11 +66,12 @@ test("Codemode names the helper without hiding its source or nested calls", asyn
     const { document } = phone;
     await phone.waitFor(() => document.querySelector(".tools"));
     document.querySelector(".tools > button").click();
-    const [definition, call] = document.querySelectorAll(".tools .nested");
-    expect(definition.querySelector("button").textContent).toBe("Defineverify()");
+    const [definition, list, call] = document.querySelectorAll(".tools .nested");
+    expect(definition.querySelector("button").textContent).toBe("Codemode");
     definition.querySelector("button").click();
     expect(definition.querySelector(".script").textContent).toBe(subject);
-    expect(call.querySelector("button").textContent).toBe("Codemode· verify()");
+    expect(list.querySelector("button").textContent).toBe("Codemode");
+    expect(call.querySelector("button").textContent).toBe("Codemode");
     expect(call.querySelector(".children .verb").textContent).toBe("Background");
     expect(call.querySelector(".children .arg").textContent).toBe("· cargo test");
   } finally {

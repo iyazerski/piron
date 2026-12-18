@@ -158,16 +158,15 @@ function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
     const script = !t.calls?.length;
     const key = `${t.id}#${script ? "script" : "calls"}`;
     const nested = h("div", { class: `nested${isOpen(key, !script) ? " open" : ""}` });
-    const label = t.helper?.define ? "Define" : t.name === "codemode" ? "Codemode" : t.name;
-    const preview = t.helper?.define ? `${t.helper.define}()`
-      : t.helper?.use ? `· ${t.helper.use}()` : script ? t.subject?.replace(/\s+/g, " ") : null;
+    const label = t.name === "codemode" ? "Codemode" : t.name;
+    const preview = script && !/\b(?:define|use)\s*\(/.test(t.subject) && t.subject?.replace(/\s+/g, " ");
     const head = h("button", { class: `item ${STATE_CLASS[t.state] || ""}`, onclick: () => {
       nested.classList.toggle("open");
       toggleCall(key, nested.classList.contains("open"));
       haptic(4);
     } }, h("span", { class: "lead" }, t.state === "running" ? glyph("pulse") : icon("tool")),
     h("span", { class: "verb" }, label),
-    preview && h("span", { class: "arg" }, preview), !script && icon("chevDown", "chev"));
+    preview ? h("span", { class: "arg" }, preview) : icon("chevDown", "chev"));
     const children = script ? [
       h("div", { class: "script" }, t.subject),
       t.error && h("div", { class: "script err" }, t.error),

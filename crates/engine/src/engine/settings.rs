@@ -1,4 +1,3 @@
-use std::num::NonZeroU32;
 use std::sync::MutexGuard;
 
 use anyhow::{Context, Result, bail};
@@ -26,8 +25,10 @@ impl Engine {
         self.settings_guard().clone()
     }
 
-    pub(crate) fn context_window_limit(&self) -> Option<NonZeroU32> {
-        self.settings_guard().context_window_limit
+    pub(crate) fn context_window_limit(&self) -> Option<u64> {
+        self.settings_guard()
+            .context_window_limit
+            .map(|limit| u64::from(limit.get()))
     }
 
     pub fn agent_tool_context(&self) -> Installation {

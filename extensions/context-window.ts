@@ -32,7 +32,7 @@ export function installContextWindow(pi: ExtensionAPI) {
 		}
 	}
 
-	async function refresh(ctx: ExtensionContext) {
+	async function refresh(ctx: ExtensionContext, startup = false) {
 		// A chat's pi can outlive a settings change. Input runs before pi checks compaction.
 		const previous = limit;
 		if (settings) {
@@ -45,10 +45,11 @@ export function installContextWindow(pi: ExtensionAPI) {
 				if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error("Reading Piron settings:", error);
 			}
 		}
-		apply(ctx, previous !== limit);
+		apply(ctx, startup || previous !== limit);
 	}
 
-	pi.on("session_start", (_, ctx) => apply(ctx, true));
+	// A child can inherit an older limit from a long-lived chat.
+	pi.on("session_start", (_, ctx) => refresh(ctx, true));
 	pi.on("model_select", (_, ctx) => refresh(ctx));
 	pi.on("input", (_, ctx) => refresh(ctx));
 	// Tool continuations skip input. pi checks for compaction just after turn_end.

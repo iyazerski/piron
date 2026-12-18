@@ -79,7 +79,7 @@ impl Engine {
         // pi can still report the previous window until the next prompt. Saved chats
         // need only the configured limit, even if the model is no longer available.
         if let Some(limit) = self.context_window_limit() {
-            composer.context_window = Some(u64::from(limit.get()));
+            composer.context_window = Some(limit);
         } else if let Some(model) = &composer.model {
             match self.0.catalog.available(None).await {
                 Ok(models) => {

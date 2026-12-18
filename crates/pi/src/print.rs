@@ -20,12 +20,10 @@ pub async fn generate(
     if let Some(model) = model {
         command.args(["--model", model]);
     }
-    if let Some(limit) = context_window_limit {
-        command
-            .arg("--extension")
-            .arg(extensions.join("context-window.js"))
-            .env("PIRON_CONTEXT_WINDOW_LIMIT", limit.to_string());
-    }
+    command
+        .arg("--extension")
+        .arg(extensions.join("context-window.js"))
+        .envs([crate::models::context_window_env(context_window_limit)]);
     // Load no tools or user extensions: the sidecar must not act on the supplied text.
     let mut child = command
         .args(["--thinking", "low"])

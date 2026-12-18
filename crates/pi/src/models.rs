@@ -13,6 +13,15 @@ use crate::{Options, Pi};
 
 const FRESH: Duration = Duration::from_mins(10);
 
+/// Chats and sidecars pass the same initial value to the context-window extension.
+/// An empty value clears any override inherited from the parent process.
+pub fn context_window_env(limit: Option<NonZeroU32>) -> (String, String) {
+    (
+        "PIRON_CONTEXT_WINDOW_LIMIT".to_owned(),
+        limit.map(|value| value.to_string()).unwrap_or_default(),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     pub id: String,
@@ -39,11 +48,11 @@ struct Cached {
     at: Instant,
     sources: Sources,
     native: Available,
-    override_models: Option<(NonZeroU32, Available)>,
+    override_models: Option<(u64, Available)>,
 }
 
 impl Cached {
-    fn available(&mut self, limit: Option<NonZeroU32>) -> Available {
+    fn available(&mut self, limit: Option<u64>) -> Available {
         let Some(limit) = limit else {
             return self.native.clone();
         };
@@ -55,7 +64,7 @@ impl Cached {
         // Keep pi's windows intact so clearing the setting doesn't need another pi process.
         let mut available = self.native.clone();
         for model in Arc::make_mut(&mut available.models) {
-            model.context_window = Some(u64::from(limit.get()));
+            model.context_window = Some(limit);
         }
         self.override_models = Some((limit, available.clone()));
         available
@@ -100,7 +109,7 @@ impl Catalog {
         self.files.iter().any(|file| file == path)
     }
 
-    pub async fn available(&self, limit: Option<NonZeroU32>) -> Result<Available> {
+    pub async fn available(&self, limit: Option<u64>) -> Result<Available> {
         let mut cached = self.cached.lock().await;
         let sources = self.sources()?;
         if let Some(saved) = &mut *cached

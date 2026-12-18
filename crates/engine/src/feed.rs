@@ -1,4 +1,3 @@
-use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,7 +67,7 @@ pub struct Feed {
     chat: String,
     thinking: bool,
     first: bool,
-    context_window_limit: Option<NonZeroU32>,
+    context_window_limit: Option<u64>,
     /// Anchor on a persisted message so new messages do not evict the visible page.
     anchor: Option<String>,
     sent: FxHashMap<String, Arc<Message>>,

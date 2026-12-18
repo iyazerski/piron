@@ -334,6 +334,7 @@ async fn chats_are_titled_as_soon_as_they_start() {
         .unwrap();
     let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
     assert_eq!(response["transcript"], "uh fix the um build");
+    assert_eq!(response["contextWindow"], 300_000);
     assert_eq!(response["model"], "deep");
     assert_eq!(response["thinking"], "low");
     let blank = tool(&engine, "polish_dictation", json!({"text": " "})).await;
@@ -405,8 +406,15 @@ async fn chats_are_titled_as_soon_as_they_start() {
         written.contains("Piron.app") && written.contains("--hidden"),
         "{written}"
     );
-    tool(&engine, "set_settings", picked).await.unwrap();
+    let mut cleared = picked;
+    cleared["contextWindowLimit"] = Value::Null;
+    tool(&engine, "set_settings", cleared).await.unwrap();
     assert!(!item.exists());
+    let polished = tool(&engine, "polish_dictation", json!({"text": "test"}))
+        .await
+        .unwrap();
+    let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
+    assert_eq!(response["contextWindow"], 100_000);
     engine.shutdown().await.unwrap();
 }
 

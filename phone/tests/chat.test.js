@@ -138,7 +138,7 @@ test("disabled dictation keeps the mic visible without requesting permission", a
       if (path.startsWith("/api/watch/")) return new Promise(() => {});
       const { data, request } = await openCall(options);
       return reply(data, request.tool === "start_dictation"
-        ? { error: "Enable Dictation in Settings → General on your Mac first." } : { ok: {} });
+        ? { error: "Enable Dictation in Settings → General on your computer first." } : { ok: {} });
     },
   });
   try {

@@ -4,25 +4,14 @@ use tokio::sync::mpsc;
 
 use crate::client::Client;
 
-#[cfg(target_os = "macos")]
 mod speech;
 
-#[cfg(target_os = "macos")]
 pub use speech::{Listening, authorize};
 
-pub const AVAILABLE: bool = cfg!(target_os = "macos");
-pub const COMING_SOON: &str = "Dictation is coming soon to Windows and Linux.";
-
-type Allowed = Result<(), String>;
-
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only macOS captures audio")
-)]
 pub enum Frame {
     Samples(Vec<u8>),
     Finish(u32),
-    Overrun,
+    Failed(String),
 }
 
 /// The audio tap never waits for the engine. Only explicit Stop commits a transcript.
@@ -44,7 +33,7 @@ pub async fn upload(
                     None
                 }
                 Frame::Finish(rate) => Some(rate),
-                Frame::Overrun => return Err("Couldn't keep up with microphone input".into()),
+                Frame::Failed(why) => return Err(why),
             };
             if !audio.is_empty() {
                 client.call("dictation_audio", json!({
@@ -85,25 +74,4 @@ pub fn join(before: &str, after: &str) -> String {
         (before, "") => before.to_owned(),
         (before, after) => format!("{before} {after}"),
     }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub enum Listening {}
-
-#[cfg(not(target_os = "macos"))]
-impl Listening {
-    pub fn start(
-        _frames: mpsc::Sender<Frame>,
-        _level: impl Fn(f32) + Send + Sync + 'static,
-    ) -> Result<Self, String> {
-        Err(COMING_SOON.to_owned())
-    }
-    pub fn stop(self) {
-        match self {}
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn authorize(done: impl FnOnce(Allowed) + Send + 'static) {
-    done(Err(COMING_SOON.to_owned()));
 }

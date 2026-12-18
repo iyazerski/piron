@@ -65,7 +65,7 @@ esac
         grace: Duration::from_secs(2),
         home: dir.to_owned(),
         app: Some(dir.join("Piron.app")),
-        speech: Some(dir.join("sten")),
+        speech: dir.join("sten"),
         extensions,
         secrets: SecretStore::File,
         gh,

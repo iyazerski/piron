@@ -47,8 +47,9 @@ fn dictation_note_points_to_the_microphone_and_opens_general_settings() {
         settle(&mut ui);
         let composer = by_key(&ui.elements(), "composer-box").unwrap().rect;
         ui.update(|s, _| {
-            s.chat_mut().unwrap().voice =
-                Voice::Note("Enable Dictation in Settings → General on your Mac first.".into());
+            s.chat_mut().unwrap().voice = Voice::Note(
+                "Enable Dictation in Settings → General on your computer first.".into(),
+            );
         });
         settle(&mut ui);
         let elements = ui.elements();

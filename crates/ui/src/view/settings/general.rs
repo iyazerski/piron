@@ -4,7 +4,6 @@ use rune_kit::{Kit, SegmentedControl, ShortcutRecorder, Switch, shortcut_error_m
 use super::{CONTROL, section, setting_row, wide_row};
 use crate::app::{SettingsPage, State};
 use crate::data::SendBehavior;
-use crate::dictation;
 use crate::prefs::{Accent, TextSize};
 use crate::view::theme;
 
@@ -184,21 +183,33 @@ fn shortcut_conflict(s: &State, page: &SettingsPage) -> bool {
 fn dictation_row(page: &SettingsPage, k: &Kit) -> El {
     use crate::data::DictationStatus;
 
-    let enabled = dictation::AVAILABLE && page.settings.as_ref().is_some_and(|s| s.dictation);
+    let (size, requirement) = if cfg!(target_os = "macos") {
+        ("556 MB", "Requires macOS 14 or newer.")
+    } else if cfg!(windows) {
+        ("508 MB", "Requires x64 WSL with glibc 2.38 or newer.")
+    } else {
+        ("508 MB", "Requires x64 Linux with glibc 2.38 or newer.")
+    };
+    let enabled = page.settings.as_ref().is_some_and(|s| s.dictation);
     let status = enabled.then_some(page.dictation.as_ref()).flatten();
     let description = match status {
-        _ if !dictation::AVAILABLE => dictation::COMING_SOON.to_owned(),
-        Some(DictationStatus::Ready) => "Transcribes speech from this Mac and your phone locally. Turning this off keeps the shared model.".to_owned(),
-        Some(DictationStatus::Failed(why)) => format!("{why}. Turn off and on to retry."),
+        Some(DictationStatus::Ready) => {
+            "Transcribes speech from your microphone or phone locally. Turning this off keeps the shared model."
+                .to_owned()
+        }
+        Some(DictationStatus::Failed(why)) => format!("{why}. {requirement} Turn off and on to retry."),
         Some(DictationStatus::Downloading(100)) => "Verifying and installing Ribbon…".to_owned(),
-        Some(DictationStatus::Downloading(percent)) => format!("Downloading Ribbon… {percent}% of 556 MB"),
+        Some(DictationStatus::Downloading(percent)) => {
+            format!("Downloading Ribbon… {percent}% of {size}")
+        }
         _ if enabled => "Preparing dictation…".to_owned(),
-        _ => "Transcribe speech from this Mac and your phone locally. Downloads Ribbon 1 Clean (~556 MB) if needed. Requires macOS 14 or newer.".to_owned(),
+        _ => format!(
+            "Transcribe speech from your microphone or phone locally. Downloads Ribbon 1 Clean (~{size}) if needed. {requirement}"
+        ),
     };
     let toggle = Switch::new(enabled)
         .hide_label()
         .label("Dictation")
-        .disabled(!dictation::AVAILABLE)
         .on_toggle(move |s: &mut State| {
             #[cfg(target_os = "macos")]
             if !enabled && !objc2::available!(macos = 14.0) {

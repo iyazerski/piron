@@ -47,9 +47,9 @@ anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 axum-extra = { version = "0.12", default-features = false, features = ["cookie", "typed-header"] }
 base64 = "0.23"
-block2 = "0.6"
 clap = { version = "4", features = ["derive", "env"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+cpal = "0.18"
 freedesktop-icons = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
@@ -72,7 +72,6 @@ piron-relay-proto = { path = "crates/relay-proto" }
 piron-ui = { path = "crates/ui" }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSGraphicsContext", "NSBitmapImageRep", "objc2-core-graphics"] }
-objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "block2", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioNode", "AVAudioTime", "AVAudioTypes"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFString", "std"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes", "std"] }
 objc2-core-services = { version = "0.3", default-features = false, features = ["FSEvents", "dispatch2", "std"] }

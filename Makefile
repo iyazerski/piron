@@ -24,7 +24,7 @@ extensions:
 	cd extensions && bun install --frozen-lockfile && bun run build "$(CURDIR)/target/pi"
 
 engine: extensions
-	if [ "$(uname)" = Darwin ]; then scripts/sten.sh; fi
+	scripts/sten.sh
 	PIRON_DIR="$(CURDIR)/target/dev" cargo run --locked -- engine
 
 app: extensions

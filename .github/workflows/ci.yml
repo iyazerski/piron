@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -114,6 +114,7 @@ jobs:
         run: |
           cargo build --no-default-features --locked -p piron
           cargo clippy --no-default-features --locked -p piron -- -D warnings
+          scripts/sten.sh
           sh scripts/test-wsl-install.sh target/debug/piron
 
   macos:

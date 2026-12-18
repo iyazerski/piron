@@ -24,7 +24,7 @@ const MAX_TERMS: usize = 64;
 const MAX_MANIFEST: u64 = 256 * 1024;
 
 const EXPIRED: &str = "This dictation has ended. Try recording again.";
-const DISABLED: &str = "Enable Dictation in Settings → General on your Mac first.";
+const DISABLED: &str = "Enable Dictation in Settings → General on your computer first.";
 
 #[derive(Debug, Default)]
 pub(super) struct Dictation(Mutex<Option<Service>>);
@@ -79,11 +79,7 @@ impl Engine {
             let (updates, status) = watch::channel(Status::Downloading(0));
             let (commands, requests) = mpsc::channel(4);
             let task = tokio::spawn(async move {
-                if let Some(binary) = binary {
-                    worker::serve(&binary, updates, requests).await;
-                } else {
-                    updates.send_replace(Status::Failed("Dictation requires a Mac".into()));
-                }
+                worker::serve(&binary, updates, requests).await;
             });
             Service {
                 task,
@@ -178,7 +174,7 @@ impl Engine {
         );
         recording.audio.extend_from_slice(&bytes);
         recording.sequence += 1;
-        // One queued warm-up is enough. Never crowd out a finish while Core ML loads.
+        // One queued warm-up is enough. Never crowd out a finish while Ribbon loads.
         if service.commands.capacity() == service.commands.max_capacity() {
             let _ = service.commands.try_send(CommandMessage::Warm);
         }

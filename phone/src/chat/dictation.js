@@ -1,78 +1,86 @@
 import { call } from "../data/transport.js";
 
-// Send AAC fragments in order while recording. A fragment is not a standalone audio file.
 export function record(mac, target, show) {
-  let recorder, stream, session, limit;
+  let stop, session, sequence = 0, pending = Promise.resolve();
   const control = {
     cancelled: false,
-    stop() {
-      if (recorder?.state === "recording") recorder.stop();
-      stream?.getTracks().forEach(track => track.stop());
-    },
+    stop() { stop?.(); stop = null; },
     abort() { this.cancelled = true; this.stop(); },
   };
 
-  async function run() {
-    let sequence = 0;
-    async function send(bytes) {
-      for (let offset = 0; offset < bytes.length; offset += 256 * 1024) {
-        if (control.cancelled) return;
-        const data = bytes.subarray(offset, offset + 256 * 1024).toBase64();
-        await call(mac, "dictation_audio", { session, sequence, data });
-        sequence++;
-      }
+  async function capture() {
+    if (!window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("This browser doesn't support microphone recording.");
     }
 
+    // Avoid call processing and lossy MediaRecorder codecs. Sten uses 16 kHz mono PCM.
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    let context, limit;
+    try {
+      if (control.cancelled) return;
+      context = new window.AudioContext({ sampleRate: 16000 });
+      let source;
+      try {
+        source = context.createMediaStreamSource(stream);
+      } catch (e) {
+        // Before Firefox 148, the graph must run at the microphone's native rate.
+        if (e.name !== "NotSupportedError") throw e;
+        await context.close();
+        context = new window.AudioContext();
+        source = context.createMediaStreamSource(stream);
+      }
+
+      const stopped = Promise.withResolvers();
+      stop = stopped.resolve;
+      const ready = Promise.all([context.resume(), context.audioWorklet.addModule("/chat/pcm.js")]);
+      await Promise.race([ready, stopped.promise]);
+      if (control.cancelled) return;
+      const recorder = new window.AudioWorkletNode(context, "pcm-recorder", {
+        channelCount: 1, channelCountMode: "explicit", numberOfOutputs: 0,
+      });
+
+      recorder.port.onmessage = ({ data: samples }) => {
+        if (!samples) return stopped.resolve();
+        if (!samples.length || control.cancelled) return;
+        pending = pending.then(async () => {
+          if (control.cancelled) return;
+          const data = new Uint8Array(samples.buffer).toBase64();
+          await call(mac, "dictation_audio", { session, sequence, data });
+          sequence++;
+        });
+        pending.catch(stopped.reject);
+      };
+      recorder.onprocessorerror = () => stopped.reject(new Error("Recording failed."));
+      stop = () => {
+        if (control.cancelled) return stopped.resolve();
+        clearTimeout(limit);
+        recorder.port.postMessage("stop");
+        limit = setTimeout(() => stopped.reject(new Error("Recording interrupted.")), 2000);
+      };
+      stream.getAudioTracks()[0].onended = control.stop;
+      source.connect(recorder);
+      limit = setTimeout(control.stop, 299000);
+      show("recording");
+      await stopped.promise;
+      return context.sampleRate;
+    } finally {
+      stop = null;
+      clearTimeout(limit);
+      stream.getTracks().forEach(track => track.stop());
+      context?.close();
+    }
+  }
+
+  async function run() {
     // Ask before prompting for microphone permission. A linked phone cannot enable dictation.
     session = await call(mac, "start_dictation", target);
     if (control.cancelled) return;
-    if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error("This browser doesn't support microphone recording.");
-    }
-    const mp4 = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4"].find(type => window.MediaRecorder.isTypeSupported(type));
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
-    if (control.cancelled) return;
-    const options = { audioBitsPerSecond: 24000 };
-    if (mp4) options.mimeType = mp4;
-    recorder = new window.MediaRecorder(stream, options);
-    const fallback = [];
-    let pending = Promise.resolve(), failure, size = 0;
-    await new Promise((resolve, reject) => {
-      recorder.ondataavailable = ({ data }) => {
-        if (!data.size || control.cancelled || failure) return;
-        size += data.size;
-        if (size > 10 * 1024 * 1024) {
-          failure = new Error("Recording too large.");
-          control.stop();
-        } else if (mp4) {
-          pending = pending.then(async () => {
-            if (!failure && !control.cancelled) await send(new Uint8Array(await data.arrayBuffer()));
-          }).catch(e => { failure = e; control.stop(); });
-        } else {
-          fallback.push(data);
-        }
-      };
-      recorder.onstop = resolve;
-      recorder.onerror = e => reject(e.error || new Error("Recording failed."));
-      recorder.start(2000);
-      limit = setTimeout(() => control.stop(), 299000);
-      show("recording");
-    });
+    const sampleRate = await capture();
     if (control.cancelled) return;
     show("transcribing");
     await pending;
-    if (failure) throw failure;
-
-    // WebM-only browsers decode locally to one 16 kHz PCM channel. Recognition still runs on the Mac.
-    let sampleRate;
-    if (!mp4) {
-      sampleRate = 16000;
-      const decoder = new window.OfflineAudioContext(1, 1, sampleRate);
-      const buffer = await decoder.decodeAudioData(await new Blob(fallback).arrayBuffer());
-      const samples = buffer.getChannelData(0);
-      const pcm = Int16Array.from(samples, s => Math.max(-32768, Math.min(32767, s * 32768)));
-      await send(new Uint8Array(pcm.buffer));
-    }
     if (control.cancelled) return;
     const result = await call(mac, "finish_dictation", { session, sequence, sampleRate });
     session = null;
@@ -80,8 +88,6 @@ export function record(mac, target, show) {
   }
 
   control.result = run().finally(() => {
-    clearTimeout(limit);
-    control.stop();
     if (session) call(mac, "cancel_dictation", { session }).catch(() => {});
   });
   return control;

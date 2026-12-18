@@ -2,8 +2,8 @@
 # Build the pinned worker without downloading any speech model.
 set -euo pipefail
 
-rev=24acf8bebe4c30ad311aa937020aa337760ca505
-sha=15a7e614c08fae6b6a8c0abd960b75155f3e9baf7bfb01d5e2e4d9418f6bcbcc
+rev=a1d7c6e0bbea65c47b9acb877ea8cde256900567
+sha=0d14d1a28bc8104dadbc0baed1b13ac231a13d4a192a6838eaf0b85390d16f75
 dest="target/quill-$rev"
 if [[ ! -x "$dest/quill-speech" ]]; then
   mkdir -p target

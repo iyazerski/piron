@@ -134,7 +134,6 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
                 Part::Tool {
                     id: "t1".into(),
                     name: "read".into(),
-                    helper: None,
                     subject: Some("a.rs".into()),
                     error: None,
                     state: ToolState::Done,
@@ -146,7 +145,6 @@ fn reasoning_rows_expand_and_collapse_smoothly_without_jumping_the_icon() {
                 Part::Tool {
                     id: "t2".into(),
                     name: "edit".into(),
-                    helper: None,
                     subject: Some("b.rs".into()),
                     error: None,
                     state: ToolState::Done,
@@ -344,7 +342,6 @@ fn clicking_a_tool_call_shows_the_whole_command() {
         Part::Tool {
             id: "t1".into(),
             name: "bash".into(),
-            helper: None,
             subject: Some(command.into()),
             error: None,
             state: ToolState::Done,
@@ -377,7 +374,6 @@ fn codemode_previews_the_input_and_expands_to_the_script_and_error() {
         Part::Tool {
             id: "script".into(),
             name: "codemode".into(),
-            helper: None,
             subject: Some(code.into()),
             error: Some(error.into()),
             state: ToolState::Failed,
@@ -395,14 +391,13 @@ fn codemode_previews_the_input_and_expands_to_the_script_and_error() {
 }
 
 #[test]
-fn codemode_labels_keep_the_definition_and_nested_job_accessible() {
+fn codemode_keeps_helper_code_out_of_headers_and_shows_nested_jobs() {
     let code = r#"define("verify", async () => tools.background_job({action:"start",title:"Test",command:"cargo test",timeout_seconds:300}))"#;
     let (_rt, mut ui) = message_ui(
         Role::Assistant,
         Part::Tool {
             id: "definition".into(),
             name: "codemode".into(),
-            helper: Some(crate::data::ScriptHelper::Define("verify".into())),
             subject: Some(code.into()),
             error: None,
             state: ToolState::Done,
@@ -410,8 +405,8 @@ fn codemode_labels_keep_the_definition_and_nested_job_accessible() {
         },
     );
     click_text(&mut ui, "Ran 1 script");
-    assert!(has_text(&ui.elements(), "verify()"));
-    click_text(&mut ui, "Define");
+    assert!(!has_text(&ui.elements(), code));
+    click_text(&mut ui, "Codemode");
     assert!(has_text(&ui.elements(), code));
 
     let (_rt, mut ui) = message_ui(
@@ -419,7 +414,6 @@ fn codemode_labels_keep_the_definition_and_nested_job_accessible() {
         Part::Tool {
             id: "check".into(),
             name: "codemode".into(),
-            helper: Some(crate::data::ScriptHelper::Use("verify".into())),
             subject: None,
             error: None,
             state: ToolState::Done,
@@ -433,7 +427,7 @@ fn codemode_labels_keep_the_definition_and_nested_job_accessible() {
         },
     );
     click_text(&mut ui, "1 background job action");
-    assert!(has_text(&ui.elements(), "· verify()"));
+    assert!(has_text(&ui.elements(), "Codemode"));
     assert!(has_text(&ui.elements(), "Background"));
     assert!(has_text(&ui.elements(), "· cargo test"));
     click_text(&mut ui, "Codemode");
@@ -447,7 +441,6 @@ fn partial_tool_output_stays_marked_until_the_final_result_arrives() {
         Part::Tool {
             id: "outer".into(),
             name: "agent".into(),
-            helper: None,
             subject: None,
             error: None,
             state: ToolState::Done,

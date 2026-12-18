@@ -87,7 +87,6 @@ fn pieces(parts: &[Part]) -> Vec<Piece<'_>> {
             Part::Tool {
                 id,
                 name,
-                helper,
                 subject,
                 error,
                 state,
@@ -95,7 +94,6 @@ fn pieces(parts: &[Part]) -> Vec<Piece<'_>> {
             } => Step::Tool(ToolCall {
                 id,
                 name,
-                helper: helper.as_ref(),
                 subject: subject.as_deref().unwrap_or_default(),
                 error: error.as_deref(),
                 state: *state,

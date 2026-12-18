@@ -5,6 +5,14 @@ import { fauxAssistantMessage as reply, fauxProvider, fauxToolCall, getCurrentSy
 import codemodeOnly from "../codemode-only.ts";
 import { withTestSession } from "./helpers.ts";
 
+function expectHelpers(prompt: string) {
+	expect(prompt).toContain("read(path, offset?, limit?)");
+	expect(prompt).toContain("edit(path, [[oldText, newText], ...])");
+	expect(prompt).toContain("write(path, content)");
+	expect(prompt).toContain("bash(command, timeoutSeconds?)");
+	expect(prompt).not.toMatch(/\btools?\.(read|write|edit|bash)\b|\bsh\(|edits\[\]|### `(read|edit|write|bash)`|declare const tools: \{ (read|write|edit|bash)\(/);
+}
+
 test("declares only codemode across requests, keeps nested shell calls and restores tools when inactive", async () => {
 	const faux = fauxProvider();
 	await withTestSession([codemodeOnly, (pi) => pi.registerProvider(faux.provider)], async (session) => {
@@ -12,9 +20,9 @@ test("declares only codemode across requests, keeps nested shell calls and resto
 		await session.setModel(faux.getModel());
 		const direct = session.getActiveToolNames().filter((name) => name !== "codemode");
 		const code = `// @options: {"timeout_ms":5000}
-text(await sh("printf 'first\\\\rsecond\\\\rready'", 2));
-try { await sh("printf failed; exit 4"); } catch (e) { text(e.exit_code + ": " + e.output); }
-return await sh("echo diagnostic >&2; exit 7")`;
+text(await bash("printf 'first\\\\rsecond\\\\rready'", 2));
+try { await bash("printf failed; exit 4"); } catch (e) { text(e.exit_code + ": " + e.output); }
+return await bash("echo diagnostic >&2; exit 7")`;
 		const seen: { tools: string[]; prompt: string; description?: string }[] = [];
 		const run = reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" });
 		faux.setResponses([run, reply("done"), reply("done")].map((response) => ({ messages }) => {
@@ -31,9 +39,7 @@ return await sh("echo diagnostic >&2; exit 7")`;
 			expect(description).not.toContain("the tools you are offered");
 			expect(description).toContain("`image()` for images");
 			expect(prompt).not.toContain("Use bash for");
-			expect(prompt).toContain("await sh(");
-			expect(prompt).not.toContain("tools.bash");
-			expect(prompt).toContain("tools.edit(");
+			expectHelpers(prompt + "\n" + description);
 		}
 		const result = session.messages.find((message) => message.role === "toolResult");
 		expect(result?.isError).toBe(true);
@@ -50,17 +56,17 @@ return await sh("echo diagnostic >&2; exit 7")`;
 		session.setActiveToolsByName(direct);
 		await session.prompt("again");
 		expect(seen[2].tools.sort()).toEqual(direct.sort());
-		expect(seen[2].prompt).not.toContain("await sh(");
+		expect(seen[2].prompt).not.toContain("await bash(");
 	});
 });
 
-test("codemode-only keeps file schemas and script previews without advertising a second shell API", async () => {
+test("native only mode omits inline schemas for helpers and keeps original script locations", async () => {
 	const faux = fauxProvider();
 	await withTestSession([codemodeOnly, (pi) => pi.registerProvider(faux.provider)], async (session) => {
 		await session.bindExtensions({});
 		await session.setModel(faux.getModel());
 		session.settingsManager.applyOverrides({ codemode: { mode: "only" } });
-		const code = 'const sh = "local"; throw new Error(sh)';
+		const code = 'const read = "local"; throw new Error(read)';
 		let prompt = "";
 		faux.setResponses([
 			({ messages }) => {
@@ -70,11 +76,8 @@ test("codemode-only keeps file schemas and script previews without advertising a
 			reply("done"),
 		]);
 		await session.prompt("run");
-		expect(prompt).toContain("await sh(");
-		expect(prompt).not.toContain("### `bash`");
-		expect(prompt).toContain("### `read`");
-		expect(prompt).toContain("### `edit`");
-		expect(prompt).not.toMatch(/^- Use (read|edit|write) /m);
+		expectHelpers(prompt);
+		expect(prompt).not.toContain("<codemode>");
 		const result = session.messages.find((message) => message.role === "toolResult");
 		expect(JSON.stringify(result?.content)).toMatch(/Error: local.*codemode\.js:1:\d{1,2}\)/);
 		expect(session.messages.find((message) => message.role === "assistant")?.content)
@@ -82,32 +85,59 @@ test("codemode-only keeps file schemas and script previews without advertising a
 	});
 });
 
-test("keeps shell discovery and execution on sh while retaining file APIs and nested hints", async () => {
+test("helper discovery and calls agree while pi handles file operations and recovery hints", async () => {
 	const faux = fauxProvider();
 	await withTestSession([codemodeOnly, (pi) => pi.registerProvider(faux.provider)], async (session) => {
 		await session.bindExtensions({});
 		await session.setModel(faux.getModel());
 		const code = `
-const catalog = [...ALL_TOOLS, ...await searchTools("bash")];
-if (catalog.some(t => t.name === "bash") || await describeTool("bash") || "bash" in tools || "bash" in globalThis.tools) throw Error("raw Bash advertised");
-text(await api("bash", "read"));
-for (const name of ["bash", "Bash"]) {
-	try { await tools[name]({command: "echo unexpected"}) } catch (e) { text(e.message) }
+const names = ["bash", "read", "edit", "write"];
+text(await api(...names));
+text(await api({ query: "file edit bash read write" }));
+for (const name of names) {
+	const catalog = [...ALL_TOOLS, ...await searchTools(name)];
+	if (catalog.some(t => t.name === name) || await describeTool(name) || name in tools || name in globalThis.tools) throw Error("raw tool advertised");
+	try { await tools[name.toUpperCase()]({}) } catch (e) { text(e.message) }
 }
-await tools.write({path: "a", content: "before"});
-await tools.edit({path: "a", edits: [{oldText: "before", newText: "after"}]});
-text(await tools.read({path: "a"}));
-await tools.edit({path: "a", edits: [{oldText: "missing", newText: "after"}]});`;
+await write("a", "before\\nsecond\\nthird");
+await edit("a", [["before", "after"], ["second", "new line"]]);
+text(await read("a", 2, 1));
+text(await read("a"));
+await edit("a", [["missing", "after"]]);`;
 		faux.setResponses([reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" }), reply("done")]);
 		await session.prompt("run");
 		const result = session.messages.find((message) => message.role === "toolResult");
-		const output = JSON.stringify(result?.content);
-		expect(output).not.toContain("tools.bash");
-		expect(output).toContain("Use sh(");
-		expect(output).toContain("tools.read(");
-		expect(output).toContain("after");
+		const output = result?.content.map((part) => part.type === "text" ? part.text : "").join("\n");
+		expect(output).not.toMatch(/tools\.(bash|edit|read|write)|edits\[\]\.oldText|^(bash|edit|read|write)\(.*\) — /m);
+		for (const name of ["bash", "read", "edit", "write"]) {
+			expect(output).toContain("\n" + name + "(");
+			expect(output).toContain("Use the helper directly: " + name + "(");
+		}
+		expect(output).toContain("after\nnew line\nthird");
 		expect(output).toContain("Hint [recovery]");
-		expect(result?.nestedCalls?.calls.map((call) => call.name)).toEqual(["write", "edit", "read", "edit"]);
+		expect(result?.nestedCalls?.calls.map((call) => call.name)).toEqual(["write", "edit", "read", "read", "edit"]);
+		expect(result?.nestedCalls?.calls[2].arguments).toEqual({ path: "a", offset: 2, limit: 1 });
+	});
+});
+
+test("switching to read-only Codemode removes stale native instructions without enabling inactive helpers", async () => {
+	const faux = fauxProvider();
+	await withTestSession([codemodeOnly, (pi) => pi.registerProvider(faux.provider)], async (session) => {
+		await session.bindExtensions({});
+		await session.setModel(faux.getModel());
+		session.setActiveToolsByName(["read", "edit", "write", "bash"]);
+		let history = "";
+		faux.setResponses([reply("ok"), ({ messages }) => {
+			history = JSON.stringify(messages.filter((m) => m.role === "system"));
+			return reply(fauxToolCall("codemode", { code: "return [typeof read, typeof edit, typeof write, typeof bash]" }), { stopReason: "toolUse" });
+		}, reply("done")]);
+		await session.prompt("direct");
+		session.setActiveToolsByName(["read", "codemode"]);
+		await session.prompt("read only");
+		expect(history).toContain("read(path, offset?, limit?)");
+		expect(history).not.toMatch(/- read:|- Use (edit|write)|edits\[\]|\btools\.read\b|\b(edit|write|bash)\(/);
+		const output = session.messages.find((m) => m.role === "toolResult")?.content;
+		expect(JSON.stringify(output)).toMatch(/function.*undefined.*undefined.*undefined/);
 	});
 });
 
@@ -117,7 +147,7 @@ test("reuses self-contained functions in fresh scripts and discards failed redef
 		await session.bindExtensions({});
 		await session.setModel(faux.getModel());
 		const scripts = [
-			'store("prefix", "hello"); define("greet", async who => (await sh("printf " + load("prefix"))) + " " + who); return await use("greet")("now")',
+			'store("prefix", "hello"); define("greet", async who => (await bash("printf " + load("prefix"))) + " " + who); return await use("greet")("now")',
 			'define("greet", () => "wrong"); throw Error("rollback")',
 			'text(use()); return await use("greet")("again")',
 			'return use("missing")',
@@ -130,6 +160,24 @@ test("reuses self-contained functions in fresh scripts and discards failed redef
 		expect(results[2]).toContain("greet");
 		expect(results[2]).toContain("hello again");
 		expect(results[3]).toContain("Unknown function: missing");
+	});
+});
+
+test("saved functions from earlier chats still run without exposing the old API to new scripts", async () => {
+	const faux = fauxProvider();
+	await withTestSession([codemodeOnly, (pi) => pi.registerProvider(faux.provider)], async (session) => {
+		await session.bindExtensions({});
+		await session.setModel(faux.getModel());
+		const scripts = [
+			`await write("a", "before"); store("piron:functions", { legacy: 'async () => (await tools.read({path:"a"})) + await sh("printf !")' })`,
+			`define("check", async path => (await read(path)) + await bash("printf !"))`,
+			`text(await use("legacy")()); await edit("a", [["before", "after"]]); text(await use("check")("a")); return typeof sh`,
+		];
+		faux.setResponses(scripts.flatMap((code) => [reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" }), reply("done")]));
+		for (const index of scripts.keys()) await session.prompt(`step ${index}`);
+		const result = session.messages.filter((m) => m.role === "toolResult").at(-1);
+		expect(result?.isError).toBe(false);
+		expect(JSON.stringify(result?.content)).toMatch(/before!.*after!.*undefined/);
 	});
 });
 

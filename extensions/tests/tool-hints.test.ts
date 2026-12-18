@@ -86,6 +86,7 @@ test("hints on truncated bash or codemode output", async () => {
 				content: [{ type: "text", text: "Warning: truncated output (original token count: 14000)\n…" }], isError: false, details: undefined });
 			const text = JSON.stringify(result?.content ?? []);
 			expect(text, id).toContain("Hint [truncated]");
+			expect(text, id).toContain("read(path, offset, limit)");
 			expect(text, id).not.toContain("Hint [output]");
 		}
 	});

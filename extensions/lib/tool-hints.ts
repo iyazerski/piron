@@ -9,7 +9,7 @@ const HINTS = {
 	ambiguous: "Include a nearby unique line in both `oldText` and `newText` to select the intended occurrence.",
 	overlap: "Combine the overlapping replacements into one edit against the original block. All edits match the same file version.",
 	output: "Limit the command’s output at the source. If a full output path is available, read just the relevant lines instead of rerunning.",
-	truncated: "Filter results before returning them. If a full output path is available, use `tools.read({path, offset, limit})` to inspect the missing lines.",
+	truncated: "Filter results before returning them. If a full output path is available, use `read(path, offset, limit)` to inspect the missing lines.",
 };
 
 const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[\t ]*\3[\t ]*(?=\n|$)/g;

@@ -16,7 +16,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{oneshot, watch};
 use tokio::time::Instant;
 
-use super::{AlertKind, Engine, cwd_of, known};
+use super::{AlertKind, Engine, State, cwd_of, known};
 use crate::runtime::Runtime;
 use piron_pi::kill_group;
 
@@ -56,9 +56,12 @@ impl Registry {
 #[derive(Debug)]
 struct Job {
     chat: String,
+    stops: u64,
     info: Info,
     output: VecDeque<u8>,
     truncated: bool,
+    on_success: Actions,
+    on_failure: Actions,
     cancel: Option<oneshot::Sender<()>>,
     settled: watch::Receiver<bool>,
 }
@@ -117,6 +120,13 @@ pub(crate) enum Request {
         #[serde(default)]
         on_failure: Actions,
     },
+    Update {
+        id: String,
+        #[serde(default)]
+        on_success: Actions,
+        #[serde(default)]
+        on_failure: Actions,
+    },
     List,
     Status {
         id: String,
@@ -130,12 +140,22 @@ pub(crate) enum Request {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Actions {
     command: Option<String>,
-    #[serde(default)]
-    notify_user: bool,
+    notify_user: Option<bool>,
     resume_chat: Option<String>,
 }
 
 impl Actions {
+    fn has_delivery(&self) -> bool {
+        self.notify_user.is_some() || self.resume_chat.is_some()
+    }
+
+    fn update(&mut self, patch: Self) {
+        self.notify_user = patch.notify_user.or(self.notify_user);
+        if patch.resume_chat.is_some() {
+            self.resume_chat = patch.resume_chat;
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         if self
             .command
@@ -206,23 +226,50 @@ impl Jobs {
         job.output.extend(&bytes[excess - drop_old..]);
     }
 
-    fn finish(&self, id: &str, pid: u32, outcome: Outcome, hook: Option<Outcome>) -> bool {
+    fn finish(
+        &self,
+        id: &str,
+        pid: u32,
+        outcome: Outcome,
+        hook: Option<Outcome>,
+    ) -> Option<Actions> {
         let mut registry = self.lock();
         if let Err(error) = registry.runtime.remove(id, pid) {
             eprintln!("job {id}: recording completion: {error:#}");
         }
         let stopping = registry.stopping;
-        let Some(job) = registry.jobs.iter_mut().find(|job| job.info.id == id) else {
-            return false;
-        };
+        let job = registry.jobs.iter_mut().find(|job| job.info.id == id)?;
         let cancelled = job.cancel.take().is_none();
         (job.info.outcome, job.info.hook) = match (cancelled, hook) {
             (true, None) => (Outcome::Cancelled, None),
             (true, Some(_)) => (outcome, Some(Outcome::Cancelled)),
             (false, hook) => (outcome, hook),
         };
-        !stopping && !cancelled
+        // Claim the latest delivery settings under the same lock that closes updates.
+        let success = std::mem::take(&mut job.on_success);
+        let failure = std::mem::take(&mut job.on_failure);
+        if stopping || cancelled {
+            return None;
+        }
+        match (outcome, hook) {
+            (Outcome::Cancelled, _) | (_, Some(Outcome::Cancelled)) => None,
+            (Outcome::Succeeded, None | Some(Outcome::Succeeded)) => Some(success),
+            _ => Some(failure),
+        }
     }
+}
+
+// Starting a job and changing its delivery settings require the same chat ownership.
+fn job_generation(state: &State, chat: &str) -> Result<u64> {
+    known(state, chat)?;
+    if state.stopping {
+        bail!("the engine is shutting down");
+    }
+    let chat = state.chats.get(chat);
+    if chat.is_some_and(|chat| chat.elsewhere) {
+        bail!("this chat is open in another pi");
+    }
+    Ok(chat.map_or(0, |chat| chat.stops))
 }
 
 impl Engine {
@@ -247,6 +294,33 @@ impl Engine {
                     "truncated": job.truncated,
                 }))
             }
+            Request::Update {
+                id,
+                on_success,
+                on_failure,
+            } => {
+                let job = registry.job_mut(chat, &id)?;
+                if job.cancel.is_none() {
+                    bail!("job already finished or cancelling; check its status instead");
+                }
+                if on_success.command.is_some() || on_failure.command.is_some() {
+                    bail!("hook commands can only be set when starting a job");
+                }
+                if !on_success.has_delivery() && !on_failure.has_delivery() {
+                    bail!("set notify_user or resume_chat under on_success or on_failure");
+                }
+                on_success.validate()?;
+                on_failure.validate()?;
+                let stops = job_generation(&self.state(), chat)?;
+                if stops != job.stops
+                    && (on_success.resume_chat.is_some() || on_failure.resume_chat.is_some())
+                {
+                    bail!("this chat was stopped after the job started; use notify_user instead");
+                }
+                job.on_success.update(on_success);
+                job.on_failure.update(on_failure);
+                Ok(serde_json::json!({"job": job.info, "updated": true}))
+            }
             Request::Cancel { id } => {
                 let job = registry.job_mut(chat, &id)?;
                 let requested = job.request_cancel();
@@ -256,8 +330,8 @@ impl Engine {
                 title,
                 command,
                 timeout_seconds,
-                on_success,
-                on_failure,
+                mut on_success,
+                mut on_failure,
             } => {
                 let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
                 if title.is_empty()
@@ -286,15 +360,8 @@ impl Engine {
                 }
                 let (cwd, stops) = {
                     let state = self.state();
-                    known(&state, chat)?;
-                    if state.stopping {
-                        bail!("the engine is shutting down");
-                    }
-                    if state.chats.get(chat).is_some_and(|chat| chat.elsewhere) {
-                        bail!("this chat is open in another pi");
-                    }
+                    let stops = job_generation(&state, chat)?;
                     let cwd = cwd_of(&state, chat).context("the chat has no project folder")?;
-                    let stops = state.chats.get(chat).map_or(0, |chat| chat.stops);
                     (cwd, stops)
                 };
                 let info = Info {
@@ -316,11 +383,18 @@ impl Engine {
                 let (cancel, mut cancelled) = oneshot::channel();
                 let (settled, done) = watch::channel(false);
                 let reply = serde_json::to_value(&info)?;
+
+                // Only delivery settings can change once the task starts.
+                let success_hook = on_success.command.take();
+                let failure_hook = on_failure.command.take();
                 registry.jobs.push_back(Job {
                     chat: chat.to_owned(),
+                    stops,
                     info: info.clone(),
                     output: VecDeque::new(),
                     truncated: false,
+                    on_success,
+                    on_failure,
                     cancel: Some(cancel),
                     settled: done,
                 });
@@ -330,8 +404,8 @@ impl Engine {
                     let outcome =
                         run(jobs, &task.id, &mut child, pid, &mut cancelled, deadline).await;
                     let command = match outcome {
-                        Outcome::Succeeded => on_success.command.as_deref(),
-                        Outcome::Failed { .. } => on_failure.command.as_deref(),
+                        Outcome::Succeeded => success_hook.as_deref(),
+                        Outcome::Failed { .. } => failure_hook.as_deref(),
                         _ => None,
                     };
                     let mut last_pid = pid;
@@ -361,20 +435,10 @@ impl Engine {
                     } else {
                         None
                     };
-                    let deliver = jobs.finish(&task.id, last_pid, outcome, hook);
+                    let delivery = jobs.finish(&task.id, last_pid, outcome, hook);
                     settled.send_replace(true);
-                    if !deliver
-                        || matches!(outcome, Outcome::Cancelled)
-                        || matches!(hook, Some(Outcome::Cancelled))
-                    {
+                    let Some(actions) = delivery else {
                         return;
-                    }
-                    let actions = if matches!(outcome, Outcome::Succeeded)
-                        && matches!(hook, None | Some(Outcome::Succeeded))
-                    {
-                        on_success
-                    } else {
-                        on_failure
                     };
                     let status = match hook {
                         Some(hook) => format!(
@@ -390,7 +454,7 @@ impl Engine {
                         status: status.clone(),
                         next,
                     });
-                    if actions.notify_user {
+                    if actions.notify_user == Some(true) {
                         engine.alert(
                             &chat,
                             AlertKind::Job {

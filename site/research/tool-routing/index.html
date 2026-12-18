@@ -129,35 +129,35 @@
       <p>Two projects shaped how <a href="../../">Piron</a> handles this. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> shows how an agent can use a single coding tool to build and reuse its own helpers. <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> makes routine output compact and failures explicit. We adapted both ideas to pi’s built-in Codemode.</p>
 
       <h2>1. One tool: Codemode</h2>
-      <p><a href="https://pi.dev">Pi</a> provides the JavaScript sandbox and already supports exposing Codemode as the only tool. Piron makes that the default and changes what the agent gets inside the sandbox: a simpler shell interface and named functions that survive a restart.</p>
+      <p><a href="https://pi.dev">Pi</a> provides the JavaScript sandbox and already supports exposing Codemode as the only tool. Piron makes that the default, adds file and shell helpers, and lets the agent save functions that survive a restart.</p>
 
       <h3>Show the model one way to do each job</h3>
-      <p>REPL Mode’s <code>pure</code> configuration removes the built-in file and shell tools. Piron keeps them active but sends the model just one tool declaration: <code>codemode</code>. Scripts still call <code>tools.read()</code>, <code>tools.edit()</code> and <code>tools.write()</code>. Pi validates each call, runs extension hooks and handles cancellation.</p>
-      <p>Following Oppi’s approach to short prompts, Piron shows examples for common calls and points the model to pi’s <code>api()</code> for details. The prompt and tool lookup agree: for shell commands, both show <code>sh()</code> instead of <code>tools.bash()</code>.</p>
+      <p>REPL Mode’s <code>pure</code> configuration removes the built-in file and shell tools. Piron keeps them active but sends the model just one tool declaration: <code>codemode</code>. Scripts call four helpers directly: <code>read()</code>, <code>edit()</code>, <code>write()</code> and <code>bash()</code>. Each forwards the request to the corresponding pi tool. Pi validates each call, runs extension hooks and handles cancellation.</p>
+      <p>Following Oppi’s approach to short prompts, Piron shows examples for common calls and points the model to pi’s <code>api()</code> for details. The prompt and tool lookup use the same signatures. For example, <code>await read(path)</code> returns the text of a file directly. To show an image, the agent uses <code>image(await read(path))</code>.</p>
       <p>The trade-off is that even one file read takes a script. When steps depend on each other, the agent can <code>await</code> an edit and then run a test without another round trip to the model.</p>
 
       <h3>Make a failed check stop the build</h3>
-      <p>In pi’s Codemode, <code>tools.bash()</code> returns both the output and the exit code, even when the command fails. A model that just wants the text might write this shortcut:</p>
-      <pre><code class="language-javascript"><span class="keyword">const</span> sh = <span class="keyword">async</span> command =&gt;
+      <p>In unmodified pi, <code>tools.bash()</code> returns both the output and the exit code, even when the command fails. A model that just wants the text might write this shortcut:</p>
+      <pre><code class="language-javascript"><span class="keyword">const</span> bash = <span class="keyword">async</span> command =&gt;
   (<span class="keyword">await</span> tools.<span class="function">bash</span>({ command })).<span class="property">output</span></code></pre>
 
-      <p>That shortcut discards the exit code. We compared it with Piron’s <code>sh()</code> on pi 1.10.0. <strong>In both runs, the model saw only Codemode.</strong> The same test checked a broken function: <code>double(6)</code> returned 8 instead of 12. The module was valid JavaScript, so it could still build.</p>
+      <p>That shortcut discards the exit code. We compared it with Piron’s <code>bash()</code> on pi 1.10.0. <strong>In both runs, the model saw only Codemode.</strong> The same test checked a broken function: <code>double(6)</code> returned 8 instead of 12. The module was valid JavaScript, so it could still build.</p>
 
       <figure class="example">
         <figcaption>Same two commands, same broken module</figcaption>
-        <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
-<span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun build double.mjs"</span>)</code></pre>
+        <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">bash</span>(<span class="string">"bun check.mjs"</span>)
+<span class="keyword">return</span> <span class="keyword">await</span> <span class="function">bash</span>(<span class="string">"bun build double.mjs"</span>)</code></pre>
         <p><strong>Text-only shortcut:</strong> The check exited with code 3. The build ran anyway and the model got the compiled code.</p>
         <p><strong>Piron’s helper:</strong> The script stopped before the build. The model got exit code 3 and <code>expected 12, got 8</code>.</p>
       </figure>
 
-      <p>A script can check pi’s exit code itself. Piron’s <code>sh()</code> does it by default, returning text on success and throwing on a nonzero exit. If failure is expected, the script can catch it and inspect <code>error.exit_code</code> and <code>error.output</code>.</p>
+      <p>A script can check pi’s exit code itself. Piron’s <code>bash()</code> does it by default, returning text on success and throwing on a nonzero exit. If failure is expected, the script can catch it and inspect <code>error.exit_code</code> and <code>error.output</code>.</p>
 
       <h3>Save the check, not the whole runtime</h3>
       <p>REPL Mode keeps a live environment so the agent can reuse functions across calls. Pi starts each script in a fresh sandbox, and Piron shuts down idle pi processes. Piron’s <code>define()</code> and <code>use()</code> let the agent reuse a function without keeping a process alive. Here’s how it can save the two steps above:</p>
       <pre><code class="language-javascript"><span class="function">define</span>(<span class="string">"verify"</span>, <span class="keyword">async</span> () =&gt; {
-  <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
-  <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun build double.mjs"</span>)
+  <span class="keyword">await</span> <span class="function">bash</span>(<span class="string">"bun check.mjs"</span>)
+  <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">bash</span>(<span class="string">"bun build double.mjs"</span>)
 })</code></pre>
       <p>When the script succeeds, Piron saves the function’s source in pi’s session store on the current chat branch. A later script can list the names with <code>return use()</code> or run <code>return await use("verify")()</code>, even after pi restarts.</p>
       <p>The function doesn’t keep its surrounding variables. Pass inputs as arguments or use pi’s <code>store()</code> and <code>load()</code> for data. A failed script discards new definitions and stored values from that run, but it doesn’t undo commands or file edits.</p>
@@ -177,24 +177,21 @@
         <p class="hint"><strong>Hint [recovery]:</strong> Include a nearby unique line in both <code>oldText</code> and <code>newText</code> to select the intended occurrence.</p>
       </figure>
 
-      <p>Pi identified the ambiguity. Piron named the two arguments to change. We included the function name in both and ran the saved check in the same script:</p>
-      <pre><code class="language-javascript"><span class="keyword">await</span> tools.<span class="function">edit</span>({
-  path: <span class="string">"double.mjs"</span>,
-  edits: [{
-    oldText: <span class="string">"const double = n =&gt; n + 2"</span>,
-    newText: <span class="string">"const double = n =&gt; n * 2"</span>
-  }]
-})
+      <p>Pi identified the ambiguity. Piron pointed to the two strings in the replacement pair. We included the function name in both and ran the saved check in the same script:</p>
+      <pre><code class="language-javascript"><span class="keyword">await</span> <span class="function">edit</span>(<span class="string">"double.mjs"</span>, [[
+  <span class="string">"const double = n =&gt; n + 2"</span>,
+  <span class="string">"const double = n =&gt; n * 2"</span>
+]])
 <span class="keyword">return</span> <span class="keyword">await</span> <span class="function">use</span>(<span class="string">"verify"</span>)()</code></pre>
       <p>Only <code>double</code> changed. The check passed and the build ran. If the original text had been missing instead, Piron would have suggested rereading the affected lines. For overlapping replacements, it suggests combining them into one edit against the original text.</p>
 
       <h3>Know when to stay quiet</h3>
       <p>Like Oppi, Piron collapses repeated progress updates and labels images with their file paths when it can identify the source.</p>
       <p>A short preview alone doesn’t mean the script lost output. We ran this example in pi 1.10.0:</p>
-      <pre><code class="language-javascript"><span class="keyword">const</span> lines = <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"seq 3000"</span>)
+      <pre><code class="language-javascript"><span class="keyword">const</span> lines = <span class="keyword">await</span> <span class="function">bash</span>(<span class="string">"seq 3000"</span>)
 <span class="keyword">return</span> lines.<span class="function">trim</span>().<span class="function">split</span>(<span class="string">"\n"</span>).<span class="property">length</span></code></pre>
-      <p>Pi’s preview showed 2,000 lines. The script counted all 3,000 and returned just the number. Piron checked the output that <code>sh()</code> received and gave no warning.</p>
-      <p>If pi cuts the output that reaches <code>sh()</code>, Piron suggests narrowing the command. If pi cuts the script’s final result, Piron suggests filtering before returning it or reading the missing lines from the full output file when available. When both happen, the model gets just the second hint.</p>
+      <p>Pi’s preview showed 2,000 lines. The script counted all 3,000 and returned just the number. Piron checked the output that <code>bash()</code> received and gave no warning.</p>
+      <p>If pi cuts the output that reaches <code>bash()</code>, Piron suggests narrowing the command. If pi cuts the script’s final result, Piron suggests filtering before returning it or reading the missing lines from the full output file when available. When both happen, the model gets just the second hint.</p>
 
       <aside class="note">
         <p><strong>Try it.</strong> <a href="../../#tool-routing">Settings → Tools → Codemode only</a> is on by default in Piron. If pi’s built-in Codemode is unavailable, Piron leaves the tool list alone. It doesn’t change your terminal pi settings.</p>

@@ -2,9 +2,7 @@ use std::io::Write;
 use std::path::Path;
 
 use piron_pi::live::Live;
-use piron_pi::transcript::{
-    MessageStatus, Page, Part, Role, ScriptHelper, Tail, ToolState, Transcripts, Window,
-};
+use piron_pi::transcript::{MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window};
 use piron_pi::{Event, Image};
 use serde_json::{Value, json};
 
@@ -53,7 +51,6 @@ fn tool(id: &str, name: &str, subject: &str, state: ToolState) -> Part {
     Part::Tool {
         id: id.into(),
         name: name.into(),
-        helper: None,
         subject: Some(subject.into()),
         error: None,
         state,
@@ -191,7 +188,7 @@ fn script_only_calls_keep_the_input_and_only_the_failure_detail() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session.jsonl");
     std::fs::write(&path, format!("{HEADER}\n")).unwrap();
-    let definition = r#"define("verify", async () => sh("cargo test"))"#;
+    let definition = r#"define("verify", async () => bash("cargo test"))"#;
     let code = "const data = load('results');\nreturn data.length";
     let call = |id: &str, code: &str| json!({"type":"toolCall","id":id,"name":"codemode","arguments":{"code":code}});
     let entries = [
@@ -223,10 +220,7 @@ fn script_only_calls_keep_the_input_and_only_the_failure_detail() {
     let page = transcripts
         .page(None, live.tail(), &Window::Latest(40))
         .unwrap();
-    let mut defined = tool("a", "codemode", definition, ToolState::Done);
-    if let Part::Tool { helper, .. } = &mut defined {
-        *helper = Some(ScriptHelper::Define("verify".into()));
-    }
+    let defined = tool("a", "codemode", definition, ToolState::Done);
     let mut failed = tool("b", "codemode", code, ToolState::Failed);
     if let Part::Tool { error, .. } = &mut failed {
         *error = Some("TypeError: data is undefined".into());
@@ -282,13 +276,11 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         calls,
         state,
         subject: None,
-        helper: Some(ScriptHelper::Use(helper)),
         ..
     } = &running.messages[1].parts[0]
     else {
         panic!("expected a tool")
     };
-    assert_eq!(helper, "verify");
     assert_eq!(*state, ToolState::Running);
     assert_eq!(
         calls.len(),
@@ -343,13 +335,11 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         calls,
         state,
         subject: None,
-        helper: Some(ScriptHelper::Use(helper)),
         ..
     } = &saved.messages[1].parts[0]
     else {
         panic!("expected a tool")
     };
-    assert_eq!(helper, "verify");
     assert_eq!(*state, ToolState::Failed);
     assert_eq!(
         calls.iter().map(|call| call.state).collect::<Vec<_>>(),
@@ -401,7 +391,8 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             {"id": "c1/7", "name": "background_job", "status": "ok", "argumentsBytes": 12000},
             {"id": "c1/8", "name": "background_job", "status": "ok", "arguments": {"action":"status", "id":"a"}},
             {"id": "c1/9", "name": "background_job", "status": "ok", "arguments": {"action":"cancel", "id":"b"}},
-            {"id": "c1/10", "name": "background_job", "status": "ok", "arguments": {"action":"list"}}
+            {"id": "c1/10", "name": "background_job", "status": "ok", "arguments": {"action":"list"}},
+            {"id": "c1/11", "name": "background_job", "status": "ok", "arguments": {"action":"update", "id":"c", "on_success":{"resume_chat":"private"}}}
         ]},
         "details": {"calls": [
             {"id": "c1/1", "name": "edit", "args": "{\"path\":\"crates/ui/src/app/settings.rs\",\"edits\":[{\"oldText\":\" Account, GuiTool, LinkStatus...", "status": "ok"},
@@ -446,6 +437,7 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             Some("status a"),
             Some("cancel b"),
             Some("list"),
+            Some("update c"),
         ]
     );
 }

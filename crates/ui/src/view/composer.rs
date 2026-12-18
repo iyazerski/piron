@@ -204,13 +204,13 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         })
         .child(tools);
     completion_menu(page, k, layer);
+    dictation_note(page, k, layer);
     let dock = col().key("dock").w_full().px(10.0).pb(6.0).gap(6.0).child(
         col()
             .key("composer-stack")
             .w_full()
             .children(super::queue::view(page, k))
-            .child(field_box)
-            .children(dictation_note(page, k, layer)),
+            .child(field_box),
     );
     let footer = row()
         .w_full()
@@ -223,9 +223,9 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     dock.child(footer)
 }
 
-fn dictation_note(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
+fn dictation_note(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) {
     let Voice::Note(message) = &page.voice else {
-        return None;
+        return;
     };
     let settings = Link::new("Open Settings")
         .font(k.ty.text_small)
@@ -236,7 +236,7 @@ fn dictation_note(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
         .label("Dictation")
         .arrow(true)
         .gutter(9.0)
-        .placement(Placement::BottomEnd)
+        .placement(Placement::TopEnd)
         .width(244.0)
         .open(true)
         .non_blocking_dismiss(true)
@@ -260,10 +260,6 @@ fn dictation_note(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
                 .child(row().justify_end().child(settings)),
         )
         .build_overlay(k, layer);
-
-    // Make room below the mic so the popover doesn't flip over the message field.
-    let height = rune::memo::layout_with("dictation-note-content", |rect| rect[3]).unwrap_or(92.0);
-    Some(rune::el().h(height + 6.0))
 }
 
 fn recorder(page: &ChatPage, k: &Kit) -> Option<El> {

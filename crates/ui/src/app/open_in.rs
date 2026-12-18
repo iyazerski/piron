@@ -1,9 +1,7 @@
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Arc;
 
 use rune::{Image, ImageCache, Tx};
-use tokio::process::Command;
 
 use super::{ChatPage, Overlay, State};
 
@@ -141,18 +139,6 @@ impl ProjectApp {
         }
         apps
     }
-
-    fn command(&self) -> Option<Command> {
-        let path = self.executable.as_ref()?;
-        #[cfg(target_os = "macos")]
-        {
-            let mut command = Command::new("/usr/bin/open");
-            command.arg("-a").arg(path);
-            Some(command)
-        }
-        #[cfg(not(target_os = "macos"))]
-        Some(Command::new(path))
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -234,23 +220,23 @@ impl State {
             self.prefs.borrow_mut().open_project_with = Some(name.to_owned());
             self.save_prefs();
         }
-        let command = app.command();
+        let editor = app.executable.clone();
         #[cfg(not(windows))]
-        self.open_folder(PathBuf::from(&project.path), command, _tx);
+        self.open_folder(PathBuf::from(&project.path), editor, _tx);
         #[cfg(windows)]
         {
             let path = project.path.clone();
             self.api.run(
                 move |_| async move { crate::wsl::windows_folder(&path).await },
                 move |s, result, tx| match result {
-                    Ok(path) => s.open_folder(path, command, tx),
+                    Ok(path) => s.open_folder(path, editor, tx),
                     Err(e) => s.fail("Couldn't open the project", e.to_string()),
                 },
             );
         }
     }
 
-    fn open_folder(&mut self, path: PathBuf, command: Option<Command>, tx: &mut Tx) {
+    fn open_folder(&mut self, path: PathBuf, editor: Option<PathBuf>, tx: &mut Tx) {
         #[cfg(not(windows))]
         if !path.is_absolute() || !path.is_dir() {
             self.fail(
@@ -259,22 +245,16 @@ impl State {
             );
             return;
         }
-        let Some(mut command) = command else {
+        let Some(editor) = editor else {
             self.open_path(path, tx);
             return;
         };
-        command
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        self.api.run(
-            move |_| async move { command.status().await },
-            |s, result, _| match result {
-                Ok(status) if status.success() => {}
-                Ok(status) => s.fail("Couldn't open the project", status.to_string()),
-                Err(e) => s.fail("Couldn't open the project", e.to_string()),
-            },
-        );
+        if let Err(e) = tx.open_paths_with_then(editor, [path], |s: &mut State, result, _| {
+            if let Err(e) = result {
+                s.fail("Couldn't open the project", e.to_string());
+            }
+        }) {
+            self.fail("Couldn't open the project", e.to_string());
+        }
     }
 }

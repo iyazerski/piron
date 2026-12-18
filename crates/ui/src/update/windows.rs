@@ -1,9 +1,6 @@
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use super::{curl, release_base, signed};
 
@@ -53,9 +50,8 @@ pub fn install(version: &str) -> Result<PathBuf> {
 pub fn relaunch(installer: &Path) -> Result<()> {
     // Inno Setup replaces the Windows app and starts it again. On launch it syncs the bundled
     // engine only in the WSL distribution the user approved during setup.
-    Command::new(installer)
+    rune::process::command(installer)
         .args(["/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/UPDATE=1"])
-        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .context("starting the verified installer")?;
     Ok(())

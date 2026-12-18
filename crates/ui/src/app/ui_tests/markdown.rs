@@ -297,6 +297,11 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
             "2. Second\nAfter list",
         ),
         (
+            "Intro\n| A | B |\n|---|---|\n| a | b |\n\n1. First\n2. Second\nAfter list",
+            "After list",
+            "2. Second\nAfter list",
+        ),
+        (
             "1. First\n2. Second\n  After list",
             "After list",
             "2. Second\n  After list",

@@ -2,9 +2,6 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-#[cfg(windows)]
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-
 pub fn expand_home(path: &str) -> PathBuf {
     match path.strip_prefix("~/") {
         Some(rest) => std::env::var_os("HOME").map_or_else(
@@ -23,9 +20,8 @@ pub async fn to_wsl(path: &Path) -> Result<String, String> {
         .to_str()
         .ok_or_else(|| format!("{} isn't valid Unicode", path.display()))?;
     let script = r#"printf '%s\n' "$WSL_DISTRO_NAME" && wslpath -a -u "$1""#;
-    let out = tokio::process::Command::new("wsl.exe")
+    let out = crate::wsl::command()
         .args(["--exec", "sh", "-c", script, "sh", picked])
-        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .await
         .map_err(|e| format!("running wsl.exe: {e}"))?;

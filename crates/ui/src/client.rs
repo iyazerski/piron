@@ -102,15 +102,13 @@ impl Link {
 
     #[cfg(not(target_os = "macos"))]
     async fn connect(&self) -> Option<Connection> {
-        let mut command = tokio::process::Command::new(&self.program);
-        command
+        let mut bridge = tokio::process::Command::from(rune::process::command(&self.program))
             .args(self.args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-        let mut bridge = command.spawn().ok()?;
+            .kill_on_drop(true)
+            .spawn()
+            .ok()?;
         let mut read = BufReader::new(bridge.stdout.take()?);
         let write = bridge.stdin.take()?;
         // `connect` sends an empty line once the engine answers.

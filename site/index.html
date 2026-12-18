@@ -515,6 +515,8 @@
       line-height: 1.6;
     }
 
+    .faq-body p + p { margin-top: 12px; }
+
     .trademark {
       flex-basis: 100%;
       margin: 6px 0 0;
@@ -692,16 +694,19 @@
           <div class="spot-copy">
             <h2>Add only the tools you need</h2>
             <p>
-              Choose tools in Settings to let your agent watch CI in the background, ask another model for a second opinion, or test changes in Chrome with your existing logins. On macOS, it can also use desktop apps.
+              Ask your agent to watch CI in the background. It can notify you when checks pass or resume the chat to investigate a failure.
             </p>
             <p>
-              Piron’s Codemode only setting builds on research from <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> and <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a>. It lets agents combine tool calls in a script, reuse functions and recover from failed commands and edits.
+              Choose which tools the agent can use to search the web, get a second opinion from another model, or test your changes in a browser or Mac app.
             </p>
-            <a class="routing-link" href="research/tool-routing/">How Piron improves tool use <span aria-hidden="true">→</span></a>
+            <p>
+              With <strong>Codemode only</strong>, your agent can save a check and rerun it after each edit. Expand the call on desktop or phone to see what ran and where it failed. Piron draws on work from <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> and <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a>.
+            </p>
+            <a class="routing-link" href="research/tool-routing/">How Piron routes tool calls <span aria-hidden="true">→</span></a>
           </div>
 
           <div class="spot-stage tools-stage">
-            <img class="spot-capture" src="assets/feature-tools.png" alt="Piron’s agent tools settings" width="1540" height="1480" loading="lazy">
+            <img class="spot-capture" src="assets/feature-tools.png" alt="Piron’s Tools settings with Codemode only, Background jobs, Second opinion, Web access, Browser use, and Computer use enabled" width="1540" height="1480" loading="lazy">
           </div>
         </div>
       </div>
@@ -812,7 +817,9 @@
           <details>
             <summary>What are the optional agent tools in Settings?</summary>
             <div class="faq-body">
-              <p>Piron can load extensions into the pi chats it starts: <a href="research/tool-routing/">Codemode only</a> routes all tool calls through JavaScript and adds hints to failed edits, <strong>Background jobs</strong> runs long commands without blocking a turn and can notify you or resume the chat when they finish, <strong>Second opinion</strong> asks a reviewer from another model family for feedback, and <strong>Browser use</strong> / <strong>Computer use</strong> delegate Chrome or Mac app tasks to a subagent after you confirm installing them.</p>
+              <p>In <strong>Settings → Tools</strong>, <a href="research/tool-routing/">Codemode only</a> lets the agent combine pi’s tools in a script and reuse functions in the same chat. With <strong>Background jobs</strong>, long commands can keep running after the turn ends. You can turn either one off independently.</p>
+              <p><strong>Second opinion</strong> asks a model from another family to review a plan or change. <strong>Web access</strong> lets the agent search the web and read pages, PDFs, and repositories.</p>
+              <p><strong>Browser use</strong> works in Chromium browsers with your existing logins. <strong>Computer use</strong> works in Mac apps. You choose which tools to install and which model handles those tasks.</p>
             </div>
           </details>
 

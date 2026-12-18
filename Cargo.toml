@@ -88,11 +88,11 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 ring = "0.17"
 # The windows. Rune is pre-release and changes often: keep one tested revision.
 # The theme supplies fonts. Skip media playback, PDF previews and web features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "8d5f85715696d29f424ffc80a0d0c5f89957e0d0", default-features = false, features = ["accessibility", "hunspell", "layer-effects", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "virtual-list", "x11"] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "8d5f85715696d29f424ffc80a0d0c5f89957e0d0", default-features = false, features = ["markdown", "syntax"] }
-rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "8d5f85715696d29f424ffc80a0d0c5f89957e0d0" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "8d5f85715696d29f424ffc80a0d0c5f89957e0d0" }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "8d5f85715696d29f424ffc80a0d0c5f89957e0d0" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0762f0724dee1661040455f44d7d7178e71410d8", default-features = false, features = ["accessibility", "hunspell", "layer-effects", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "virtual-list", "x11"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "0762f0724dee1661040455f44d7d7178e71410d8", default-features = false, features = ["markdown", "syntax"] }
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "0762f0724dee1661040455f44d7d7178e71410d8" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "0762f0724dee1661040455f44d7d7178e71410d8" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "0762f0724dee1661040455f44d7d7178e71410d8" }
 # With only `ring` enabled, rustls picks its crypto provider on its own;
 # tokio-tungstenite leaves that to the app.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

@@ -1,9 +1,8 @@
 import { icon } from "../ui/icons.js";
 import { glyph, h, haptic, toast } from "../ui/components.js";
-import { call } from "../data/transport.js";
 import { completions } from "./completions.js";
+import { record } from "./dictation.js";
 
-const POLISH_TIMEOUT = 20000;
 const drafts = {};
 const MAX_IMAGES = 8;
 const MAX_EDGE = 1600;
@@ -41,15 +40,14 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
   let gone = false;
   const textarea = h("textarea", { rows: 1, "aria-label": "Message", spellcheck: "true", placeholder: "Ask anything, @ for files, $ or / for skills" });
   const sendBtn = h("button", { class: "send", "aria-label": "Send", disabled: true }, icon("send"));
-  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const micBtn = Speech && h("button", { class: "mic", "aria-label": "Dictate", onclick: () => dictate() }, icon("mic"));
-  let dictation = null, polishing = false;
+  const micBtn = h("button", { class: "mic", "aria-label": "Dictate", onclick: () => dictate() }, icon("mic"));
+  let dictation = null;
   const recTime = h("span", { class: "rec-time" }, "0:00");
-  const recorder = Speech && h("div", { class: "recorder", "aria-live": "polite" },
+  const recorder = h("div", { class: "recorder", "aria-live": "polite" },
     h("div", { class: "wave", "aria-label": "Listening" }, Array.from({ length: 72 }, (_, i) =>
       h("i", { style: { "--h": (0.3 + ((i * 37) % 70) / 100).toFixed(2), "--d": `${380 + ((i * 53) % 320)}ms`, "--o": `-${(i * 97) % 600}ms` } }))),
     recTime,
-    h("span", { class: "rec-busy" }, glyph("pulse"), "Cleaning up…"));
+    h("span", { class: "rec-busy" }, glyph("pulse"), "Transcribing…"));
   const composerTarget = () => isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
   const menu = completions(textarea, currentMac, composerTarget);
   let attached = [];
@@ -67,10 +65,10 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
     const stop = !text && isWorking();
     sendBtn.classList.toggle("stop", stop);
     sendBtn.replaceChildren(icon(stop ? "stop" : "send"));
-    sendBtn.disabled = Boolean(dictation) || polishing || (isDraft ? creating || !text || !currentMac() : !text && !stop);
+    sendBtn.disabled = Boolean(dictation) || (isDraft ? creating || !text || !currentMac() : !text && !stop);
     sendBtn.setAttribute("aria-label", stop ? "Stop" : "Send");
     textarea.disabled = attachBtn.disabled = isDraft && creating;
-    if (micBtn) micBtn.disabled = polishing || (isDraft && creating);
+    micBtn.disabled = (dictation && !micBtn.classList.contains("on")) || (isDraft && creating);
   }
   textarea.addEventListener("input", () => {
     textarea.style.height = "auto";
@@ -86,97 +84,48 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
     }
   });
 
-  function dictate() {
+  async function dictate() {
     if (dictation) { dictation.stop(); return; }
     haptic(5);
-    const typed = textarea.value;
-    const lead = typed && !/\s$/.test(typed) ? " " : "";
-    let earlier = "", heard = "", failed = false, rec = null;
-    const session = {
-      stopped: false, cancelled: false,
-      stop() { this.stopped = true; rec.stop(); },
-      abort() { this.stopped = this.cancelled = true; rec.abort(); },
-    };
-    if (!listen()) return;
-    dictation = session;
-    micBtn.classList.add("on");
-    const started = Date.now();
-    const tick = () => {
-      const s = Math.floor((Date.now() - started) / 1000);
-      recTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    };
-    tick();
-    const clock = setInterval(tick, 500);
-    showRecorder("recording");
-
-    function listen() {
-      rec = new Speech();
-      rec.lang = navigator.language;
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = onresult;
-      rec.onerror = e => {
-        if (e.error === "aborted" || e.error === "no-speech") return;
-        failed = true;
-        toast({ title: "Dictation stopped", body: e.error === "not-allowed" ? "Microphone access is off for this app." : e.message || e.error, kind: "error" });
-      };
-      rec.onend = () => {
-        earlier = [earlier, heard].filter(Boolean).join(" ");
-        heard = "";
-        // Android Chrome ends recognition at each pause even in continuous mode.
-        if (!session.stopped && !failed && listen()) return;
-        if (dictation === session) dictation = null;
-        clearInterval(clock);
-        micBtn.classList.remove("on");
-        if (!session.cancelled && earlier.trim()) polish(typed + lead, earlier);
-        else showRecorder("");
-      };
-      try { rec.start(); return true; } catch (e) { toast({ title: "Couldn't start dictation", body: e.message, kind: "error" }); return false; }
-    }
-    function onresult(e) {
-      // Android Chrome appends phrase updates as new results; replace continuations instead of repeating them.
-      const phrases = [];
-      for (const r of e.results) {
-        const said = r[0].transcript.trim();
-        if (!said) continue;
-        const last = phrases.length - 1;
-        if (last >= 0 && words(said).startsWith(words(phrases[last]))) phrases[last] = said;
-        else phrases.push(said);
+    const mac = currentMac();
+    let clock;
+    const session = record(mac, composerTarget(), state => {
+      if (gone) return;
+      clearInterval(clock);
+      const listening = state === "recording";
+      micBtn.classList.toggle("on", listening);
+      micBtn.setAttribute("aria-label", listening ? "Stop dictating" : "Dictate");
+      composerBox.classList.toggle("recording", listening);
+      composerBox.classList.toggle("transcribing", !listening);
+      if (listening) {
+        const started = Date.now();
+        recTime.textContent = "0:00";
+        clock = setInterval(() => {
+          const s = Math.floor((Date.now() - started) / 1000);
+          recTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        }, 500);
       }
-      heard = phrases.join(" ");
-    }
-  }
-  function showRecorder(state) {
-    composerBox.classList.toggle("recording", state === "recording");
-    composerBox.classList.toggle("polishing", state === "polishing");
+      updateComposer();
+    });
+    dictation = session;
     updateComposer();
-  }
-
-  async function polish(before, heard) {
-    polishing = true;
-    micBtn.disabled = true;
-    showRecorder("polishing");
-    let text = heard;
-    let timer;
     try {
-      const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("The Mac didn't answer in time.")), POLISH_TIMEOUT);
-      });
-      ({ text } = await Promise.race([call(currentMac(), "polish_dictation", { ...composerTarget(), text: heard }), timeout]));
+      const text = await session.result;
+      if (!gone && !session.cancelled && currentMac() === mac && text) {
+        const lead = textarea.value && !/\s$/.test(textarea.value) ? " " : "";
+        textarea.value += lead + text;
+      }
     } catch (e) {
-      if (!gone) toast({ title: "Couldn't clean up dictation", body: `${e.message} The words are as heard.`, kind: "error" });
+      if (!gone && !session.cancelled) toast({ title: "Can't dictate", body: e.message, kind: "error" });
     } finally {
-      clearTimeout(timer);
+      clearInterval(clock);
+      dictation = null;
+      micBtn.classList.remove("on");
+      micBtn.setAttribute("aria-label", "Dictate");
+      composerBox.classList.remove("recording", "transcribing");
+      if (!gone) textarea.dispatchEvent(new Event("input"));
     }
-    if (gone) return;
-    polishing = false;
-    micBtn.disabled = false;
-    textarea.value = before + text;
-    // Visible first: a hidden textarea measures no height to grow to.
-    showRecorder("");
-    textarea.dispatchEvent(new Event("input"));
   }
-  const words = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
   textarea.value = drafts[draftKey] || "";
   sendBtn.addEventListener("click", () => (sendBtn.classList.contains("stop") ? stop() : submit()));

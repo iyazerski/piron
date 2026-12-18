@@ -39,6 +39,8 @@ pub enum Section {
 pub struct SettingsPage {
     pub section: Section,
     pub settings: Option<Settings>,
+    pub dictation: Option<crate::data::DictationStatus>,
+    dictation_timer: Option<crate::api::Timer>,
     pub error: Option<String>,
     pub shortcut: ShortcutRecorderState,
     pub context_window: NumberFieldState,
@@ -331,6 +333,8 @@ impl SettingsPage {
         Self {
             section,
             settings: None,
+            dictation: None,
+            dictation_timer: None,
             error: None,
             shortcut,
             context_window: NumberFieldState::empty(),

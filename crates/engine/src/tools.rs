@@ -55,7 +55,11 @@ pub enum Tool {
     ComposerInfo,
     ListSkills,
     SearchFiles,
-    PolishDictation,
+    DictationStatus,
+    StartDictation,
+    DictationAudio,
+    FinishDictation,
+    CancelDictation,
     GetSettings,
     SetSettings,
     AgentToolStatus,
@@ -118,7 +122,10 @@ impl Tool {
                 | Self::ComposerInfo
                 | Self::ListSkills
                 | Self::SearchFiles
-                | Self::PolishDictation
+                | Self::StartDictation
+                | Self::DictationAudio
+                | Self::FinishDictation
+                | Self::CancelDictation
                 | Self::GetSettings
         )
     }
@@ -267,12 +274,30 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             ok(files)
         }
         Tool::ListSkills => list_skills(engine, parse(args)?).await,
-        Tool::PolishDictation => {
-            let args: PolishArgs = parse(args)?;
+        Tool::DictationStatus => ok(engine.dictation_status()),
+        Tool::StartDictation => {
+            let args: ChatOrProjectArgs = parse(args)?;
+            ok(engine.start_dictation(args.chat, args.project)?)
+        }
+        Tool::DictationAudio => {
+            let args: AudioArgs = parse(args)?;
+            ok(engine.dictation_audio(&args.session, args.sequence, args.data)?)
+        }
+        Tool::FinishDictation => {
+            let args: FinishArgs = parse(args)?;
             let text = engine
-                .polish(&args.text, args.chat.as_deref(), args.project)
+                .finish_dictation(&args.session, args.sequence, args.sample_rate)
                 .await?;
             Ok(json!({"text": text}))
+        }
+        Tool::CancelDictation => {
+            #[derive(Deserialize)]
+            struct Cancel {
+                session: String,
+            }
+            let args: Cancel = parse(args)?;
+            engine.cancel_dictation(&args.session);
+            ok(())
         }
         Tool::GetSettings => ok(engine.settings()),
         Tool::SetSettings => ok(engine.set_settings(parse(args)?).await?),
@@ -813,10 +838,18 @@ async fn list_skills(engine: &Engine, args: ChatOrProjectArgs) -> Result<Value> 
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PolishArgs {
-    text: String,
-    chat: Option<String>,
-    project: Option<PathBuf>,
+struct AudioArgs {
+    session: String,
+    sequence: usize,
+    data: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct FinishArgs {
+    session: String,
+    sequence: usize,
+    sample_rate: Option<u32>,
 }
 
 fn context_usage(composer: &Composer) -> Value {

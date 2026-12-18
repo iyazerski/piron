@@ -79,7 +79,7 @@ fn unpack_and_swap(app: &Path, work: &Path, base: &str) -> Result<()> {
     // The checksum comes from the same release, so it only catches damage. The
     // signature shows the app is Piron's own.
     run(Command::new("/usr/bin/codesign")
-        .args(["--verify", "--strict", "-R", SIGNER])
+        .args(["--verify", "--strict", "--deep", "-R", SIGNER])
         .arg(&new))
     .context("the download isn't signed by Piron's release certificate")?;
     // One atomic exchange, so even a crash leaves one version in place.

@@ -77,35 +77,75 @@ test("Codemode names the helper without hiding its source or nested calls", asyn
   }
 });
 
-test("phone dictation cleans up the transcript in the active chat", async () => {
+test("phone sends ordered recorder fragments to the Mac and appends the transcript", async () => {
+  const calls = [];
+  const first = Promise.withResolvers();
+  let stopped = false;
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",
     setup({ window }) {
-      window.SpeechRecognition = class {
-        start() { this.onresult({ results: [[{ transcript: "fix pyron" }]] }); }
-        stop() { this.onend(); }
+      Object.defineProperty(window.navigator, "mediaDevices", { value: {
+        getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped = true; } }] }),
+      } });
+      window.MediaRecorder = class {
+        static isTypeSupported(type) { return type.startsWith("audio/mp4"); }
+        start() {
+          this.state = "recording";
+          this.ondataavailable({ data: new Blob(["first"]) });
+        }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable({ data: new Blob(["last"]) });
+          this.onstop();
+        }
       };
     },
     fetch: async (path, options, { openCall, reply }) => {
       if (path.startsWith("/api/watch/")) return new Promise(() => {});
       const { data, request } = await openCall(options);
-      if (request.tool === "polish_dictation") {
-        expect(request.args).toEqual({ chat: "test", text: "fix pyron" });
-        return reply(data, { ok: { text: "Fix Piron." } });
-      }
+      if (request.tool.includes("dictation")) calls.push(request);
+      if (request.tool === "dictation_audio") first.resolve();
+      if (request.tool === "start_dictation") return reply(data, { ok: "recording" });
+      if (request.tool === "finish_dictation") return reply(data, { ok: { text: "Fix Piron." } });
       return reply(data, { ok: {} });
+    },
+  });
+  try {
+    bootMac(phone);
+    const input = phone.document.querySelector("textarea");
+    input.value = "Now";
+    const mic = phone.document.querySelector('[aria-label="Dictate"]');
+    mic.click();
+    await first.promise;
+    mic.click();
+    await phone.waitFor(() => input.value === "Now Fix Piron.");
+    expect(stopped).toBe(true);
+    expect(calls).toEqual([
+      { tool: "start_dictation", args: { chat: "test" } },
+      { tool: "dictation_audio", args: { session: "recording", sequence: 0, data: "Zmlyc3Q=" } },
+      { tool: "dictation_audio", args: { session: "recording", sequence: 1, data: "bGFzdA==" } },
+      { tool: "finish_dictation", args: { session: "recording", sequence: 2 } },
+    ]);
+  } finally { await phone.close(); }
+});
+
+test("disabled dictation keeps the mic visible without requesting permission", async () => {
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) return new Promise(() => {});
+      const { data, request } = await openCall(options);
+      return reply(data, request.tool === "start_dictation"
+        ? { error: "Enable Dictation in Settings → General on your Mac first." } : { ok: {} });
     },
   });
   try {
     bootMac(phone);
     const mic = phone.document.querySelector('[aria-label="Dictate"]');
     mic.click();
-    mic.click();
-    await phone.waitFor(() => !mic.disabled);
-    expect(phone.document.querySelector("textarea").value).toBe("Fix Piron.");
-  } finally {
-    await phone.close();
-  }
+    await phone.waitFor(() => phone.document.body.textContent.includes("Settings → General"));
+    expect(mic.disabled).toBe(false);
+  } finally { await phone.close(); }
 });
 
 for (const [outcome, result] of [

@@ -15,7 +15,6 @@
   <!-- No Dock icon at launch: the app shows one only while the main window is open. -->
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Piron's dictation button listens to the microphone.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Piron's dictation button turns your speech into text.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict>

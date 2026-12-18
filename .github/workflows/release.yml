@@ -121,7 +121,7 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           mkdir dist
-          scripts/bundle.sh "target/$TARGET/release/piron" "$VERSION" dist
+          DEVELOPER_DIR=/Applications/Xcode_26.3.app scripts/bundle.sh "target/$TARGET/release/piron" "$VERSION" dist
           team=$(sed -nE 's/.*subject\.OU\] = "([A-Z0-9]+)".*/\1/p' crates/ui/src/update/bundle.rs)
           test -n "$team"
           signer="=identifier \"dev.iyazerski.piron\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""

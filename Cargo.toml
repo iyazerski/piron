@@ -77,7 +77,6 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes", "std"] }
 objc2-core-services = { version = "0.3", default-features = false, features = ["FSEvents", "dispatch2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSString"] }
-objc2-speech = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-avf-audio", "SFSpeechRecognitionMetadata", "SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFSpeechRecognizer", "SFTranscription"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 plist = { version = "1", default-features = false, features = ["serde"] }
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -102,7 +101,6 @@ time = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
-unicode-segmentation = "1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 walkdir = "3"

@@ -136,10 +136,11 @@ jobs:
       - name: Bundle
         run: |
           cargo build --locked
-          scripts/bundle.sh target/debug/piron 0.0.0 target
+          DEVELOPER_DIR=/Applications/Xcode_26.3.app scripts/bundle.sh target/debug/piron 0.0.0 target
           plutil -lint target/Piron.app/Contents/Info.plist
           plutil -lint assets/macos/entitlements.plist
-          codesign --verify --strict target/Piron.app
+          codesign --verify --strict --deep target/Piron.app
+          target/Piron.app/Contents/Helpers/quill-speech status
 
   # Windows runs only the app; its engine is the Linux one, in WSL.
   windows:

@@ -328,18 +328,6 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let chats = until(&engine, old).await;
     let chat = chats.iter().find(|c| c.id == "old").unwrap();
     assert_eq!(saved(chat).as_deref(), Some("rename the old"));
-    let heard = json!({"text": " uh fix the um build "});
-    let polished = tool(&engine, "polish_dictation", heard.clone())
-        .await
-        .unwrap();
-    let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
-    assert_eq!(response["transcript"], "uh fix the um build");
-    assert_eq!(response["contextWindow"], 300_000);
-    assert_eq!(response["model"], "deep");
-    assert_eq!(response["thinking"], "low");
-    let blank = tool(&engine, "polish_dictation", json!({"text": " "})).await;
-    assert!(blank.is_err());
-
     let unknown = json!({"sidecarModel": "faux/none"});
     let refused = tool(&engine, "set_settings", unknown).await.unwrap_err();
     assert!(
@@ -348,15 +336,11 @@ async fn chats_are_titled_as_soon_as_they_start() {
     );
     let unknown = json!({"guiModel": "faux/none"});
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
-    let picked = json!({"sidecarModel": "faux/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
+    let picked = json!({"dictation":false, "sidecarModel": "faux/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
         "codemodeOnly": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "faux/quick", "guiThinking": "low",
         "contextWindowLimit": 180_000, "chatModels": ["faux/quick"]});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
-    let polished = tool(&engine, "polish_dictation", heard).await.unwrap();
-    let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
-    assert_eq!(response["model"], "quick");
-    assert_eq!(response["contextWindow"], 180_000);
     assert_eq!(
         tool(&engine, "get_settings", json!({})).await.unwrap(),
         picked
@@ -412,11 +396,6 @@ async fn chats_are_titled_as_soon_as_they_start() {
     cleared["contextWindowLimit"] = Value::Null;
     tool(&engine, "set_settings", cleared).await.unwrap();
     assert!(!item.exists());
-    let polished = tool(&engine, "polish_dictation", json!({"text": "test"}))
-        .await
-        .unwrap();
-    let response: Value = serde_json::from_str(polished["text"].as_str().unwrap()).unwrap();
-    assert_eq!(response["contextWindow"], 100_000);
     engine.shutdown().await.unwrap();
 }
 

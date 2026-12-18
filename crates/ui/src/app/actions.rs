@@ -16,10 +16,10 @@ use super::page::{
 };
 use super::{ChatPage, Page, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
-    ChatView, ComposerInfo, Diff, Frame, Message, MessageStatus, Part, Polished, Role, Skills,
-    ToolOutput, ToolState,
+    ChatView, ComposerInfo, Diff, Frame, Message, MessageStatus, Part, Role, Skills, ToolOutput,
+    ToolState,
 };
-use crate::dictation::{self, Heard, Listening};
+use crate::dictation::{self, Listening};
 
 const EARLIER: usize = 40;
 
@@ -647,123 +647,118 @@ impl State {
         let Some(page) = self.chat_mut() else { return };
         page.composer.focused = true;
         match page.voice {
-            Voice::Authorizing | Voice::Polishing => return,
+            Voice::Authorizing | Voice::Transcribing => return,
             Voice::Listening(_) => return self.stop_dictating(),
             Voice::Idle => page.voice = Voice::Authorizing,
         }
         let nav = page.nav;
         page.next_dictation += 1;
         let id = page.next_dictation;
-        let app = self.api.app().clone();
-        dictation::authorize(move |allowed| {
-            app.update(move |s, _| s.listen(nav, id, allowed));
-        });
+        let args = page.composer_target();
+        self.api.call(
+            "start_dictation",
+            args,
+            move |s, result: Result<String, String>, _| {
+                let active = s.page_at(nav).is_some_and(|p| {
+                    p.next_dictation == id && matches!(p.voice, Voice::Authorizing)
+                });
+                let session = match result {
+                    Ok(session) => session,
+                    Err(why) => {
+                        if active {
+                            s.fail_dictation(nav, why);
+                        }
+                        return;
+                    }
+                };
+                let (send, receive) = tokio::sync::mpsc::channel(128);
+                s.api.run(
+                    move |client| dictation::upload(client, session, receive),
+                    move |s, result, _| {
+                        let Some(page) = s.page_at(nav) else { return };
+                        if page.next_dictation != id || matches!(page.voice, Voice::Idle) {
+                            return;
+                        }
+                        page.voice = Voice::Idle;
+                        match result {
+                            Ok(words) if !words.is_empty() => s.add_dictated(nav, &words),
+                            Ok(_) => s.notify("No speech detected"),
+                            Err(e) => s.fail("Dictation stopped", e),
+                        }
+                    },
+                );
+                if !active {
+                    return;
+                }
+                let app = s.api.app().clone();
+                dictation::authorize(move |allowed| {
+                    app.update(move |s, _| {
+                        let Some(page) = s.page_at(nav) else { return };
+                        if page.next_dictation != id || !matches!(page.voice, Voice::Authorizing) {
+                            return;
+                        }
+                        if let Err(why) = allowed {
+                            return s.fail_dictation(nav, why);
+                        }
+                        s.listen(nav, id, send);
+                    });
+                });
+            },
+        );
+    }
+
+    fn fail_dictation(&mut self, nav: u64, why: String) {
+        if let Some(page) = self.page_at(nav) {
+            page.voice = Voice::Idle;
+        }
+        self.show_toast(super::ToastKind::Dictation, "Can't dictate", why);
     }
 
     pub(super) fn stop_dictating(&mut self) {
         let Some(page) = self.chat_mut() else { return };
-        match &page.voice {
+        match page.voice {
             Voice::Authorizing => page.voice = Voice::Idle,
-            Voice::Listening(d) => d.session.stop(),
-            Voice::Idle | Voice::Polishing => {}
+            Voice::Listening(_) => {
+                if let Voice::Listening(d) = std::mem::replace(&mut page.voice, Voice::Transcribing)
+                {
+                    d.session.stop();
+                }
+            }
+            Voice::Idle | Voice::Transcribing => {}
         }
     }
 
-    fn listen(&mut self, nav: u64, id: u64, allowed: Result<(), String>) {
+    fn listen(&mut self, nav: u64, id: u64, frames: tokio::sync::mpsc::Sender<dictation::Frame>) {
         let app = self.api.app().clone();
-        let Some(page) = self.page_at(nav) else {
-            return;
-        };
-        if page.next_dictation != id || !matches!(page.voice, Voice::Authorizing) {
-            return;
-        }
-        if let Err(why) = allowed {
-            page.voice = Voice::Idle;
-            return self.fail("Can't dictate", why);
-        }
-        let heard = move |heard: Heard| app.update(move |s, _| s.heard(nav, id, heard));
-        match Listening::start(heard) {
-            Ok(session) => {
-                page.voice = Voice::Listening(Dictating {
-                    id,
-                    session,
-                    started: Instant::now(),
-                    heard: String::new(),
-                    levels: VecDeque::new(),
-                });
-            }
-            Err(why) => {
-                page.voice = Voice::Idle;
-                self.fail("Couldn't start dictation", why);
-            }
-        }
-    }
-
-    fn heard(&mut self, nav: u64, id: u64, heard: Heard) {
-        let Some(page) = self.page_at(nav) else {
-            return;
-        };
-        let Voice::Listening(d) = &mut page.voice else {
-            return;
-        };
-        if d.id != id {
-            return;
-        }
-        match heard {
-            Heard::Words(words) => d.heard = words,
-            Heard::Level(level) => {
-                if d.levels.len() == LEVELS_KEPT {
-                    d.levels.pop_front();
-                }
-                d.levels.push_back(level);
-            }
-            Heard::Done => {
-                let Voice::Listening(d) = std::mem::replace(&mut page.voice, Voice::Idle) else {
-                    return;
-                };
-                if !d.heard.trim().is_empty() {
-                    self.polish(nav, d.heard);
-                }
-            }
-            Heard::Failed(why) => {
-                let Voice::Listening(d) = std::mem::replace(&mut page.voice, Voice::Idle) else {
-                    return;
-                };
-                if !d.heard.trim().is_empty() {
-                    self.add_dictated(nav, &d.heard);
-                }
-                self.fail("Dictation stopped", why);
-            }
-        }
-    }
-
-    fn polish(&mut self, nav: u64, heard: String) {
-        let Some(page) = self.page_at(nav) else {
-            return;
-        };
-        page.voice = Voice::Polishing;
-        let mut args = page.composer_target();
-        args["text"] = json!(heard);
-        self.api.call(
-            "polish_dictation",
-            args,
-            move |s, result: Result<Polished, String>, _| {
-                let words = match result {
-                    Ok(polished) => polished.text,
-                    Err(e) => {
-                        s.fail(
-                            "Couldn't clean up dictation",
-                            format!("{e}. The words are as heard."),
-                        );
-                        heard
+        let session = Listening::start(frames, move |level| {
+            app.update(move |s, _| {
+                if let Some(page) = s.page_at(nav)
+                    && let Voice::Listening(d) = &mut page.voice
+                    && d.id == id
+                {
+                    if d.levels.len() == LEVELS_KEPT {
+                        d.levels.pop_front();
                     }
-                };
-                if let Some(page) = s.page_at(nav) {
-                    page.voice = Voice::Idle;
+                    d.levels.push_back(level);
                 }
-                s.add_dictated(nav, &words);
-            },
-        );
+            })
+        });
+        let session = match session {
+            Ok(session) => session,
+            Err(why) => return self.fail_dictation(nav, why),
+        };
+        let limit = self
+            .api
+            .after(Duration::from_secs(299), move |s| s.stop_dictating());
+        if let Some(page) = self.page_at(nav) {
+            page.voice = Voice::Listening(Dictating {
+                id,
+                session,
+                started: Instant::now(),
+                _limit: limit,
+                levels: VecDeque::new(),
+            });
+        }
     }
 
     fn add_dictated(&mut self, nav: u64, words: &str) {

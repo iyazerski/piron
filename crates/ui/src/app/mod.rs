@@ -211,6 +211,7 @@ enum ToastTime {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
+    Dictation,
     Note,
     Failure,
 }

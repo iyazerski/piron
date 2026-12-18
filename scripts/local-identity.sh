@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reuse a stable local signing identity so macOS preserves microphone and speech grants.
+# Reuse a stable local signing identity so macOS preserves the microphone grant.
 #
 # The identity lives in its own keychain, out of the search list, so nothing
 # else sees it. That keychain's random password is in the login keychain.

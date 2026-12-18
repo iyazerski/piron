@@ -57,6 +57,7 @@ pub struct Config {
     /// `None` outside Piron.app; development engines must not change its login item.
     pub app: Option<PathBuf>,
     pub extensions: PathBuf,
+    pub speech: Option<PathBuf>,
     pub secrets: SecretStore,
     /// The GitHub CLI, for PR states.
     pub gh: PathBuf,
@@ -96,6 +97,7 @@ struct Inner {
     transcripts: Arc<Mutex<Transcripts>>,
     watching: AbortHandle,
     titler: Arc<Titler>,
+    dictation: dictation::Dictation,
     /// Hold through persistence so concurrent settings writes land in order.
     settings: Mutex<Settings>,
     /// Serialize background index saves so older snapshots never overwrite newer ones.
@@ -278,6 +280,7 @@ impl Engine {
             transcripts: Arc::default(),
             watching: watching.abort_handle(),
             titler: Arc::new(Titler::new(config.pi.clone(), config.extensions.clone())),
+            dictation: dictation::Dictation::default(),
             settings: Mutex::new(settings),
             index_save: tokio::sync::Mutex::default(),
             relay,
@@ -290,6 +293,9 @@ impl Engine {
             config,
         }));
         drop(start.send(Arc::downgrade(&engine.0)));
+        if engine.settings().dictation {
+            engine.configure_dictation(true);
+        }
         engine.relay().restore(engine.clone());
         Ok(engine)
     }
@@ -304,6 +310,7 @@ impl Engine {
 
     pub async fn shutdown(&self) -> Result<()> {
         self.state().stopping = true;
+        self.configure_dictation(false);
         self.0.watching.abort();
         self.relay().shutdown();
         self.0.jobs.shutdown().await;

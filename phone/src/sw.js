@@ -2,7 +2,7 @@
 
 importScripts("/seal.js");
 
-const SHELL = "piron-shell-v7";
+const SHELL = "piron-shell-v8";
 const FILES = ["/", "/app.css", "/icon.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", event => {

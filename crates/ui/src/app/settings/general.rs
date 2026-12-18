@@ -2,7 +2,7 @@ use rune::{Shortcut, ShortcutError};
 use serde_json::json;
 
 use super::{Section, State, Window};
-use crate::data::Settings;
+use crate::data::{DictationStatus, Settings};
 
 impl State {
     pub(in crate::app) fn load_settings(&mut self) {
@@ -25,6 +25,7 @@ impl State {
                         Err(e) => page.error = Some(e),
                     }
                 }
+                s.refresh_dictation();
                 if check_about {
                     s.check_enabled_agent_tool_updates(false);
                 }
@@ -69,6 +70,7 @@ impl State {
         if *settings == old {
             return;
         }
+        let dictation_changed = settings.dictation != old.dictation;
         let expand_tools = settings.expand_tools;
         let args = json!(settings);
         self.show_expand_tools(expand_tools);
@@ -86,6 +88,35 @@ impl State {
                 s.show_expand_tools(saved.expand_tools);
                 if let Some(page) = s.settings_state_mut() {
                     page.settings = Some(saved);
+                }
+                if dictation_changed {
+                    s.refresh_dictation();
+                }
+            },
+        );
+    }
+
+    fn refresh_dictation(&mut self) {
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        page.dictation_timer = None;
+        if !page.settings.as_ref().is_some_and(|s| s.dictation) {
+            page.dictation = None;
+            return;
+        }
+        self.api.call(
+            "dictation_status",
+            json!({}),
+            |s, result: Result<DictationStatus, String>, _| {
+                let status = result.unwrap_or_else(DictationStatus::Failed);
+                let timer = matches!(status, DictationStatus::Downloading(_)).then(|| {
+                    s.api
+                        .after(std::time::Duration::from_secs(1), State::refresh_dictation)
+                });
+                if let Some(page) = s.settings_page_mut() {
+                    page.dictation = Some(status);
+                    page.dictation_timer = timer;
                 }
             },
         );

@@ -50,14 +50,14 @@ pub enum Voice {
     Idle,
     Authorizing,
     Listening(Dictating),
-    Polishing,
+    Transcribing,
 }
 
 impl Voice {
     pub fn listening(&self) -> Option<&Dictating> {
         match self {
             Self::Listening(d) => Some(d),
-            Self::Idle | Self::Authorizing | Self::Polishing => None,
+            Self::Idle | Self::Authorizing | Self::Transcribing => None,
         }
     }
 }
@@ -66,7 +66,7 @@ pub struct Dictating {
     pub id: u64,
     pub session: Listening,
     pub started: Instant,
-    pub heard: String,
+    pub(super) _limit: crate::api::Timer,
     pub levels: VecDeque<f32>,
 }
 

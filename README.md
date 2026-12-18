@@ -59,6 +59,12 @@ Choose **Link new phone** in Settings and scan the QR code to sign in with a pas
 
 </details>
 <details>
+<summary><b>How do I enable dictation?</b></summary>
+
+On an Apple silicon Mac with macOS 14 or newer, turn on **Settings → General → Dictation**. [Quill Speech](https://github.com/iyazerski/quill-speech) downloads [Ribbon 1 Clean](https://huggingface.co/OpenWhispr/ribbon-1) (~556 MB) if needed. The Mac transcribes up to five minutes at a time, including audio from a linked phone. Turning dictation off stops the worker and keeps the model for other apps.
+
+</details>
+<details>
 <summary><b>What's different on Linux and Windows?</b></summary>
 
 Linux and Windows ship without macOS dictation, Computer use, or Open at login. On Windows, the engine and pi run in WSL.
@@ -74,7 +80,7 @@ Linux and Windows ship without macOS dictation, Computer use, or Open at login. 
 
 ## Build from source
 
-Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh).
+Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Mac builds also need Swift 6.2 or newer.
 
 ```sh
 make test

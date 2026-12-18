@@ -72,10 +72,5 @@ fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>
         s.change_settings(|v| v.sidecar_model = model);
     })
     .build(k, layer);
-    setting_row(
-        k,
-        "Background model",
-        Some("Names chats and cleans up dictation."),
-        picker,
-    )
+    setting_row(k, "Background model", Some("Names chats."), picker)
 }

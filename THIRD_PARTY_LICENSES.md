@@ -5464,7 +5464,6 @@ Used by:
 - tungstenite 0.29.0
 - tungstenite 0.30.0
 - unicase 2.10.0
-- unicode-segmentation 1.14.0
 - url 2.5.9
 - uuid 1.29.3
 - xdg 2.5.2
@@ -7493,7 +7492,6 @@ Used by:
 - objc2-core-foundation 0.3.2
 - objc2-core-graphics 0.3.2
 - objc2-core-services 0.3.2
-- objc2-speech 0.3.2
 - pin-project-lite 0.2.19
 - proc-macro2 1.0.107
 - quote 1.0.47

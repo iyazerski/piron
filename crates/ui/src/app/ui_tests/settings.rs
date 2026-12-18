@@ -167,3 +167,33 @@ fn instructions_offer_other_agents_files_and_save_edits() {
     click(&mut ui, &save);
     assert!(ui.state.settings_page().unwrap().instructions.busy);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| s.new_chat());
+    settle(&mut ui);
+    assert!(super::has_label(&ui.elements(), "Dictate"));
+    ui.update(|s, _| {
+        s.open_settings_section(Section::General);
+        s.settings_page_mut().unwrap().settings = Some(test_settings());
+    });
+    settle(&mut ui);
+    assert!(super::has_label(&ui.elements(), "Dictation"));
+    assert!(
+        ui.elements()
+            .iter()
+            .any(|e| e.text.as_deref().is_some_and(|t| t.contains("556 MB")))
+    );
+    ui.update(|s, _| {
+        let page = s.settings_page_mut().unwrap();
+        page.settings.as_mut().unwrap().dictation = true;
+        page.dictation = Some(crate::data::DictationStatus::Downloading(42));
+    });
+    settle(&mut ui);
+    assert!(has_text(
+        &ui.elements(),
+        "Downloading Ribbon… 42% of 556 MB"
+    ));
+}

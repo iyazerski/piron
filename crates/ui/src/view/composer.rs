@@ -127,7 +127,10 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             } else {
                 "Dictate"
             })
-            .disabled(matches!(page.voice, Voice::Authorizing | Voice::Polishing))
+            .disabled(matches!(
+                page.voice,
+                Voice::Authorizing | Voice::Transcribing
+            ))
             .on_press(State::dictate)
             .build(k)
             .preserve_focus_on_press(true)
@@ -222,10 +225,10 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
 
 fn recorder(page: &ChatPage, k: &Kit) -> Option<El> {
     let line = row().key("recorder").w_full().h(19.0).gap(10.0).center_y();
-    if matches!(page.voice, Voice::Polishing) {
+    if matches!(page.voice, Voice::Transcribing) {
         return Some(
             line.child(busy(12.0, k)).child(
-                text("Cleaning up…")
+                text("Transcribing…")
                     .font(k.ty.text_small)
                     .color(k.c.text_muted),
             ),

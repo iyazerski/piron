@@ -61,7 +61,7 @@ Choose **Link new phone** in Settings and scan the QR code to sign in with a pas
 <details>
 <summary><b>How do I enable dictation?</b></summary>
 
-On an Apple silicon Mac with macOS 14 or newer, turn on **Settings → General → Dictation**. [Quill Speech](https://github.com/iyazerski/quill-speech) downloads [Ribbon 1 Clean](https://huggingface.co/OpenWhispr/ribbon-1) (~556 MB) if needed. The Mac transcribes up to five minutes at a time, including audio from a linked phone. Turning dictation off stops the worker and keeps the model for other apps.
+On an Apple silicon Mac with macOS 14 or newer, turn on **Settings → General → Dictation**. [Sten](https://github.com/iyazerski/sten) downloads [Ribbon 1 Clean](https://huggingface.co/OpenWhispr/ribbon-1) (~556 MB) if needed. The Mac transcribes up to five minutes at a time, including audio from a linked phone. Turning dictation off stops the worker and keeps the model for other apps.
 
 </details>
 <details>
@@ -80,7 +80,7 @@ Dictation is coming soon to Windows and Linux. Computer use and Open at login ar
 
 ## Build from source
 
-Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Mac builds download a [pinned Quill Speech binary](scripts/quill.sh), not the dictation model.
+Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Mac builds download a [pinned Sten binary](scripts/sten.sh), not the dictation model.
 
 ```sh
 make test

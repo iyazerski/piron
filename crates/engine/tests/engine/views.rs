@@ -160,8 +160,8 @@ async fn dictation_uses_only_the_selected_project_and_chat() {
     .unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
     assert!(tool(&engine, "start_dictation", json!({})).await.is_err());
-    // Stand-in for the external Swift executable: echo the request's terms as a transcript.
-    let helper = dir.path().join("quill-speech");
+    // Stand-in for Sten: echo the request's terms as a transcript.
+    let helper = dir.path().join("sten");
     std::fs::write(&helper, r#"#!/usr/bin/env bun
 if (process.argv[2] === "install") {
     console.log('{"installed":true}');

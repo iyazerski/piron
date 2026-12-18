@@ -21,8 +21,8 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         .map(Path::to_owned);
     let extensions = extensions_dir(&exe)?;
     let speech = cfg!(target_os = "macos").then(|| match bundle_of(&exe) {
-        Some(app) => app.join("Contents/Helpers/quill-speech"),
-        None => extensions.with_file_name("quill-speech"),
+        Some(app) => app.join("Contents/Helpers/sten"),
+        None => extensions.with_file_name("sten"),
     });
     let config = Config {
         pi: piron_process::find_pi().context("can't find pi: install it from https://pi.dev")?,

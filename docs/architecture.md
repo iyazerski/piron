@@ -15,7 +15,7 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
                                          │
                                          ├── pi --mode rpc  (one per active chat)
                                          ├── pi -p          (titles)
-                                         ├── quill-speech   (Mac dictation, on demand)
+                                         ├── sten           (Mac dictation, on demand)
                                          └── git            (turn changes)
 ```
 
@@ -27,7 +27,7 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 
 `piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. `piron-relay-client` owns phone links and authenticated transport. These three crates depend on neither the engine nor each other. The engine decides which tools a phone can call, what chat data to send and when to notify. The engine must finish the initial snapshot before it sends the prompt.
 
-The app and engine run from the same binary. The engine owns the separate signed Quill Speech child. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
+The app and engine run from the same binary. The engine owns the separate signed Sten child. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
 Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
 

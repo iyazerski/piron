@@ -168,6 +168,13 @@ pub enum Role {
 }
 
 #[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScriptHelper {
+    Define(String),
+    Use(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Part {
     Text {
@@ -179,6 +186,7 @@ pub enum Part {
     Tool {
         id: String,
         name: String,
+        helper: Option<ScriptHelper>,
         subject: Option<String>,
         error: Option<String>,
         state: ToolState,
@@ -644,7 +652,7 @@ pub struct Settings {
     pub open_at_login: bool,
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,
-    pub tool_routing: bool,
+    pub codemode_only: bool,
     pub background_jobs: bool,
     pub second_opinion: bool,
     pub browser_use: bool,

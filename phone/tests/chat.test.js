@@ -42,6 +42,41 @@ test("changed files opens the selected folded diff, not a matching basename", as
   }
 });
 
+test("Codemode names the helper without hiding its source or nested calls", async () => {
+  const subject = 'define("verify", async () => tools.background_job({action:"start",title:"Test",command:"cargo test",timeout_seconds:300}))';
+  const script = { kind: "tool", name: "codemode", state: "done" };
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    fetch: async (path, options, { openCall, reply, watch }) => {
+      if (path.startsWith("/api/watch/")) return watch(path, options, {
+        reset: true, chat: { id: "test", name: "Tools", cwd: "/tmp", status: "idle" },
+        ids: ["a"], turnChanges: [], queued: [], olderRemaining: 0,
+        messages: [{ id: "a", role: "assistant", status: "complete", parts: [
+          { ...script, id: "d", helper: { define: "verify" }, subject, calls: [] },
+          { ...script, id: "u", helper: { use: "verify" }, calls: [{ name: "background_job", state: "done", subject: "cargo test" }] },
+        ] }],
+      });
+      const { data } = await openCall(options);
+      return reply(data, { ok: {} });
+    },
+  });
+  try {
+    bootMac(phone);
+    const { document } = phone;
+    await phone.waitFor(() => document.querySelector(".tools"));
+    document.querySelector(".tools > button").click();
+    const [definition, call] = document.querySelectorAll(".tools .nested");
+    expect(definition.querySelector("button").textContent).toBe("Defineverify()");
+    definition.querySelector("button").click();
+    expect(definition.querySelector(".script").textContent).toBe(subject);
+    expect(call.querySelector("button").textContent).toBe("Codemode· verify()");
+    expect(call.querySelector(".children .verb").textContent).toBe("Background");
+    expect(call.querySelector(".children .arg").textContent).toBe("· cargo test");
+  } finally {
+    await phone.close();
+  }
+});
+
 test("phone dictation cleans up the transcript in the active chat", async () => {
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",

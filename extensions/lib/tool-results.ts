@@ -4,9 +4,13 @@ import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-ag
 // Only collapse repeated redraws. Leave isolated carriage returns and CRLF intact.
 export const PROGRESS_FRAMES = /(^|\n)(?:[^\r\n]*\r){2,}(?=[^\r\n])/g;
 
-export function outputTruncated(result: { toolName: string; details?: unknown; content: ToolResultEvent["content"] }): boolean {
+export function outputTruncated(result: Pick<ToolResultEvent, "toolName" | "content" | "parentToolCallId" | "structuredContent"> & { details?: unknown }): boolean {
 	const details = result.details as { fullOutputPath?: string; truncation?: { truncated: boolean } } | undefined;
-	if (result.toolName === "bash") return Boolean(details?.truncation?.truncated);
+	if (result.toolName === "bash") {
+		// pi cuts the display preview well before it cuts the structured output seen by sh().
+		if (result.parentToolCallId) return (result.structuredContent as { truncated?: boolean } | undefined)?.truncated === true;
+		return Boolean(details?.truncation?.truncated);
+	}
 	return result.toolName === "codemode" && (Boolean(details?.fullOutputPath)
 		|| result.content.some((part) => part.type === "text" && /^Warning: truncated output \(original token count:/m.test(part.text)));
 }

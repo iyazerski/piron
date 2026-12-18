@@ -138,8 +138,8 @@ fn convert(calls: &Calls, live: bool) -> Vec<NestedCall> {
         .collect()
 }
 
-fn is_file_tool(name: &str) -> bool {
-    matches!(name, "read" | "write" | "edit")
+fn hide_raw_arguments(name: &str) -> bool {
+    matches!(name, "read" | "write" | "edit" | "background_job")
 }
 
 fn subject(name: &str, args: &Value) -> Option<String> {
@@ -148,14 +148,14 @@ fn subject(name: &str, args: &Value) -> Option<String> {
     }
     let parsed = Arguments::deserialize(args).ok();
     tool_subject(name, parsed.as_ref()).or_else(|| {
-        (!is_file_tool(name))
+        (!hide_raw_arguments(name))
             .then(|| clipped(&args.to_string(), TOOL_CHARS))
             .flatten()
     })
 }
 
 /// When pi omits large arguments, only codemode's truncated JSON preview remains.
-/// File subjects must be complete paths, never raw parameters or partial paths.
+/// Never show partial file paths or dump job hooks and continuation prompts.
 fn preview_subject(name: &str, raw: &str) -> Option<String> {
     if let Ok(args) = serde_json::from_str::<Value>(raw) {
         return subject(name, &args);
@@ -165,7 +165,7 @@ fn preview_subject(name: &str, raw: &str) -> Option<String> {
     {
         return Some(found);
     }
-    if is_file_tool(name) {
+    if hide_raw_arguments(name) {
         return None;
     }
     clipped(raw, TOOL_CHARS)
@@ -173,18 +173,15 @@ fn preview_subject(name: &str, raw: &str) -> Option<String> {
 
 fn partial_arguments(raw: &str) -> Option<Arguments> {
     let mut rest = raw.trim_start().strip_prefix('{')?;
-    let mut args = Arguments {
-        path: None,
-        command: None,
-        code: None,
-        pattern: None,
-    };
+    let mut args = Arguments::default();
     while let Some((key, after_key)) = take_json::<String>(rest) {
         let Some(after_colon) = after_key.trim_start().strip_prefix(':') else {
             break;
         };
         rest = after_colon.trim_start();
         let field = match key.as_str() {
+            "action" => Some((&mut args.action, false)),
+            "id" => Some((&mut args.id, false)),
             "path" => Some((&mut args.path, false)),
             "command" => Some((&mut args.command, true)),
             "pattern" => Some((&mut args.pattern, true)),

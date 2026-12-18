@@ -169,8 +169,8 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
     if !settings.background_jobs {
         env.push(("PIRON_BACKGROUND_JOBS".to_owned(), "0".to_owned()));
     }
-    if settings.tool_routing {
-        extensions.push(dir.join("routing.js"));
+    if settings.codemode_only {
+        extensions.push(dir.join("codemode-only.js"));
     }
     if settings.second_opinion {
         extensions.push(dir.join("second-opinion.js"));

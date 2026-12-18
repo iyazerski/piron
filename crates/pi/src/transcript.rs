@@ -73,6 +73,13 @@ pub enum MessageStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScriptHelper {
+    Define(String),
+    Use(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Part {
     Text {
@@ -84,6 +91,8 @@ pub enum Part {
     Tool {
         id: String,
         name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        helper: Option<ScriptHelper>,
         subject: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
@@ -1010,8 +1019,12 @@ struct Block {
     arguments: Option<Arguments>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct Arguments {
+    #[serde(default, deserialize_with = "string_argument")]
+    action: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
+    id: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
     path: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
@@ -1216,6 +1229,7 @@ fn render(mut pieces: Vec<Piece>) -> Option<Message> {
             message.parts = vec![Part::Tool {
                 id: first.id,
                 name: "bash".to_owned(),
+                helper: None,
                 subject: clipped(m.command.as_deref().unwrap_or_default(), TOOL_CHARS),
                 error: None,
                 state: if failed {
@@ -1327,6 +1341,7 @@ fn render_turn(pieces: Vec<Piece>, message: &mut Message) {
             error,
             state,
             calls,
+            ..
         } = &mut parts[at]
         {
             match results.remove(id.as_str()) {
@@ -1394,16 +1409,59 @@ pub(crate) fn script_error(content: &Value) -> Option<String> {
     clipped(first, TOOL_CHARS)
 }
 
+/// Label a leading, literal helper call, not a mention inside arbitrary JavaScript.
+fn script_helper(code: &str) -> Option<ScriptHelper> {
+    let mut expr = code.trim_start();
+    while expr.starts_with("//") {
+        expr = expr.split_once('\n')?.1.trim_start();
+    }
+    for prefix in ["return ", "text(", "await "] {
+        if let Some(rest) = expr.strip_prefix(prefix) {
+            expr = rest.trim_start();
+        }
+    }
+    let (function, args) = expr.split_once('(')?;
+    let args = args.trim_start();
+    let quote = args
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '\'' | '"' | '`'))?;
+    let (name, rest) = args[1..].split_once(quote)?;
+    if name.is_empty()
+        || name.len() > 80
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '$' | ':'))
+    {
+        return None;
+    }
+    let rest = rest.trim_start();
+    match function.trim_end() {
+        "define" => {
+            rest.strip_prefix(',')?;
+            Some(ScriptHelper::Define(name.into()))
+        }
+        "use" => {
+            rest.strip_prefix(')')?.trim_start().strip_prefix('(')?;
+            Some(ScriptHelper::Use(name.into()))
+        }
+        _ => None,
+    }
+}
+
 fn tool_part(call: Block) -> Part {
     let name = call.name.unwrap_or_else(|| "tool".to_owned());
-    let subject = if name == "codemode" {
-        call.arguments.and_then(|args| args.code)
+    let (subject, helper) = if name == "codemode" {
+        let code = call.arguments.and_then(|args| args.code);
+        let helper = code.as_deref().and_then(script_helper);
+        (code, helper)
     } else {
-        tool_subject(&name, call.arguments.as_ref())
+        (tool_subject(&name, call.arguments.as_ref()), None)
     };
     Part::Tool {
         id: call.id.unwrap_or_default(),
         name,
+        helper,
         subject,
         error: None,
         state: ToolState::Done,
@@ -1418,6 +1476,11 @@ fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
         // File subjects are also open targets; only presentation may shorten them.
         "read" | "write" | "edit" => return path.filter(|p| !p.is_empty()).map(str::to_owned),
         "bash" => args.command.as_deref()?,
+        "background_job" => match args.action.as_deref() {
+            Some(action @ ("status" | "cancel")) => &format!("{action} {}", args.id.as_deref()?),
+            Some("list") => "list",
+            _ => args.command.as_deref()?,
+        },
         "ls" => path?,
         "grep" if let Some(path) = path => &format!("{} in {path}", args.pattern.as_deref()?),
         "grep" | "find" => args.pattern.as_deref()?,

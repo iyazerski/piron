@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:f
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import gui from "../gui.ts";
-import routing from "../routing.ts";
+import codemodeOnly from "../codemode-only.ts";
 import { GuiArtifacts } from "../lib/gui-artifacts.ts";
 import { withTestSession } from "./helpers.ts";
 
@@ -54,13 +54,13 @@ test("rejects unavailable GUI models", async () => {
 	});
 });
 
-test("exposes GUI subagents as deferred tools and merges GUI and web routing into tool_routing", async () => {
+test("exposes GUI subagents as deferred tools and merges GUI and web guidance into tool_guidance", async () => {
 	const stubTools = (pi: ExtensionAPI) => {
-		pi.registerTool({ name: "codemode", label: "codemode", description: "", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "deferred", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 	};
-	for (const order of [[stubTools, routing, gui], [stubTools, gui, routing]]) {
+	for (const order of [[stubTools, codemodeOnly, gui], [stubTools, gui, codemodeOnly]]) {
 		await withTestSession(order, async (session) => {
+			await session.bindExtensions({});
 			const runner = session.extensionRunner;
 			expect(runner.getToolDefinition("computer_use")?.exposure).toBe("deferred");
 			expect(runner.getToolDefinition("browser_use")?.exposure).toBe("deferred");
@@ -72,40 +72,30 @@ test("exposes GUI subagents as deferred tools and merges GUI and web routing int
 				{
 					cwd: process.cwd(),
 					selectedTools: session.getActiveToolNames(),
-					toolGuidelines: {
-						read: ["Use read to examine files instead of cat or sed."],
-						edit: ["Use edit for targeted changes. Batch changes to one file in a single call.", "Each edits[].oldText must match uniquely.", "Keep oldText exact."],
-						write: ["Use write only for new files or complete rewrites."],
-						codemode: ["Use codemode to batch independent tool calls."],
-					},
 				},
 			);
 			const sections = result.systemPromptOptions.sections;
 			expect(sections.web_tools).toBeUndefined();
 			expect(sections.gui_subagents).toBeUndefined();
-			expect(sections.tool_routing).toMatch(/^Minimize tool turns and returned output\./);
-			expect(sections.tool_routing).toContain("`tools.web_search()`");
-			expect(sections.tool_routing).toContain("`tools.computer_use`");
-			expect(sections.tool_routing).toContain("`tools.browser_use`");
-			expect(sections.tool_routing).toContain("Prefer `tools.browser_use` over `tools.computer_use`");
-			expect(sections.tool_routing).toContain("Prefer web tools over `tools.browser_use`");
-			expect(result.systemPromptOptions.toolGuidelines.read).toEqual([]);
-			expect(result.systemPromptOptions.toolGuidelines.edit).toEqual(["Keep oldText exact."]);
-			expect(result.systemPromptOptions.toolGuidelines.write).toEqual([]);
-			expect(result.systemPromptOptions.toolGuidelines.codemode).toEqual([]);
+			expect(sections.tool_guidance).toMatch(/^Minimize tool turns and returned output\./);
+			expect(sections.tool_guidance).toContain("`tools.web_search`");
+			expect(sections.tool_guidance).toContain("`tools.computer_use`");
+			expect(sections.tool_guidance).toContain("`tools.browser_use`");
+			expect(sections.tool_guidance).toContain("Prefer `tools.browser_use` over `tools.computer_use`");
+			expect(sections.tool_guidance).toContain("Prefer web tools over `tools.browser_use`");
 		});
 	}
 
 	const directWeb = (pi: ExtensionAPI) => {
-		pi.registerTool({ name: "codemode", label: "codemode", description: "", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "direct", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 	};
-	await withTestSession([directWeb, routing], async (session) => {
+	await withTestSession([directWeb, codemodeOnly], async (session) => {
+		await session.bindExtensions({});
 		const result = await session.extensionRunner.emitBeforeAgentStart(
 			{ messageType: "user", prompt: "hi" },
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
-		expect(result.systemPromptOptions.sections.tool_routing).not.toContain("Web tools (deferred, codemode)");
+		expect(result.systemPromptOptions.sections.tool_guidance).not.toContain("Web tools (deferred, codemode)");
 	});
 
 	await withTestSession([gui], async (session) => {
@@ -113,6 +103,6 @@ test("exposes GUI subagents as deferred tools and merges GUI and web routing int
 			{ messageType: "user", prompt: "hi" },
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
-		expect(result.systemPromptOptions.sections.tool_routing).toBeUndefined();
+		expect(result.systemPromptOptions.sections.tool_guidance).toBeUndefined();
 	});
 });

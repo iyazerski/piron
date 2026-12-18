@@ -24,7 +24,7 @@ Native Rust alternative to Electron coding-agent apps, built on [Rune](https://g
 - **Tiny and native.** GPU-accelerated on Apple Metal on macOS and native on Linux and Windows. Under 30 MB background engine, ~0% idle CPU, and idle pi processes stop after 5 minutes.
 - **Desktop, quick window, and phone.** Full window grouped by project, a floating quick window on <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, and an end-to-end encrypted phone web app with push notifications ([self-hostable relay](relay/README.md)).
 - **Local sessions, no lock-in.** Reads pi's own JSONL session files directly (including sessions started in terminal pi) with no accounts, analytics, or duplication.
-- **Optional agent tools.** Toggle **Tool routing**, **Background jobs**, **Second opinion**, **Browser use**, and **Computer use** in Settings.
+- **Optional agent tools.** Toggle **Codemode only**, **Background jobs**, **Second opinion**, **Browser use**, and **Computer use** in Settings.
 
 ## Resource usage
 

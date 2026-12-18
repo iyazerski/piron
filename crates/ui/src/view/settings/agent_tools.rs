@@ -95,16 +95,16 @@ pub(super) fn agent_tools(
     mut pickers: Option<(&State, &mut Vec<El>)>,
 ) -> El {
     let on = |get: fn(&crate::data::Settings) -> bool| page.settings.as_ref().is_some_and(get);
-    let routing = setting_row(
+    let codemode_only = setting_row(
         k,
-        "Tool routing",
+        "Codemode only",
         Some(
-            "Improves tool selection by guiding the agent to batch calls, keep output bounded, and avoid wasted turns.",
+            "Routes all tool calls through Codemode, letting the agent combine operations, reuse functions, and recover from errors.",
         ),
-        Switch::new(on(|v| v.tool_routing))
+        Switch::new(on(|v| v.codemode_only))
             .hide_label()
-            .label("Tool routing")
-            .on_toggle(|s: &mut State| s.change_settings(|v| v.tool_routing = !v.tool_routing))
+            .label("Codemode only")
+            .on_toggle(|s: &mut State| s.change_settings(|v| v.codemode_only = !v.codemode_only))
             .build(k),
     );
     let background_jobs = setting_row(
@@ -134,7 +134,7 @@ pub(super) fn agent_tools(
     let workflow = col()
         .w_full()
         .pt(4.0)
-        .child(routing)
+        .child(codemode_only)
         .child(background_jobs)
         .child(second_opinion)
         .children(agent_tool(page, k, AgentTool::Web));

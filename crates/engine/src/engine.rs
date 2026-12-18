@@ -140,7 +140,7 @@ struct Chat {
     stops: u64,
     sent: VecDeque<i64>,
     waiting: VecDeque<queue::Waiting>,
-    job_results: VecDeque<String>,
+    job_results: VecDeque<jobs::Continuation>,
     /// Another pi wrote a prompt to the session, so sending waits for a
     /// take-over.
     elsewhere: bool,

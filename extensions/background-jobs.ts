@@ -51,7 +51,7 @@ export default function (pi: ExtensionAPI, refreshWindow: (ctx: ExtensionContext
 		pi.registerTool({
 			name: "background_job",
 			label: "Background job",
-			description: "Start, list, inspect, or cancel engine-owned Bash jobs. Start returns a job ID immediately; use on_success/on_failure for hooks, notices, or chat continuation. Follow the same approval rules as Bash.",
+			description: "Start, list, inspect, or cancel engine-owned Bash jobs. Start requires title, command and timeout_seconds and returns a job ID immediately. Use on_success/on_failure for hooks, notices, or chat continuation. Follow the same approval rules as Bash.",
 			promptSnippet: "Run long Bash work without blocking this turn.",
 			parameters,
 			async execute(_id, request, _signal, _update, ctx) {
@@ -63,8 +63,20 @@ export default function (pi: ExtensionAPI, refreshWindow: (ctx: ExtensionContext
 	pi.registerCommand(RESULT_COMMAND, {
 		description: "Deliver an engine background job result",
 		async handler(args, ctx) {
-			const content: unknown = JSON.parse(args);
-			if (typeof content !== "string" || !content.startsWith("Piron background job: ")) throw new Error("Not a Piron background job result");
+			const { id, title, status, next } = JSON.parse(args);
+			if (![id, title, status, next].every((field) => typeof field === "string")) throw new Error("Not a Piron background job result");
+
+			// A continuation may reach a different pi process, with different tools.
+			const active = pi.getActiveTools();
+			const lines = [`Piron background job: ${title}`, `Status: ${status}`, `Job ID: ${id}`];
+			if (active.includes("background_job")) {
+				const request = JSON.stringify({ action: "status", id });
+				const call = active.includes("codemode") ? `return await tools.background_job(${request})` : `background_job ${request}`;
+				lines.push(`Read the output with \`${call}\`.`);
+			}
+			lines.push("", `Continuation requested when this job started: ${next}`);
+			const content = lines.join("\n");
+
 			// Extension commands bypass pi's input hook. Refresh before preflight compaction.
 			await refreshWindow(ctx);
 			pi.sendMessage({ customType: RESULT_COMMAND, content, display: true }, { triggerTurn: true, deliverAs: "followUp" });

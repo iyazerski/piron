@@ -49,6 +49,7 @@ async fn a_chat_runs_stops_when_idle_and_resumes() {
                     Part::Tool {
                         id: "c1".into(),
                         name: "bash".into(),
+                        helper: None,
                         subject: Some("printf a.txt".into()),
                         error: None,
                         state: ToolState::Done,

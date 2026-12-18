@@ -154,7 +154,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     );
     let elements = ui.elements();
     assert!(has_text(&elements, "Enable agent tools"));
-    assert!(has_text(&elements, "Tool routing"));
+    assert!(has_text(&elements, "Codemode only"));
     assert!(has_text(&elements, "Background jobs"));
     assert!(has_text(&elements, "Second opinion"));
 

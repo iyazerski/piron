@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createEditTool, type ExtensionAPI, type ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -14,7 +14,7 @@ test("surfaces nested bash output and edit recovery hints on the codemode result
 		const runner = session.extensionRunner;
 		await runner.emitToolResult({
 			type: "tool_result", toolName: "bash", toolCallId: "script/1", parentToolCallId: "script",
-			input: { command: "cargo test" }, content: [], isError: false, details: { truncation },
+			input: { command: "cargo test" }, content: [], isError: false, details: { truncation }, structuredContent: { truncated: true },
 		});
 		await runner.emitToolResult({
 			type: "tool_result", toolName: "edit", toolCallId: "script/2", parentToolCallId: "script",
@@ -52,50 +52,18 @@ test("matches recovery advice to pi's edit errors, not unrelated failures", asyn
 	});
 });
 
-test("adapts output and parallel hints to rg and codemode availability", async () => {
-	const prevPath = process.env.PATH;
-	const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
-	try {
-		await withTestSession([hints], async (session, root) => {
-			process.env.PATH = join(root, "empty-bin");
-			process.env.PI_CODING_AGENT_DIR = root;
-			const runner = session.extensionRunner;
-			const outRes = await runner.emitToolResult({
-				type: "tool_result", toolName: "bash", toolCallId: "b1",
-				input: { command: "cat log" }, content: [], isError: false, details: { truncation },
-			});
-			expect(JSON.stringify(outRes?.content ?? [])).not.toContain("rg -m");
-
-			const file = join(root, "file.ts");
-			session.sessionManager.appendMessage(assistant([
-				{ type: "toolCall", id: "edit", name: "edit", arguments: { path: file } },
-				{ type: "toolCall", id: "read", name: "read", arguments: { path: file } },
-			]));
-			const blocked = await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "read", input: { path: file } });
-			expect(blocked?.block).toBe(true);
-			expect(blocked?.reason).not.toContain("codemode");
+test("doesn't warn when only the direct Bash preview was truncated", async () => {
+	await withTestSession([hints], async ({ extensionRunner: runner }) => {
+		await runner.emitToolResult({
+			type: "tool_result", toolName: "bash", toolCallId: "script/1", parentToolCallId: "script",
+			input: { command: "seq 3000" }, content: [], isError: false, details: { truncation }, structuredContent: { truncated: false },
 		});
-
-		await withTestSession([hints], async (session, root) => {
-			const bin = join(root, "bin");
-			await mkdir(bin, { recursive: true });
-			const rg = join(bin, "rg");
-			await writeFile(rg, "#!/bin/sh\n");
-			await chmod(rg, 0o755);
-			process.env.PATH = join(root, "empty-bin");
-			process.env.PI_CODING_AGENT_DIR = root;
-			const outRes = await session.extensionRunner.emitToolResult({
-				type: "tool_result", toolName: "bash", toolCallId: "b1",
-				input: { command: "cat log" }, content: [], isError: false, details: { truncation },
-			});
-			expect(JSON.stringify(outRes?.content ?? [])).toContain("rg -m");
+		const result = await runner.emitToolResult({
+			type: "tool_result", toolName: "codemode", toolCallId: "script", input: { code: "" },
+			content: [{ type: "text", text: "3000" }], isError: false, details: undefined,
 		});
-	} finally {
-		if (prevPath === undefined) delete process.env.PATH;
-		else process.env.PATH = prevPath;
-		if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
-	}
+		expect(result).toBeUndefined();
+	});
 });
 
 test("hints on truncated bash or codemode output", async () => {
@@ -113,7 +81,7 @@ test("hints on truncated bash or codemode output", async () => {
 	await withTestSession([hints], async (session) => {
 		for (const id of ["a", "b"]) {
 			await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "bash", toolCallId: `${id}/1`, parentToolCallId: id,
-				input: { command: "cargo build" }, content: [], isError: false, details: { truncation } });
+				input: { command: "cargo build" }, content: [], isError: false, details: { truncation }, structuredContent: { truncated: true } });
 			const result = await session.extensionRunner.emitToolResult({ type: "tool_result", toolName: "codemode", toolCallId: id, input: { code: "" },
 				content: [{ type: "text", text: "Warning: truncated output (original token count: 14000)\n…" }], isError: false, details: undefined });
 			const text = JSON.stringify(result?.content ?? []);
@@ -141,13 +109,14 @@ test("blocks foreground CI watches when background_job is active", async () => {
 			["ssh host 'gh run watch 1'", false],
 		];
 		for (const [command, blocked] of cases) {
-			const result = await runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "call", input: { command } });
+			const result = await runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "call", parentToolCallId: "script", input: { command } });
 			expect(result?.block ?? false, command).toBe(blocked);
+			if (blocked) expect(result?.reason).toContain("tools.background_job");
 		}
 	});
 });
 
-test("blocks same-turn read beside edit or write", async () => {
+test("blocks direct and nested reads alongside a direct edit or write to the same file", async () => {
 	await withTestSession([hints], async (session, root) => {
 		const runner = session.extensionRunner;
 		const file = join(root, "file.ts");
@@ -164,31 +133,5 @@ test("blocks same-turn read beside edit or write", async () => {
 		expect((await runner.emitToolCall({ type: "tool_call", toolName: "read", toolCallId: "script/1", parentToolCallId: "script", input: { path: file } }))?.block).toBe(true);
 		session.sessionManager.appendMessage(assistant([{ type: "toolCall", id: "read", name: "read", arguments: { path: file } }]));
 		expect(await runner.emitToolCall(readEvent)).toBeUndefined();
-	});
-});
-
-test("hints on ENOENT only for direct reads alongside a non-read in the same turn", async () => {
-	await withTestSession([hints], async ({ extensionRunner: runner }) => {
-		const failure = { content: [{ type: "text" as const, text: "Error: ENOENT: no such file or directory" }], isError: true, details: undefined };
-		await runner.emit({ type: "turn_start", turnIndex: 0, timestamp: 0 });
-		await runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "stat", input: { command: "git status" } });
-		await runner.emitToolCall({ type: "tool_call", toolName: "codemode", toolCallId: "script2", input: { code: "" } });
-		const cmRes = await runner.emitToolResult({
-			type: "tool_result", toolName: "codemode", toolCallId: "script2", input: { code: "" },
-			...failure,
-		});
-		expect(JSON.stringify(cmRes?.content ?? [])).not.toContain("Hint [parallel]");
-
-		const failedRead = async (toolCallId: string) => {
-			const read = { toolName: "read", toolCallId, input: { path: "/tmp/out.png" } } as const;
-			await runner.emitToolCall({ type: "tool_call", ...read });
-			const result = await runner.emitToolResult({ type: "tool_result", ...read, ...failure });
-			return JSON.stringify(result?.content ?? []);
-		};
-		await runner.emit({ type: "turn_start", turnIndex: 1, timestamp: 1 });
-		expect(await failedRead("read1")).not.toContain("Hint [parallel]");
-		await runner.emit({ type: "turn_start", turnIndex: 2, timestamp: 2 });
-		await runner.emitToolCall({ type: "tool_call", toolName: "bash", toolCallId: "shot", input: { command: "/tmp/shot.sh" } });
-		expect(await failedRead("read2")).toContain("Hint [parallel]");
 	});
 });

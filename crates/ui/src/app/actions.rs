@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 
 use super::attach::Attached;
 use super::page::{
-    ChangeTarget, Changes, Completions, Dictating, DiffPage, FileSearch, LEVELS_KEPT, SkillList,
-    Voice,
+    ChangeTarget, Changes, Completions, Dictating, DiffPage, FileSearch, SkillList, Voice,
 };
 use super::{ChatPage, Page, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
@@ -647,12 +646,13 @@ impl State {
         let Some(page) = self.chat_mut() else { return };
         page.composer.focused = true;
         let nav = page.nav;
-        if !dictation::AVAILABLE {
-            return self.fail_dictation(nav, dictation::COMING_SOON.to_owned());
-        }
         match page.voice {
             Voice::Authorizing | Voice::Transcribing => return,
-            Voice::Listening(_) => return self.stop_dictating(),
+            Voice::Listening(_) | Voice::Note(_) => return self.stop_dictating(),
+            Voice::Idle if !dictation::AVAILABLE => {
+                page.voice = Voice::Note(dictation::COMING_SOON.to_owned());
+                return;
+            }
             Voice::Idle => page.voice = Voice::Authorizing,
         }
         page.next_dictation += 1;
@@ -662,24 +662,25 @@ impl State {
             "start_dictation",
             args,
             move |s, result: Result<String, String>, _| {
-                let active = s.page_at(nav).is_some_and(|p| {
-                    p.next_dictation == id && matches!(p.voice, Voice::Authorizing)
-                });
+                let pending = s
+                    .page_at(nav)
+                    .filter(|p| p.next_dictation == id && matches!(p.voice, Voice::Authorizing));
                 let session = match result {
                     Ok(session) => session,
                     Err(why) => {
-                        if active {
-                            s.fail_dictation(nav, why);
+                        if let Some(page) = pending {
+                            page.voice = Voice::Note(why);
                         }
                         return;
                     }
                 };
+                let active = pending.is_some();
                 let (send, receive) = tokio::sync::mpsc::channel(128);
                 s.api.run(
                     move |client| dictation::upload(client, session, receive),
                     move |s, result, _| {
                         let Some(page) = s.page_at(nav) else { return };
-                        if page.next_dictation != id || matches!(page.voice, Voice::Idle) {
+                        if page.next_dictation != id || !page.voice.active() {
                             return;
                         }
                         page.voice = Voice::Idle;
@@ -714,13 +715,13 @@ impl State {
         if let Some(page) = self.page_at(nav) {
             page.voice = Voice::Idle;
         }
-        self.show_toast(super::ToastKind::Dictation, "Can't dictate", why);
+        self.fail("Can't dictate", why);
     }
 
     pub(super) fn stop_dictating(&mut self) {
         let Some(page) = self.chat_mut() else { return };
         match page.voice {
-            Voice::Authorizing => page.voice = Voice::Idle,
+            Voice::Authorizing | Voice::Note(_) => page.voice = Voice::Idle,
             Voice::Listening(_) => {
                 if let Voice::Listening(d) = std::mem::replace(&mut page.voice, Voice::Transcribing)
                 {
@@ -739,9 +740,7 @@ impl State {
                     && let Voice::Listening(d) = &mut page.voice
                     && d.id == id
                 {
-                    if d.levels.len() == LEVELS_KEPT {
-                        d.levels.pop_front();
-                    }
+                    d.levels.pop_front();
                     d.levels.push_back(level);
                 }
             })
@@ -759,7 +758,8 @@ impl State {
                 session,
                 started: Instant::now(),
                 _limit: limit,
-                levels: VecDeque::new(),
+                // Fill the waveform with silence until samples arrive.
+                levels: VecDeque::from([0.0; 72]),
             });
         }
     }

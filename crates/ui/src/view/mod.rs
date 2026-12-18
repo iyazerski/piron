@@ -191,12 +191,6 @@ fn toast_card(s: &State, k: &Kit) -> Option<El> {
     if !t.body.is_empty() {
         toast = toast.description(t.body.clone());
     }
-    if t.kind == ToastKind::Dictation {
-        toast = toast.action(k, "Open Settings", false, |s: &mut State, _| {
-            s.toast = None;
-            s.open_settings_section(Section::General);
-        });
-    }
     if t.kind == ToastKind::Failure {
         toast = toast.icon(k, &icons::ALERT);
     }

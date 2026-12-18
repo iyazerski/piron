@@ -44,20 +44,23 @@ pub struct ChatPage {
     pub composer_markup: RefCell<(String, crate::markup::Markup)>,
 }
 
-pub const LEVELS_KEPT: usize = 60;
-
 pub enum Voice {
     Idle,
+    Note(String),
     Authorizing,
     Listening(Dictating),
     Transcribing,
 }
 
 impl Voice {
+    pub fn active(&self) -> bool {
+        !matches!(self, Self::Idle | Self::Note(_))
+    }
+
     pub fn listening(&self) -> Option<&Dictating> {
         match self {
             Self::Listening(d) => Some(d),
-            Self::Idle | Self::Authorizing | Self::Transcribing => None,
+            Self::Idle | Self::Note(_) | Self::Authorizing | Self::Transcribing => None,
         }
     }
 }

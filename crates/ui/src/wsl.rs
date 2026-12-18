@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use tokio::process::Command;
-use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
+use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
 
 use crate::setup::{PiInfo, Status, parse_version};
 
@@ -34,9 +34,9 @@ find_pi() {
 }
 "#;
 
-fn command() -> Command {
-    let mut command = Command::new("wsl.exe");
-    command.creation_flags(CREATE_NO_WINDOW).kill_on_drop(true);
+pub fn command() -> Command {
+    let mut command = Command::from(rune::process::command("wsl.exe"));
+    command.kill_on_drop(true);
     command
 }
 
@@ -251,13 +251,12 @@ exec "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" update --self' </dev/null
 }
 
 pub fn install_wsl() -> Result<()> {
-    std::process::Command::new("powershell.exe")
+    rune::process::command("powershell.exe")
         .args([
             "-NoProfile",
             "-Command",
             "Start-Process wsl.exe -Verb RunAs -ArgumentList '--install'",
         ])
-        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .context("opening Windows' WSL installer")?;
     Ok(())

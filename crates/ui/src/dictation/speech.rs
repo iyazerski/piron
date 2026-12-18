@@ -4,14 +4,13 @@ use std::sync::{Arc, Mutex};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::Bool;
-use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 use objc2_avf_audio::{AVAudioEngine, AVAudioPCMBuffer, AVAudioTime};
 use objc2_foundation::NSError;
 use objc2_speech::{
     SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
     SFSpeechRecognizer, SFSpeechRecognizerAuthorizationStatus,
 };
+use rune::privacy::{self, Permission, PermissionStatus};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Allowed, Heard, join};
@@ -28,45 +27,42 @@ pub struct Listening {
 }
 
 pub fn authorize(done: impl FnOnce(Allowed) + Send + 'static) {
-    let done = Once::new(done);
     // SAFETY: the status is a plain class property.
     match unsafe { SFSpeechRecognizer::authorizationStatus() } {
         SFSpeechRecognizerAuthorizationStatus::Authorized => microphone(done),
         SFSpeechRecognizerAuthorizationStatus::NotDetermined => {
+            // The block can be copied. Consume the callback only once.
+            let done = Mutex::new(Some(done));
             let asked = RcBlock::new(move |status: SFSpeechRecognizerAuthorizationStatus| {
+                let Some(done) = done
+                    .lock()
+                    .expect("the dictation callback lock is poisoned")
+                    .take()
+                else {
+                    return;
+                };
                 if status == SFSpeechRecognizerAuthorizationStatus::Authorized {
-                    microphone(done.clone());
+                    microphone(done);
                 } else {
-                    done.call(Err(format!("Speech recognition is off. {SETTINGS}.")));
+                    done(Err(format!("Speech recognition is off. {SETTINGS}.")));
                 }
             });
             // SAFETY: the binary's Info.plist explains the request, which
             // macOS requires; the block is copied and may run on any queue.
             unsafe { SFSpeechRecognizer::requestAuthorization(&asked) };
         }
-        _ => done.call(Err(format!("Speech recognition is off. {SETTINGS}."))),
+        _ => done(Err(format!("Speech recognition is off. {SETTINGS}."))),
     }
 }
 
-fn microphone(done: Once) {
-    // SAFETY: AVFoundation defines the audio media type for the app's life.
-    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
-        return done.call(Err("No audio input on this Mac".into()));
-    };
-    let denied = || Err(format!("The microphone is off. {SETTINGS}."));
-    // SAFETY: a class property, read with a valid media type.
-    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
-        AVAuthorizationStatus::Authorized => done.call(Ok(())),
-        AVAuthorizationStatus::NotDetermined => {
-            let asked = RcBlock::new(move |granted: Bool| {
-                done.call(if granted.as_bool() { Ok(()) } else { denied() });
-            });
-            // SAFETY: as for speech recognition: the Info.plist explains it,
-            // and the block may run on any queue.
-            unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &asked) };
-        }
-        _ => done.call(denied()),
-    }
+fn microphone(done: impl FnOnce(Allowed) + Send + 'static) {
+    privacy::request(Permission::Microphone, move |status| {
+        done(match status {
+            PermissionStatus::Granted => Ok(()),
+            PermissionStatus::Unsupported => Err("No audio input on this Mac".into()),
+            _ => Err(format!("The microphone is off. {SETTINGS}.")),
+        });
+    });
 }
 
 impl Listening {
@@ -232,29 +228,6 @@ impl Transcript {
 
 fn words(s: &str) -> Vec<String> {
     s.unicode_words().map(str::to_lowercase).collect()
-}
-
-type Callback = Box<dyn FnOnce(Allowed) + Send>;
-
-/// AppKit may copy and invoke the block more than once; consume the callback only once.
-#[derive(Clone)]
-struct Once(Arc<Mutex<Option<Callback>>>);
-
-impl Once {
-    fn new(f: impl FnOnce(Allowed) + Send + 'static) -> Self {
-        Self(Arc::new(Mutex::new(Some(Box::new(f)))))
-    }
-
-    fn call(&self, allowed: Allowed) {
-        let f = self
-            .0
-            .lock()
-            .expect("the dictation callback lock is poisoned")
-            .take();
-        if let Some(f) = f {
-            f(allowed);
-        }
-    }
 }
 
 #[cfg(test)]

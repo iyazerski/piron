@@ -28,6 +28,14 @@ fn open_in_remembers_the_selected_app_for_the_open_button() {
     settle(&mut ui);
 
     assert!(super::has_label(&ui.elements(), "Open project in VS Code"));
+    #[cfg(not(windows))]
+    {
+        super::click_text(&mut ui, "Open");
+        assert_eq!(
+            ui.take_open_with_requests(),
+            [rune::OpenWithRequest::new(path.join("code"), [&path])]
+        );
+    }
     super::click_label(&mut ui, "Open in");
     #[cfg(windows)]
     assert!(super::has_text(&ui.elements(), "Explorer"));

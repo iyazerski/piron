@@ -8,6 +8,8 @@ use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 
 const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
     .union(Options::ENABLE_TABLES)
+    .union(Options::TABLES_INTERRUPT_PARAGRAPH)
+    .union(Options::NO_TABLE_CELL_PADDING)
     .union(Options::ENABLE_TASKLISTS);
 
 pub fn list_exits(src: &str) -> Option<String> {

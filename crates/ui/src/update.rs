@@ -8,7 +8,6 @@ mod signed;
 mod windows;
 
 use std::fmt::Write as _;
-use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -119,17 +118,13 @@ fn release_base(version: &str) -> Result<String> {
 }
 
 fn curl(args: &[&str]) -> Result<Vec<u8>> {
-    #[cfg(target_os = "macos")]
-    let mut command = Command::new("/usr/bin/curl");
     // Windows has shipped curl since Windows 10 1803.
-    #[cfg(not(target_os = "macos"))]
-    let mut command = Command::new("curl");
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(
-        &mut command,
-        windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
-    );
-    let output = command
+    let curl = if cfg!(target_os = "macos") {
+        "/usr/bin/curl"
+    } else {
+        "curl"
+    };
+    let output = rune::process::command(curl)
         .args(["-fsSL", "--max-time", "300", "-A", "Piron"])
         .args(args)
         .output()

@@ -7489,7 +7489,6 @@ Used by:
 - miniz_oxide 0.9.1
 - num-conv 0.2.2
 - objc2-app-kit 0.3.2
-- objc2-av-foundation 0.3.2
 - objc2-avf-audio 0.3.2
 - objc2-core-foundation 0.3.2
 - objc2-core-graphics 0.3.2
@@ -9761,6 +9760,7 @@ Used by:
 - rune-cpu-boot 0.0.1
 - rune-dbus 0.0.1
 - rune-deflate 0.1.0
+- rune-devtools 0.0.1
 - rune-edit 0.0.1
 - rune-el 0.0.1
 - rune-font 0.1.0
@@ -9783,6 +9783,7 @@ Used by:
 - rune-runtime-paint 0.0.1
 - rune-runtime 0.0.1
 - rune-shape 0.0.1
+- rune-shell 0.0.1
 - rune-spell 0.0.1
 - rune-svg 0.0.1
 - rune-text-fonts 0.0.1

@@ -57,7 +57,8 @@ function helperView(host, signatures) {
 		searchTools: async (...args) => (await host.searchTools(...args)).filter(t => !signature(t.name)),
 		async api(...args) {
 			const declarations = await host.api(...args);
-			return declarations.replace(/^(?:\/\/ [^\n]*\n)*tools\.(\w+)\(.*$/gm,
+			// Search results switch from documented tools.name(...) to bare name(...) summaries.
+			return declarations.replace(/^(?:(?:\/\/ [^\n]*\n)*tools\.)?(\w+)\(.*$/gm,
 				(declaration, name) => signature(name) ?? declaration);
 		},
 		define(name, fn) {

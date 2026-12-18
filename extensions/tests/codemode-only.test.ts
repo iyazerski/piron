@@ -93,6 +93,7 @@ test("helper discovery and calls agree while pi handles file operations and reco
 		const code = `
 const names = ["bash", "read", "edit", "write"];
 text(await api(...names));
+text(await api({ query: "file edit bash read write" }));
 for (const name of names) {
 	const catalog = [...ALL_TOOLS, ...await searchTools(name)];
 	if (catalog.some(t => t.name === name) || await describeTool(name) || name in tools || name in globalThis.tools) throw Error("raw tool advertised");
@@ -107,7 +108,7 @@ await edit("a", [["missing", "after"]]);`;
 		await session.prompt("run");
 		const result = session.messages.find((message) => message.role === "toolResult");
 		const output = result?.content.map((part) => part.type === "text" ? part.text : "").join("\n");
-		expect(output).not.toMatch(/tools\.(bash|edit|read|write)|edits\[\]\.oldText/);
+		expect(output).not.toMatch(/tools\.(bash|edit|read|write)|edits\[\]\.oldText|^(bash|edit|read|write)\(.*\) — /m);
 		for (const name of ["bash", "read", "edit", "write"]) {
 			expect(output).toContain("\n" + name + "(");
 			expect(output).toContain("Use the helper directly: " + name + "(");

@@ -123,7 +123,7 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 		).map(({ name }) => name));
 		const lines = [
 			"Minimize tool turns and returned output.",
-			"- Scripts in one message can run in parallel. Chain dependent steps with `await` in one script. Use `Promise.allSettled()` for independent work if one failure shouldn't cancel the rest. Filter output before returning it.",
+			"- Chain dependent steps with `await` in one script. Use `Promise.allSettled()` for independent work if one failure shouldn't cancel the rest. Filter output before returning it.",
 			'- Save self-contained functions with `define("name", fn)`. Call `use("name")(...args)` or list names with `return use()`. Pass data as arguments or use `load(key)`. New definitions and `store()` updates persist only on success. Failed scripts do not undo tool calls.',
 		];
 		if (helpers.size) lines.push("Async helpers (no prefix, throw on failure):");

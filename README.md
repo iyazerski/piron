@@ -80,7 +80,7 @@ Dictation is coming soon to Windows and Linux. Computer use and Open at login ar
 
 ## Build from source
 
-Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Mac builds also need Swift 6.2 or newer.
+Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Mac builds download a [pinned Quill Speech binary](scripts/quill.sh), not the dictation model.
 
 ```sh
 make test

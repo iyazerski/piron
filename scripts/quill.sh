@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
-# Build the pinned worker without downloading any speech model.
+# Pin the attested archive, not a checksum fetched alongside it.
 set -euo pipefail
 
-rev=a1d7c6e0bbea65c47b9acb877ea8cde256900567
-sha=0d14d1a28bc8104dadbc0baed1b13ac231a13d4a192a6838eaf0b85390d16f75
-dest="target/quill-$rev"
-if [[ ! -x "$dest/quill-speech" ]]; then
-  mkdir -p target
-  work=$(mktemp -d target/quill.XXXXXXXX)
-  trap 'rm -rf "$work"' EXIT
-  curl -fsSL --retry 3 "https://github.com/iyazerski/quill-speech/archive/$rev.tar.gz" -o "$work/source.tar.gz"
-  echo "$sha  $work/source.tar.gz" | shasum -a 256 -c -
-  tar -xzf "$work/source.tar.gz" -C "$work" --strip-components=1
-  "$work/build.sh"
-  mkdir "$work/bin"
-  cp "$work/.build/release/"{quill-speech,NOTICES.txt} "$work/bin/"
-  mv "$work/bin" "$dest"
+version=v0.1.0
+sha=a846da127c68df57359fc64616f242d8960c6a67e2bd9ceff96c3af228bdf5f1
+asset=quill-speech-macos-arm64.tar.gz
+cache="target/quill-$version.tar.gz"
+
+mkdir -p target
+work=$(mktemp -d target/quill.XXXXXXXX)
+trap 'rm -rf "$work"' EXIT
+
+archive=$cache
+if [[ ! -f "$archive" ]]; then
+  archive="$work/$asset"
+  curl -fsSL --retry 3 "https://github.com/iyazerski/quill-speech/releases/download/$version/$asset" -o "$archive"
 fi
-cp "$dest/quill-speech" target/quill-speech
-cp "$dest/NOTICES.txt" target/quill-notices.txt
+echo "$sha  $archive" | shasum -a 256 -c -
+tar -xzf "$archive" -C "$work" quill-speech NOTICES.txt
+if [[ "$archive" != "$cache" ]]; then
+  mv "$archive" "$cache"
+fi
+mv "$work/quill-speech" target/quill-speech
+mv "$work/NOTICES.txt" target/quill-notices.txt

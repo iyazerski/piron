@@ -91,7 +91,7 @@ Piron's pi extensions live in `extensions/` and ship as one JS file each in `Con
 
 - Piron's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
 - Codemode only filters tool declarations in provider requests, not pi’s active tools. Nested calls still go through pi’s hooks. Pi passes `tool_call` a copy of the arguments, keeping Piron’s helpers out of saved scripts.
-- The script’s shell interface is guidance, not a permission boundary. Function source lives in pi’s branch-scoped Codemode store. Only an explicit `use(name)` evaluates it, inside pi’s sandbox, never in the extension host.
+- The script’s file and shell helpers are guidance, not a permission boundary. Function source lives in pi’s branch-scoped Codemode store. Only an explicit `use(name)` evaluates it, inside pi’s sandbox, never in the extension host.
 - The sidecar and the second-opinion reviewer load only Piron's context window extension. A GUI subagent also loads `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
 - Web access installs `pi-web-access` via `pi install` only after the user confirms, and toggles it in pi's own settings so terminal pi sees the same state.
 - Browser and computer use install browse or Cua Driver only after the user confirms. Both run their MCP server inside a subagent, so a chat's pi doesn't start them until a task needs them.

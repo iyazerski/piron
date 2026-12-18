@@ -7,7 +7,7 @@ export const PROGRESS_FRAMES = /(^|\n)(?:[^\r\n]*\r){2,}(?=[^\r\n])/g;
 export function outputTruncated(result: Pick<ToolResultEvent, "toolName" | "content" | "parentToolCallId" | "structuredContent"> & { details?: unknown }): boolean {
 	const details = result.details as { fullOutputPath?: string; truncation?: { truncated: boolean } } | undefined;
 	if (result.toolName === "bash") {
-		// pi cuts the display preview well before it cuts the structured output seen by sh().
+		// pi cuts the display preview well before it cuts the structured output seen by bash().
 		if (result.parentToolCallId) return (result.structuredContent as { truncated?: boolean } | undefined)?.truncated === true;
 		return Boolean(details?.truncation?.truncated);
 	}

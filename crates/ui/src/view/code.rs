@@ -126,17 +126,18 @@ fn card(k: &Kit, key: &str, frame: &CodeFrame<'_>, wrap: bool, copied: bool) -> 
         });
     let highlighter = Highlighter::builtin();
     let spans = if frame.open {
-        highlighter.certified_spans_streaming(language, shown, &theme, 0)
+        highlighter.color_spans_streaming(language, shown, &theme, 0)
     } else {
-        highlighter.certified_spans(language, shown, &theme, 0)
-    };
+        highlighter.shared_color_spans(language, shown, &theme, 0)
+    }
+    .expect("the code theme sets colors, not font weights");
     // Keep wrapping flags and the scroll -> pad -> body path in both states so toggling wrap
     // rebreaks already-shaped lines in place and keeps the body's NodeId (preserving selection).
     let body = text(shown)
         .by_line()
         .wrap_anywhere()
         .wrap_greedy()
-        .spans_certified(spans)
+        .color_spans_shared(spans)
         .font(TextStyle {
             size: 13.0,
             line_height: 20.0,

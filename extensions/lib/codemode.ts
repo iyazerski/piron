@@ -38,7 +38,14 @@ const WEB_TOOLS = ["web_search", "source_check", "fetch_content", "get_search_co
 function webToolsBullet(registered: Set<string>): string | undefined {
 	const available = WEB_TOOLS.filter((name) => registered.has(name));
 	if (available.length === 0) return undefined;
-	return `- Web tools (deferred, codemode): ${available.map((name) => `\`tools.${name}()\``).join(", ")} for web research, docs, URLs, GitHub repos, PDFs, and videos.`;
+	return `- Web tools (deferred, codemode): ${available.map((name) => `\`tools.${name}\``).join(", ")} for web research, docs, URLs, GitHub repos, PDFs, and videos.`;
+}
+
+// pi's default description assumes that scripts and direct tools are both available.
+function scriptDescription(description: string): string {
+	return description
+		.replace("Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section.", "Call tools with `await tools.<name>(args)`.")
+		.replace("Only what you `return` or `text()` comes back, so filter, join and count inside the script.", "Use `return` or `text()` for values and `image()` for images.");
 }
 
 export default function codemodeOnly(pi: ExtensionAPI) {
@@ -60,11 +67,17 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 		if (!native || !pi.getActiveTools().includes("codemode")) return;
 		for (const message of messages) {
 			if (message.role !== "system") continue;
-			if (message.toolsAdded) message.toolsAdded = message.toolsAdded.filter((tool) => tool.name === "codemode");
+			if (message.toolsAdded) {
+				message.toolsAdded = message.toolsAdded.filter((tool) => tool.name === "codemode")
+					.map((tool) => ({ ...tool, description: scriptDescription(tool.description) }));
+			}
 			if (message.toolsRemoved) message.toolsRemoved = message.toolsRemoved.filter((tool) => tool.name === "codemode");
 			const sections = message.sections;
 			if (shell && sections?.codemode) sections.codemode = sections.codemode.replace(/\n### `bash`\n[\s\S]*?\n```\n/, "");
 			if (sections?.rules) sections.rules = sections.rules.replace(/^- Use bash(?: or PowerShell)? for file operations .*\n/m, "");
+			for (const section of ["rules", "codemode"] as const) {
+				if (sections?.[section]) sections[section] = sections[section].replace(/^- Use (read|edit|write) /gm, "- Use `tools.$1` ");
+			}
 			if (sections?.skills) sections.skills = sections.skills.replace(/Use (?:bash|the read tool) to load a skill's file/, "Load a skill's file via codemode");
 		}
 	});
@@ -76,14 +89,11 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 	});
 
 	pi.on("before_agent_start", ({ systemPromptOptions: options }) => {
-		options.sections.docs ||= `Pi harness docs: ${getDocsPath()} (read only when asked about pi itself).`;
+		options.sections.docs ||= `Pi harness docs: ${getDocsPath()} (for questions about pi or troubleshooting Codemode).`;
 		const active = pi.getActiveTools();
 		if (!native || !active.includes("codemode")) return;
 
-		// Keep custom guidelines. Empty snippets prevent pi from restoring direct tool listings.
-		for (const name of active) {
-			if (name !== "codemode") options.toolSnippets[name] = "";
-		}
+		options.sections.tools ||= "`codemode` is the only direct tool. Call other tools inside its JavaScript sandbox.";
 		options.toolGuidelines.codemode = (options.toolGuidelines.codemode ?? []).filter(
 			(rule) => !rule.startsWith("Use codemode to batch"),
 		);
@@ -92,8 +102,8 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 		shell = active.includes("bash") && tools.some((tool) => tool.name === "bash" && tool.sourceInfo.source === "builtin");
 		const lines = [
 			"Minimize tool turns and returned output.",
-			"- Scripts in one message run in parallel. Chain dependent steps in one script. Filter output before returning it.",
-			'- Save self-contained functions with `define("name", fn)`. Call `use("name")(...args)` or list with `use()`. Pass data as arguments or use `load(key)`.',
+			"- Scripts in one message can run in parallel. Chain dependent steps with `await` in one script. Filter output before returning it.",
+			'- Save self-contained functions with `define("name", fn)`. Call `use("name")(...args)` or list names with `return use()`. Pass data as arguments or use `load(key)`. New definitions and `store()` updates persist only on success. Failed scripts do not undo tool calls.',
 		];
 
 		// pi already inlines direct tools when its own "only" mode is on.
@@ -101,7 +111,7 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 			const direct = tools.filter(({ name, exposure }) => exposure === "direct" && active.includes(name) && !(shell && name === "bash"));
 			if (direct.length) lines.push(`- Available via \`await tools.<name>(args)\`: ${direct.map(({ name }) => name).join(", ")}.`);
 			if (["read", "edit", "write"].every((name) => active.includes(name))) {
-				lines.push("- Prefer `tools.read({path})`, `tools.edit({path, edits: [{oldText, newText}]})` and `tools.write({path, content})` over shell commands for files. Show images with `image()`.");
+				lines.push("- Prefer `tools.read({path})`, `tools.edit({path, edits: [{oldText, newText}]})` and `tools.write({path, content})` over shell commands for files. Show image files with `image(await tools.read({path}))`.");
 			}
 		}
 		if (shell) {

@@ -15,17 +15,21 @@ test("declares only codemode across requests, keeps nested shell calls and resto
 text(await sh("printf 'first\\\\rsecond\\\\rready'", 2));
 try { await sh("printf failed; exit 4"); } catch (e) { text(e.exit_code + ": " + e.output); }
 return await sh("echo diagnostic >&2; exit 7")`;
-		const seen: { tools: string[]; prompt: string }[] = [];
+		const seen: { tools: string[]; prompt: string; description?: string }[] = [];
 		const run = reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" });
 		faux.setResponses([run, reply("done"), reply("done")].map((response) => ({ messages }) => {
-			seen.push({ tools: getCurrentTools(messages).map((tool) => tool.name), prompt: getCurrentSystemPrompt(messages) });
+			const tools = getCurrentTools(messages);
+			seen.push({ tools: tools.map((tool) => tool.name), prompt: getCurrentSystemPrompt(messages), description: tools[0]?.description });
 			return response;
 		}));
 		await session.prompt("run");
 		expect(seen).toHaveLength(2);
-		for (const { tools, prompt } of seen) {
+		for (const { tools, prompt, description } of seen) {
 			expect(tools).toEqual(["codemode"]);
-			expect(prompt).not.toContain("- bash:");
+			expect(prompt).toContain("`codemode` is the only direct tool");
+			expect(prompt).not.toMatch(/^- Use (read|edit|write) |Additional tools may be available/m);
+			expect(description).not.toContain("the tools you are offered");
+			expect(description).toContain("`image()` for images");
 			expect(prompt).not.toContain("Use bash for");
 			expect(prompt).toContain("await sh(");
 			expect(prompt).not.toContain("tools.bash");
@@ -70,6 +74,7 @@ test("codemode-only keeps file schemas and script previews without advertising a
 		expect(prompt).not.toContain("### `bash`");
 		expect(prompt).toContain("### `read`");
 		expect(prompt).toContain("### `edit`");
+		expect(prompt).not.toMatch(/^- Use (read|edit|write) /m);
 		const result = session.messages.find((message) => message.role === "toolResult");
 		expect(JSON.stringify(result?.content)).toMatch(/Error: local.*codemode\.js:1:\d{1,2}\)/);
 		expect(session.messages.find((message) => message.role === "assistant")?.content)
@@ -152,7 +157,7 @@ test("lists available shell commands and replaces verbose docs with a pointer", 
 				{ cwd: root, selectedTools: session.getActiveToolNames() },
 			);
 			expect(result.systemPromptOptions.sections.tool_guidance).toContain("grep, find, git");
-			expect(result.systemPromptOptions.sections.docs).toMatch(/^Pi harness docs: .+ \(read only when asked about pi itself\)\.$/);
+			expect(result.systemPromptOptions.sections.docs).toMatch(/^Pi harness docs: .+ \(for questions about pi or troubleshooting Codemode\)\.$/);
 		});
 
 		await withTestSession([codemodeOnly], async (session, root) => {

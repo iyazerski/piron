@@ -78,7 +78,7 @@ test("exposes GUI subagents as deferred tools and merges GUI and web guidance in
 			expect(sections.web_tools).toBeUndefined();
 			expect(sections.gui_subagents).toBeUndefined();
 			expect(sections.tool_guidance).toMatch(/^Minimize tool turns and returned output\./);
-			expect(sections.tool_guidance).toContain("`tools.web_search()`");
+			expect(sections.tool_guidance).toContain("`tools.web_search`");
 			expect(sections.tool_guidance).toContain("`tools.computer_use`");
 			expect(sections.tool_guidance).toContain("`tools.browser_use`");
 			expect(sections.tool_guidance).toContain("Prefer `tools.browser_use` over `tools.computer_use`");

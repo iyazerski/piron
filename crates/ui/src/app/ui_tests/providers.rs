@@ -22,8 +22,7 @@ fn the_context_limit_accepts_grouped_tokens_and_clears_to_model_defaults() {
     };
     ui.key(select_all.clone());
     ui.paste("250,000");
-    ui.key(rune::Key::Enter.into());
-    settle(&mut ui);
+    click_text(&mut ui, "General");
     let limit = |s: &crate::app::State| {
         s.settings_page()
             .unwrap()
@@ -34,6 +33,7 @@ fn the_context_limit_accepts_grouped_tokens_and_clears_to_model_defaults() {
     };
     assert_eq!(limit(&ui.state), Some(250_000));
 
+    click_text(&mut ui, "Models");
     click_label(&mut ui, "Context window limit");
     ui.key(select_all);
     ui.key(rune::Key::Backspace.into());

@@ -82,15 +82,15 @@ An idle terminal pi writes nothing, so this can't catch it. The real fix is an a
 
 ### Titles
 
-Titles come from the sidecar model through `pi -p` with no session, tools, extensions, skills, or context files. The engine stores a title with `set_session_name` only if the session still has no name. It never replaces a title set by a person or by pi. Setting a title doesn't count as activity, so it doesn't move a chat up the list.
+Titles come from the sidecar model through `pi -p` with no session, tools, user extensions, skills, or context files. The engine stores a title with `set_session_name` only if the session still has no name. It never replaces a title set by a person or by pi. Setting a title doesn't count as activity, so it doesn't move a chat up the list.
 
 ### Agent tools
 
-Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI model and chat model selections through environment variables. So a settings change reaches a chat when its pi next starts.
+Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI model and chat model selections through environment variables. Tool settings take effect when pi next starts. The context window is refreshed before prompts, between tool steps, and before background job continuations.
 
 - Piron's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
 - Tool routing hides Bash from provider requests, not from pi's active tools. Codemode still needs Bash active to run commands through pi's validation and tool hooks. Pi passes `tool_call` a copy of the arguments, so the shell helper stays out of the saved script.
-- The sidecar and the second-opinion reviewer load no extensions. A GUI subagent loads only `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
+- The sidecar and the second-opinion reviewer load only Piron's context window extension. A GUI subagent also loads `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
 - Web access installs `pi-web-access` via `pi install` only after the user confirms, and toggles it in pi's own settings so terminal pi sees the same state.
 - Browser and computer use install browse or Cua Driver only after the user confirms. Both run their MCP server inside a subagent, so a chat's pi doesn't start them until a task needs them.
 - Outside macOS, browse pairs with a code that the app shows, because in WSL the browser is on Windows, where browse can't find or open it. The extension there reaches browse's relay on `127.0.0.1:19988` inside WSL through WSL's localhost forwarding.

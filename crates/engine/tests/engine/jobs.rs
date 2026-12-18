@@ -79,6 +79,14 @@ async fn background_job_resumes_on_failed_cleanup_without_running_another_hook()
     let chat = engine.create(dir.path()).await.unwrap();
     engine.send(&chat, "hello", Vec::new()).await.unwrap();
     view_until(&engine, &chat, |view| view.chat.status == Status::Idle).await;
+    // A job continuation doesn't go through pi's normal prompt input hook.
+    super::tool(
+        &engine,
+        "set_settings",
+        json!({"contextWindowLimit": 175_000}),
+    )
+    .await
+    .unwrap();
     let started = job(
         &engine,
         &chat,
@@ -104,6 +112,7 @@ async fn background_job_resumes_on_failed_cleanup_without_running_another_hook()
     })
     .await;
     assert_eq!(last_prompt(&view.chat), Some("hello"));
+    assert_eq!(super::last_reply(&engine, &chat).await, "175000");
     let result = job(
         &engine,
         &chat,

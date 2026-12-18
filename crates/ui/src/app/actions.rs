@@ -105,6 +105,7 @@ impl State {
             }
         };
         chat.error = frame.failure;
+        let resubscribed = frame.reset && chat.page.is_some();
         let old_page = chat.page.take().unwrap_or_default();
         if !frame.reset
             && frame.messages.iter().any(|m| {
@@ -265,6 +266,7 @@ impl State {
             .as_ref()
             .is_some_and(|before| before.cwd != frame.chat.cwd);
         let configured = moved
+            || frame.context_window_changed
             || chat.chat.as_ref().is_some_and(|before| {
                 before.model != frame.chat.model || before.reasoning != frame.chat.reasoning
             });
@@ -290,7 +292,7 @@ impl State {
             self.save_prefs();
         }
         if let Some(chat) = self.existing_at(nav) {
-            let due = configured || settled || (working && chat.info_due());
+            let due = configured || settled || resubscribed || (working && chat.info_due());
             if configured
                 || settled
                 || frame.reset
@@ -516,6 +518,8 @@ impl State {
         let Some(page) = self.chat_mut() else { return };
         let nav = page.nav;
         let args = page.composer_target();
+        page.info_req += 1;
+        let req = page.info_req;
         let project = match &mut page.target {
             Target::Existing(chat) => {
                 chat.info_at = Some(Instant::now());
@@ -527,7 +531,9 @@ impl State {
             "composer_info",
             args,
             move |s, result: Result<ComposerInfo, String>, _| {
-                let Some(page) = s.page_at(nav) else { return };
+                let Some(page) = s.page_at(nav).filter(|p| p.info_req == req) else {
+                    return;
+                };
                 if let Some(project) = &project
                     && page.draft().is_none_or(|d| &d.project != project)
                 {

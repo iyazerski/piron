@@ -13,6 +13,15 @@ use crate::{Options, Pi};
 
 const FRESH: Duration = Duration::from_mins(10);
 
+/// Chats and sidecars pass the same initial value to the context-window extension.
+/// An empty value clears any override inherited from the parent process.
+pub fn context_window_env(limit: Option<NonZeroU32>) -> (String, String) {
+    (
+        "PIRON_CONTEXT_WINDOW_LIMIT".to_owned(),
+        limit.map(|value| value.to_string()).unwrap_or_default(),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     pub id: String,
@@ -26,7 +35,6 @@ pub struct Catalog {
     program: PathBuf,
     /// Use a folder without project settings when discovering global models.
     cwd: PathBuf,
-    extensions: PathBuf,
     grace: Duration,
     /// Concurrent catalog requests share one pi process.
     cached: Mutex<Option<Cached>>,
@@ -39,24 +47,37 @@ pub struct Catalog {
 struct Cached {
     at: Instant,
     sources: Sources,
-    limit: Option<NonZeroU32>,
-    available: Available,
+    native: Available,
+    override_models: Option<(u64, Available)>,
+}
+
+impl Cached {
+    fn available(&mut self, limit: Option<u64>) -> Available {
+        let Some(limit) = limit else {
+            return self.native.clone();
+        };
+        if let Some((size, models)) = &self.override_models
+            && *size == limit
+        {
+            return models.clone();
+        }
+        // Keep pi's windows intact so clearing the setting doesn't need another pi process.
+        let mut available = self.native.clone();
+        for model in Arc::make_mut(&mut available.models) {
+            model.context_window = Some(limit);
+        }
+        self.override_models = Some((limit, available.clone()));
+        available
+    }
 }
 
 impl Catalog {
-    pub fn new(
-        program: PathBuf,
-        cwd: PathBuf,
-        agent: &Path,
-        extensions: PathBuf,
-        grace: Duration,
-    ) -> Result<Self> {
+    pub fn new(program: PathBuf, cwd: PathBuf, agent: &Path, grace: Duration) -> Result<Self> {
         let files = ["auth.json", "models.json", "settings.json"].map(|name| agent.join(name));
         let observed = Sources::read(&files)?;
         Ok(Self {
             program,
             cwd,
-            extensions,
             grace,
             cached: Mutex::new(None),
             files,
@@ -88,34 +109,24 @@ impl Catalog {
         self.files.iter().any(|file| file == path)
     }
 
-    pub async fn available(&self, limit: Option<NonZeroU32>) -> Result<Available> {
+    pub async fn available(&self, limit: Option<u64>) -> Result<Available> {
         let mut cached = self.cached.lock().await;
         let sources = self.sources()?;
-        if let Some(saved) = &*cached
+        if let Some(saved) = &mut *cached
             && saved.sources == sources
-            && saved.limit == limit
             && saved.at.elapsed() < FRESH
         {
-            return Ok(saved.available.clone());
+            return Ok(saved.available(limit));
         }
-        // Use the same window policy for idle chats as for a live pi.
-        let mut options = Options::probe(&self.program, &self.cwd);
-        if let Some(limit) = limit {
-            options
-                .extensions
-                .push(self.extensions.join("context-window.js"));
-            options
-                .env
-                .push(("PIRON_CONTEXT_WINDOW_LIMIT".to_owned(), limit.to_string()));
-        }
-        let available = Pi::models(&options, self.grace).await?;
-        *cached = Some(Cached {
+        let options = Options::probe(&self.program, &self.cwd);
+        let native = Pi::models(&options, self.grace).await?;
+        let saved = cached.insert(Cached {
             at: Instant::now(),
             sources,
-            limit,
-            available: available.clone(),
+            native,
+            override_models: None,
         });
-        Ok(available)
+        Ok(saved.available(limit))
     }
 }
 

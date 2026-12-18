@@ -29,6 +29,8 @@ pub struct Frame {
     pub pending_input: Option<Value>,
     pub turn_changes: Vec<Value>,
     pub quota_revision: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub context_window_changed: bool,
     pub total: usize,
     pub older_remaining: usize,
     pub ids: Vec<String>,
@@ -65,6 +67,7 @@ pub struct Feed {
     chat: String,
     thinking: bool,
     first: bool,
+    context_window_limit: Option<u64>,
     /// Anchor on a persisted message so new messages do not evict the visible page.
     anchor: Option<String>,
     sent: FxHashMap<String, Arc<Message>>,
@@ -74,6 +77,7 @@ pub struct Feed {
 impl Feed {
     pub fn new(engine: Engine, chat: String, thinking: bool) -> Self {
         Self {
+            context_window_limit: engine.context_window_limit(),
             engine,
             chat,
             thinking,
@@ -130,6 +134,7 @@ impl Feed {
                 view.turns_revision,
             )
             .await;
+        let limit = self.engine.context_window_limit();
         let frame = Frame {
             event: None,
             chat_id: None,
@@ -142,11 +147,13 @@ impl Feed {
             pending_input: view.question.as_ref().map(pending_input),
             turn_changes,
             quota_revision: view.quota_revision,
+            context_window_changed: self.context_window_limit != limit,
             total,
             older_remaining: older,
             ids,
             messages: changed,
         };
+        self.context_window_limit = limit;
         self.sent.clear();
         self.sent.reserve(messages.len());
         for m in messages {

@@ -1,3 +1,5 @@
+use std::sync::MutexGuard;
+
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
@@ -12,12 +14,21 @@ use piron_pi::setup::{self, Request};
 use piron_pi::sign_in::{self, SignIn};
 
 impl Engine {
-    pub fn settings(&self) -> Settings {
+    fn settings_guard(&self) -> MutexGuard<'_, Settings> {
         self.0
             .settings
             .lock()
             .expect("the settings lock isn't poisoned")
-            .clone()
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings_guard().clone()
+    }
+
+    pub(crate) fn context_window_limit(&self) -> Option<u64> {
+        self.settings_guard()
+            .context_window_limit
+            .map(|limit| u64::from(limit.get()))
     }
 
     pub fn agent_tool_context(&self) -> Installation {
@@ -214,18 +225,23 @@ impl Engine {
             }
         }
         let config = &self.0.config;
-        let mut saved = self
-            .0
-            .settings
-            .lock()
-            .expect("the settings lock isn't poisoned");
+        let mut saved = self.settings_guard();
         login::apply(&config.home, config.app.as_deref(), settings.open_at_login)?;
         settings.save(&config.state_dir)?;
         let picked = saved.chat_models != settings.chat_models;
+        let window_changed = saved.context_window_limit != settings.context_window_limit;
         *saved = settings.clone();
         drop(saved);
         if picked {
             self.0.catalog.changed();
+        }
+        if window_changed {
+            // Idle chat feeds would otherwise wait for another message.
+            for chat in self.state().chats.values() {
+                if chat.changes.receiver_count() > 0 {
+                    chat.changed();
+                }
+            }
         }
         Ok(settings)
     }

@@ -88,6 +88,8 @@ pub struct Frame {
     pub turn_changes: Vec<TurnChanges>,
     #[serde(default)]
     pub quota_revision: u64,
+    #[serde(default)]
+    pub context_window_changed: bool,
     pub older_remaining: usize,
     pub ids: Vec<String>,
     pub messages: Vec<Message>,
@@ -440,12 +442,6 @@ pub struct Skills {
 pub struct Created {
     pub chat_id: String,
     pub send_error: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Picked {
-    pub model: Option<String>,
-    pub reasoning: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

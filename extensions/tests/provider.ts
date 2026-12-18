@@ -32,16 +32,14 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	let ui: ExtensionContext["ui"];
-	pi.on("session_start", async (_, ctx) => {
+	pi.on("session_start", (_, ctx) => {
 		ui = ctx.ui;
-		// Provider registration refreshes the catalog in the background. Settle it
-		// before the context-window extension adjusts the models in that catalog.
-		await ctx.modelRegistry.refresh({ allowNetwork: false });
 	});
 
 	const respond: FauxResponseFactory = async (context, options, _, model) => {
 		faux.appendResponses([respond]);
 		const last = context.messages.at(-1);
+		if (last?.role === "toolResult" && last.toolCallId === "window") return reply(String(model.contextWindow));
 		if (last?.role !== "user") return reply("Done.");
 		const text = typeof last.content === "string"
 			? last.content
@@ -53,7 +51,13 @@ export default function (pi: ExtensionAPI) {
 			}
 			return reply(text.split(/\s+/).slice(0, 3).join(" "));
 		}
+		if (text.startsWith("Piron background job:") || text === "context window") {
+			return reply(String(model.contextWindow));
+		}
 		switch (text) {
+			case "window after tool":
+				await ui.select("Continue?", ["yes"], { signal: options?.signal });
+				return reply(fauxToolCall("bash", { command: "true" }, { id: "window" }), { stopReason: "toolUse" });
 			case "ask":
 			case "ask-briefly": {
 				const answer = await ui.select("Pick one", ["red", "blue"], {

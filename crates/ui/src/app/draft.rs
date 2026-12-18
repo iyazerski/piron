@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::{MessageDraft, Page, Pending, State, Target, Top};
-use crate::data::{Created, Model, Models, Picked, Project, Projects};
+use crate::data::{ComposerInfo, Created, Model, Models, Project, Projects};
 use crate::labels::short_model;
 use crate::prefs::{NewChat, ProjectPick};
 use rune::{FileDialogOptions, Image, TextEdit, Tx};
@@ -335,6 +335,8 @@ impl State {
             }
             Target::Existing(chat) => &chat.id,
         };
+        page.info_req += 1;
+        let req = page.info_req;
         let previous = page
             .info
             .as_ref()
@@ -352,7 +354,7 @@ impl State {
         self.api.call(
             "set_chat_model",
             args,
-            move |s, result: Result<Picked, String>, _| match result {
+            move |s, result: Result<ComposerInfo, String>, _| match result {
                 Ok(saved) => {
                     {
                         let mut prefs = s.prefs.borrow_mut();
@@ -360,14 +362,27 @@ impl State {
                         prefs.new_chat.reasoning = saved.reasoning.clone();
                     }
                     s.save_prefs();
-                    if let Some(info) = s.page_at(nav).and_then(|p| p.info.as_mut()) {
+                    let Some(page) = s.page_at(nav) else { return };
+                    if let Some(chat) = page.existing_mut() {
+                        chat.invalidate_details();
+                    }
+                    if page.info_req == req
+                        && let Some(info) = page.info.as_mut()
+                    {
                         info.model = saved.model;
                         info.reasoning = saved.reasoning;
+                        info.context_usage = saved.context_usage;
+                    } else {
+                        s.load_info();
                     }
+                    s.load_details();
                 }
                 Err(e) => {
                     if let Some((model, reasoning)) = previous
-                        && let Some(info) = s.page_at(nav).and_then(|p| p.info.as_mut())
+                        && let Some(info) = s
+                            .page_at(nav)
+                            .filter(|p| p.info_req == req)
+                            .and_then(|p| p.info.as_mut())
                     {
                         info.model = model;
                         info.reasoning = reasoning;

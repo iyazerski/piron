@@ -161,18 +161,10 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
 }
 
 pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String, String)>) {
-    // Keep background-jobs.js loaded so /piron-job-result still delivers in-flight continuations.
-    let mut extensions = vec![
-        dir.join("context-window.js"),
-        dir.join("background-jobs.js"),
-        dir.join("quota.js"),
-    ];
-    let mut env = vec![(
-        "PIRON_CONTEXT_WINDOW_LIMIT".to_owned(),
-        settings
-            .context_window_limit
-            .map(|limit| limit.to_string())
-            .unwrap_or_default(),
+    // Job results must still reach the chat after the user disables new jobs.
+    let mut extensions = vec![dir.join("chat.js")];
+    let mut env = vec![piron_pi::models::context_window_env(
+        settings.context_window_limit,
     )];
     if !settings.background_jobs {
         env.push(("PIRON_BACKGROUND_JOBS".to_owned(), "0".to_owned()));

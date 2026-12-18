@@ -67,7 +67,7 @@ On an Apple silicon Mac with macOS 14 or newer, turn on **Settings â†’ General â
 <details>
 <summary><b>What's different on Linux and Windows?</b></summary>
 
-Linux and Windows ship without macOS dictation, Computer use, or Open at login. On Windows, the engine and pi run in WSL.
+Dictation is coming soon to Windows and Linux. Computer use and Open at login are only available on macOS. On Windows, the engine and pi run in WSL.
 
 </details>
 <details>

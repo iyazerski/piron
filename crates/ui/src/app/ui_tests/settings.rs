@@ -168,6 +168,24 @@ fn instructions_offer_other_agents_files_and_save_edits() {
     assert!(ui.state.settings_page().unwrap().instructions.busy);
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn microphone_leads_to_a_disabled_dictation_switch() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| s.new_chat());
+    settle(&mut ui);
+    super::click_label(&mut ui, "Dictate");
+    assert!(has_text(&ui.elements(), crate::dictation::COMING_SOON));
+
+    super::click_label(&mut ui, "Open Settings");
+    ui.update(|s, _| s.settings_page_mut().unwrap().settings = Some(test_settings()));
+    settle(&mut ui);
+    assert!(has_text(&ui.elements(), crate::dictation::COMING_SOON));
+    super::click_label(&mut ui, "Dictation");
+    let page = ui.state.settings_page().unwrap();
+    assert!(!page.settings.as_ref().unwrap().dictation);
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {

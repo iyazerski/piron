@@ -226,6 +226,29 @@
       }
     }
 
+    .dictation-example {
+      margin: 0;
+      max-width: 460px;
+      overflow: hidden;
+      background: var(--code-bg);
+    }
+    .dictation-example > div { padding: 20px 24px; }
+    .dictation-example > div:first-child {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+    .dictation-example dt {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .dictation-example dd { margin: 6px 0 0; }
+    .dictation-example svg, .dictation-example code { color: var(--accent); }
+    .dictation-example code { font-size: 0.94em; }
+
     .details-stage .spot-capture {
       max-width: 276px;
       border-radius: 14px;
@@ -651,6 +674,36 @@
 
     <section id="features" class="section">
       <div class="wrap spotlights">
+        <div id="dictation" class="spotlight reverse">
+          <div class="spot-copy">
+            <h2>Dictation built for code</h2>
+            <p>
+              Speak in any of 25 languages. Piron uses names from your project and chat to help spell packages, functions, and files the way you write them.
+            </p>
+            <p>
+              <a href="https://github.com/iyazerski/quill-speech">Quill Speech</a> runs <a href="https://huggingface.co/OpenWhispr/ribbon-1">OpenWhispr’s Ribbon 1 Clean</a> locally on your Mac, even when you dictate from a linked phone. No cloud transcription or separate LLM cleanup.
+            </p>
+            <p>Requires macOS 14+ on Apple silicon.<br>Coming soon to Windows and Linux.</p>
+          </div>
+
+          <div class="spot-stage">
+            <dl class="spot-capture dictation-example" aria-label="Dictation example">
+              <div>
+                <dt>You say
+                  <svg width="76" height="20" viewBox="0 0 76 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                    <path d="M2 9v2m6-5v8m6-12v16m6-11v6m6-5v4m6-7v10m6-12v14m6-9v4m6-3v2m6-6v10m6-12v14m6-10v6m6-4v2"/>
+                  </svg>
+                </dt>
+                <dd>“Um, add a test for use query in Vitest.”</dd>
+              </div>
+              <div>
+                <dt>In your prompt</dt>
+                <dd>Add a test for <code>useQuery</code> in <code>Vitest</code>.</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
         <div class="spotlight">
           <div class="spot-stage">
             <img class="spot-capture" src="assets/feature-diff.png" width="1940" height="1520" alt="Piron showing a turn’s edits to refresh.rs and auth_refresh.rs alongside the changed files tree">

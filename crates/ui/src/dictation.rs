@@ -11,6 +11,7 @@ mod speech;
 pub use speech::{Listening, authorize};
 
 pub const AVAILABLE: bool = cfg!(target_os = "macos");
+pub const COMING_SOON: &str = "Dictation is coming soon to Windows and Linux.";
 
 type Allowed = Result<(), String>;
 
@@ -95,7 +96,7 @@ impl Listening {
         _frames: mpsc::Sender<Frame>,
         _level: impl Fn(f32) + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        Err("Dictation needs macOS".to_owned())
+        Err(COMING_SOON.to_owned())
     }
     pub fn stop(self) {
         match self {}
@@ -104,5 +105,5 @@ impl Listening {
 
 #[cfg(not(target_os = "macos"))]
 pub fn authorize(done: impl FnOnce(Allowed) + Send + 'static) {
-    done(Err("Dictation needs macOS".to_owned()));
+    done(Err(COMING_SOON.to_owned()));
 }

@@ -646,12 +646,15 @@ impl State {
     pub fn dictate(&mut self) {
         let Some(page) = self.chat_mut() else { return };
         page.composer.focused = true;
+        let nav = page.nav;
+        if !dictation::AVAILABLE {
+            return self.fail_dictation(nav, dictation::COMING_SOON.to_owned());
+        }
         match page.voice {
             Voice::Authorizing | Voice::Transcribing => return,
             Voice::Listening(_) => return self.stop_dictating(),
             Voice::Idle => page.voice = Voice::Authorizing,
         }
-        let nav = page.nav;
         page.next_dictation += 1;
         let id = page.next_dictation;
         let args = page.composer_target();

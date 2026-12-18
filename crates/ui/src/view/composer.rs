@@ -114,27 +114,25 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
             .press(rune::Color::TRANSPARENT);
     }
     let listening = page.voice.listening().is_some();
-    let dictate = crate::dictation::AVAILABLE.then(|| {
-        IconButton::new(&icons::MIC)
-            .variant(if listening {
-                IconButtonVariant::Contrast
-            } else {
-                IconButtonVariant::GhostMuted
-            })
-            .pressed(listening)
-            .label(if listening {
-                "Stop dictating"
-            } else {
-                "Dictate"
-            })
-            .disabled(matches!(
-                page.voice,
-                Voice::Authorizing | Voice::Transcribing
-            ))
-            .on_press(State::dictate)
-            .build(k)
-            .preserve_focus_on_press(true)
-    });
+    let dictate = IconButton::new(&icons::MIC)
+        .variant(if listening {
+            IconButtonVariant::Contrast
+        } else {
+            IconButtonVariant::GhostMuted
+        })
+        .pressed(listening)
+        .label(if listening {
+            "Stop dictating"
+        } else {
+            "Dictate"
+        })
+        .disabled(matches!(
+            page.voice,
+            Voice::Authorizing | Voice::Transcribing
+        ))
+        .on_press(State::dictate)
+        .build(k)
+        .preserve_focus_on_press(true);
     // Rune gives primary clicks in a text input to caret placement, not to inline links.
     let open_link = if !dictating && edit.focus == edit.anchor && !edit.is_composing() {
         parsed
@@ -164,7 +162,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(model_picker(s, page, k, layer))
         .child(rune::spacer())
         .children(open_link)
-        .children(dictate)
+        .child(dictate)
         .child(send);
     let mut field_box = input_box(k)
         .key("composer-box")

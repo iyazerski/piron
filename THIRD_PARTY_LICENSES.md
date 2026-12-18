@@ -6314,7 +6314,7 @@ Used by:
 - base64ct 1.8.3
 - blake2 0.11.0
 - block-buffer 0.10.4
-- block-buffer 0.12.2
+- block-buffer 0.12.3
 - block-padding 0.4.2
 - cbc 0.2.1
 - chacha20 0.10.2

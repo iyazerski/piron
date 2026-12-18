@@ -225,8 +225,8 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 			...tools.flatMap((role) => (role.mainRule ? [role.mainRule] : [])),
 			...(hasBrowser && hasWebTools ? ["Prefer web tools over `tools.browser_use` for pages that don't need interaction or login."] : []),
 		].map((line) => `- ${line}`);
-		const existing = event.systemPromptOptions.sections.tool_routing;
-		event.systemPromptOptions.sections.tool_routing = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");
+		const existing = event.systemPromptOptions.sections.tool_guidance;
+		event.systemPromptOptions.sections.tool_guidance = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");
 	});
 }
 

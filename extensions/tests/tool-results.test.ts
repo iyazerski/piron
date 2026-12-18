@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import routing from "../routing.ts";
+import codemodeOnly from "../codemode-only.ts";
 import { withTestSession } from "./helpers.ts";
 
 test("labels direct and reordered script images without guessing for duplicate files", async () => {
-	await withTestSession([routing], async ({ extensionRunner: runner }) => {
+	await withTestSession([codemodeOnly], async ({ extensionRunner: runner }) => {
 		const a = { type: "image", mimeType: "image/png", data: "YQ==" } as const;
 		const b = { ...a, data: "Yg==" };
 		const read = (path: string, image: typeof a | typeof b, parentToolCallId?: string) =>
@@ -27,7 +27,7 @@ test("labels direct and reordered script images without guessing for duplicate f
 });
 
 test("keeps the final Bash progress frame, CRLF, diagnostics and raw structured output", async () => {
-	await withTestSession([routing], async ({ extensionRunner: runner }) => {
+	await withTestSession([codemodeOnly], async ({ extensionRunner: runner }) => {
 		const output = "build\r\n10%\r50%\r100%\r\nerror: failed\n";
 		const result = await runner.emitToolResult({
 			type: "tool_result", toolName: "bash", toolCallId: "build", input: { command: "build" },

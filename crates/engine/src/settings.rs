@@ -16,7 +16,8 @@ pub struct Settings {
     pub open_at_login: bool,
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,
-    pub tool_routing: bool,
+    #[serde(alias = "toolRouting")]
+    pub codemode_only: bool,
     pub background_jobs: bool,
     pub second_opinion: bool,
     pub browser_use: bool,
@@ -37,7 +38,7 @@ impl Default for Settings {
             open_at_login: false,
             expand_tools: true,
             send_behavior: SendBehavior::default(),
-            tool_routing: true,
+            codemode_only: true,
             background_jobs: true,
             second_opinion: true,
             // They install tools and ask for macOS permissions, so only on request.

@@ -349,7 +349,7 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let unknown = json!({"guiModel": "faux/none"});
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
     let picked = json!({"sidecarModel": "faux/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
-        "toolRouting": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "faux/quick", "guiThinking": "low",
+        "codemodeOnly": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "faux/quick", "guiThinking": "low",
         "contextWindowLimit": 180_000, "chatModels": ["faux/quick"]});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
@@ -392,10 +392,12 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let old = tempfile::tempdir().unwrap();
     std::fs::write(
         Settings::path(old.path()),
-        r#"{"secondOpinion": false, "secondOpinionReviewers": [{"model": "faux/quick", "thinking": "high"}]}"#,
+        r#"{"toolRouting": false, "secondOpinion": false, "secondOpinionReviewers": [{"model": "faux/quick", "thinking": "high"}]}"#,
     )
     .unwrap();
-    assert!(!Settings::load(old.path()).unwrap().second_opinion);
+    let migrated = Settings::load(old.path()).unwrap();
+    assert!(!migrated.second_opinion);
+    assert!(!migrated.codemode_only);
 
     let item = piron_engine::login::path(&engine.config().home);
     assert!(!item.exists());

@@ -32,7 +32,7 @@ async function withReview(chatModels: string | undefined, run: Parameters<typeof
 	}
 }
 
-test("lists reasoning models, advertises in tool_routing, and asks the model the agent picks", async () => {
+test("lists reasoning models, advertises in tool_guidance, and asks the model the agent picks", async () => {
 	await withReview(undefined, async (session) => {
 		const runner = session.extensionRunner;
 		const review = runner.getToolDefinition("second_opinion");
@@ -44,7 +44,7 @@ test("lists reasoning models, advertises in tool_routing, and asks the model the
 			{ messageType: "user", prompt: "hi" },
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
-		expect(prompt.systemPromptOptions.sections.tool_routing).toContain("tools.second_opinion");
+		expect(prompt.systemPromptOptions.sections.tool_guidance).toContain("tools.second_opinion");
 
 		const ctx = runner.createToolContext("call", undefined);
 		// Stopped before it starts: the reviewer it names is the choice under test.

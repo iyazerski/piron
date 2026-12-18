@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { hasCommand } from "./codemode.ts";
 import { toolPath } from "./tool-path.ts";
 import { outputTruncated } from "./tool-results.ts";
-import { hasCommand } from "./tool-routing.ts";
 
 export type HintKind = keyof typeof HINTS;
 
@@ -15,7 +15,6 @@ const HINTS = {
 };
 const PARALLEL_WITHOUT_CODEMODE = "Calls in one message run in parallel. Run dependent steps in separate turns.";
 const OUTPUT_WITHOUT_RG = "Bound output in the command or script (filters, `head`, or `read` `offset`/`limit`) before returning it.";
-const CI_WATCH_IN_BACKGROUND = "Watch CI or workflow runs with `background_job` (using `on_success`/`on_failure` hooks or `resume_chat`) instead of blocking in Bash.";
 
 const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[\t ]*\3[\t ]*(?=\n|$)/g;
 const REMOTE = /\b(ssh|docker\s+(exec|run)|kubectl\s+exec|adb\s+shell)\b/;
@@ -65,7 +64,8 @@ export default function (pi: ExtensionAPI) {
 		if (!event.parentToolCallId && event.toolName !== "read") turnHasNonRead = true;
 		if (event.toolName === "bash" && typeof event.input.command === "string"
 			&& pi.getActiveTools().includes("background_job") && watchesCi(event.input.command)) {
-			return { block: true, reason: CI_WATCH_IN_BACKGROUND };
+			const job = event.parentToolCallId ? "tools.background_job" : "background_job";
+			return { block: true, reason: `Use \`${job}\` with \`on_success\`/\`on_failure\` hooks or \`resume_chat\` to watch CI instead of blocking in Bash.` };
 		}
 		if (event.toolName !== "read" || typeof event.input.path !== "string") return;
 		const topCallId = event.parentToolCallId ?? event.toolCallId;

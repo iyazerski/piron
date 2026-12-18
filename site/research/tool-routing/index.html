@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Why Piron changes how agents use pi’s tools</title>
-  <meta name="description" content="How Piron guides tool selection in pi, keeps failed checks visible and gives coding agents specific advice when an edit fails.">
+  <meta name="description" content="How Piron groups pi’s tools in Codemode, keeps failed checks visible and gives coding agents specific advice when an edit fails.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../../icon.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
   <link rel="canonical" href="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="Why Piron changes how agents use pi’s tools">
-  <meta property="og:description" content="How Piron guides tool selection in pi, keeps failed checks visible and gives coding agents specific advice when an edit fails.">
+  <meta property="og:description" content="How Piron groups pi’s tools in Codemode, keeps failed checks visible and gives coding agents specific advice when an edit fails.">
   <meta property="og:url" content="https://iyazerski.github.io/piron/research/tool-routing/">
   <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -125,14 +125,13 @@
       <h1>Why Piron changes how agents use pi’s tools</h1>
       <p class="lead">The tools a coding agent sees shape how it approaches a task. The results it gets back shape what it tries next.</p>
 
-      <p><a href="../../">Piron</a> uses <a href="https://pi.dev">pi</a> as its agent harness. Pi provides the tools and runs them. Piron’s <strong>Tool routing</strong> extension changes how pi presents those tools to the model and how it reports failures.</p>
+      <p><a href="../../">Piron</a> uses <a href="https://pi.dev">pi</a> as its agent harness. Pi provides the tools and runs them. Piron’s <strong>Codemode only</strong> extension changes how pi presents those tools to the model and how it reports failures.</p>
       <p>Consider a typical bug fix. If a test fails but the build succeeds, the model needs to see the test failure. If its proposed fix matches two places in the file, it needs to know how to narrow the edit to one. Piron handles those cases differently.</p>
 
       <h2>Why change the tool list?</h2>
       <p>Pi offers two ways to run a shell command when its built-in JavaScript sandbox, Codemode, is enabled. The model can call Bash directly or use <code>tools.bash()</code> inside a script. A direct Bash failure comes back to the model as an error. Inside a script, the model has to decide how to handle the exit code.</p>
-      <p>Piron gives the model one consistent way to run commands. When both built-in tools are active, it hides the standalone Bash entry and tells the model to use <code>sh()</code> inside Codemode. For file operations, it keeps <code>read</code>, <code>write</code> and <code>edit</code> available directly and recommends them over shell commands.</p>
-      <p>Bash stays active in pi. Piron adds <code>sh()</code> just before the script runs, so the helper’s implementation stays out of the system prompt and the saved script. It calls <code>tools.bash()</code> with pi’s usual validation, extension hooks and cancellation support.</p>
-      <p>The trade-off is that even a one-line shell command goes through JavaScript. With Codemode off, Bash stays available directly.</p>
+      <p>With <strong>Codemode only</strong>, the model sees one tool. It can read a file, edit it and run a test in one JavaScript function. Using <code>await</code> lets it wait for the edit to finish before starting the test. Even a single file read goes through the sandbox.</p>
+      <p>Piron keeps pi’s tools active behind the scenes. Scripts use <code>tools.read()</code>, <code>tools.edit()</code> and <code>tools.write()</code> for files and <code>sh()</code> for shell commands. Bash still runs through pi’s validation, extension hooks and cancellation support. If pi’s built-in Codemode is unavailable, Piron leaves the tool list alone.</p>
 
       <h2>What a successful build can hide</h2>
       <p>Suppose the model wants just the text from a command. It can write a helper like this:</p>
@@ -153,6 +152,14 @@
       <p>The function added two instead of multiplying by two. The build passed because that’s valid JavaScript. The check was the only step that could tell the model the answer was wrong.</p>
       <p>Pi already exposes everything needed to handle this correctly. The model could inspect <code>exit_code</code> or use <code>&amp;&amp;</code> in Bash. Piron makes stopping on failure the default for <code>sh()</code>. It returns text on success and throws on a nonzero exit. If a failure is expected, the script can catch it and inspect <code>error.exit_code</code> and <code>error.output</code>.</p>
 
+      <h2>Reusing a check across scripts</h2>
+      <p>Pi starts each script in a fresh sandbox. Instead of writing the same check and build steps after every edit, the agent can save a function once:</p>
+      <pre><code class="language-javascript"><span class="function">define</span>(<span class="string">"verify"</span>, <span class="keyword">async</span> () =&gt; {
+  <span class="keyword">await</span> <span class="function">sh</span>(<span class="string">"bun check.mjs"</span>)
+  <span class="keyword">return await</span> <span class="function">sh</span>(<span class="string">"bun build double.mjs"</span>)
+})</code></pre>
+      <p>After a successful script, pi saves the function’s source in the session. A later script can run <code>await use("verify")()</code>, even after a restart. Local variables don’t carry over. The agent can pass arguments or use pi’s <code>store()</code> and <code>load()</code> for data.</p>
+
       <h2>What the agent needs after a failed edit</h2>
       <p>Now consider the fix. Both functions below contain <code>n + 2</code>, but only <code>double</code> should change. A global replacement with <code>sed</code> would change both. Pi’s <code>edit</code> tool rejects the ambiguous match. That’s one reason Piron recommends the file tools.</p>
 
@@ -170,11 +177,11 @@
 
       <h2>What changes in your chat</h2>
       <p>With Piron’s helper, the agent gets the failed check’s diagnostic instead of a successful build of broken code. When pi rejects an edit, the agent gets a specific way to retry. The model still decides how to fix the code. You can expand the tool calls in Piron to inspect what ran and which files changed.</p>
-      <p>Tool routing is on by default. You can turn it off under <strong>Settings → Tools</strong>.</p>
+      <p>Codemode only is on by default. You can turn it off under <strong>Settings → Tools</strong>.</p>
 
       <aside class="note">
-        <p><strong>Related work.</strong> <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> used session traces to redesign pi’s tools. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> lets agents reuse functions across calls. Piron uses pi’s existing extension hooks to provide a shell helper and recovery hints.</p>
-        <p><strong>Source.</strong> <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-routing.ts">Tool routing and sh()</a> · <a href="https://github.com/iyazerski/piron/blob/v0.6.3/extensions/lib/tool-hints.ts">Recovery hints</a></p>
+        <p><strong>Related work.</strong> <a href="https://huggingface.co/blog/harness-hub/introducing-oppi-a-pi-plugin-optimized-for-the-har">Oppi</a> used session traces to redesign pi’s tools. <a href="https://github.com/FibonaAI/repl-mode/blob/main/docs/blog.md">REPL Mode</a> lets agents reuse functions across calls. Piron uses pi’s session store for reusable functions and its extension hooks for shell commands and recovery hints.</p>
+        <p><strong>Source.</strong> <a href="https://github.com/iyazerski/piron/blob/main/extensions/lib/codemode.ts">Codemode only</a> · <a href="https://github.com/iyazerski/piron/blob/main/extensions/lib/script.ts">Script helpers</a> · <a href="https://github.com/iyazerski/piron/blob/main/extensions/lib/tool-hints.ts">Recovery hints</a></p>
       </aside>
     </article>
   </main>

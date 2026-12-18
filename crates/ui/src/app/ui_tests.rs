@@ -125,7 +125,7 @@ fn test_settings() -> crate::data::Settings {
         open_at_login: false,
         expand_tools: true,
         send_behavior: crate::data::SendBehavior::Queue,
-        tool_routing: true,
+        codemode_only: true,
         background_jobs: true,
         second_opinion: false,
         browser_use: false,

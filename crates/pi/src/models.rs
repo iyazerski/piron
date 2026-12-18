@@ -26,7 +26,6 @@ pub struct Catalog {
     program: PathBuf,
     /// Use a folder without project settings when discovering global models.
     cwd: PathBuf,
-    extensions: PathBuf,
     grace: Duration,
     /// Concurrent catalog requests share one pi process.
     cached: Mutex<Option<Cached>>,
@@ -44,19 +43,12 @@ struct Cached {
 }
 
 impl Catalog {
-    pub fn new(
-        program: PathBuf,
-        cwd: PathBuf,
-        agent: &Path,
-        extensions: PathBuf,
-        grace: Duration,
-    ) -> Result<Self> {
+    pub fn new(program: PathBuf, cwd: PathBuf, agent: &Path, grace: Duration) -> Result<Self> {
         let files = ["auth.json", "models.json", "settings.json"].map(|name| agent.join(name));
         let observed = Sources::read(&files)?;
         Ok(Self {
             program,
             cwd,
-            extensions,
             grace,
             cached: Mutex::new(None),
             files,
@@ -98,17 +90,14 @@ impl Catalog {
         {
             return Ok(saved.available.clone());
         }
-        // Use the same window policy for idle chats as for a live pi.
-        let mut options = Options::probe(&self.program, &self.cwd);
+        let options = Options::probe(&self.program, &self.cwd);
+        let mut available = Pi::models(&options, self.grace).await?;
+        // pi can refresh its catalog after extensions run, replacing their overrides.
         if let Some(limit) = limit {
-            options
-                .extensions
-                .push(self.extensions.join("context-window.js"));
-            options
-                .env
-                .push(("PIRON_CONTEXT_WINDOW_LIMIT".to_owned(), limit.to_string()));
+            for model in Arc::make_mut(&mut available.models) {
+                model.context_window = Some(u64::from(limit.get()));
+            }
         }
-        let available = Pi::models(&options, self.grace).await?;
         *cached = Some(Cached {
             at: Instant::now(),
             sources,

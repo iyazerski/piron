@@ -63,10 +63,19 @@ async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat()
         .unwrap();
     assert_eq!(quick.context_window, Some(300_000));
     set(None).await.unwrap();
+    assert_eq!(
+        first.composer(&id).await.unwrap().context_window,
+        Some(100_000)
+    );
     let deep = first.set_model(&id, Some("faux/deep"), None).await.unwrap();
     assert_eq!(deep.context_window, Some(500_000));
 
     set(Some(125_000)).await.unwrap();
+    assert_eq!(
+        first.composer(&id).await.unwrap().context_window,
+        Some(125_000),
+        "a settings change must not wait for the next prompt"
+    );
     first.send(&id, "hello", vec![]).await.unwrap();
     until(&first, |c| {
         c[0].status == Status::Idle && last_prompt(&c[0]) == Some("hello")
@@ -79,9 +88,28 @@ async fn context_limit_follows_the_model_and_changes_without_restarting_a_chat()
     first.shutdown().await.unwrap();
 
     let resumed = engine(dir.path(), Duration::from_secs(60)).await;
+    // The ring and details must work from saved usage even if pi can't list the model.
+    let pi = dir.path().join("pi");
+    let offline = dir.path().join("pi-offline");
+    std::fs::rename(&pi, &offline).unwrap();
+    let args = json!({"chat": id});
+    let info = tool(&resumed, "composer_info", args.clone()).await.unwrap();
+    let details = tool(&resumed, "chat_details", args).await.unwrap();
+    assert!(info["contextUsage"]["tokens"].as_u64().unwrap() > 0);
+    assert_eq!(info["contextUsage"]["window"], 125_000);
+    assert_eq!(details["contextUsage"], info["contextUsage"]);
+
+    std::fs::rename(offline, pi).unwrap();
+    tool(
+        &resumed,
+        "set_settings",
+        json!({"contextWindowLimit": null}),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         resumed.composer(&id).await.unwrap().context_window,
-        Some(125_000)
+        Some(500_000)
     );
     resumed.shutdown().await.unwrap();
 }

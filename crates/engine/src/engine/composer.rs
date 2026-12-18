@@ -48,7 +48,9 @@ impl Engine {
         if let Some(level) = thinking {
             pi.set_thinking(level).await?;
         }
-        pi.composer().await
+        let composer = pi.composer().await?;
+        drop(_ops);
+        Ok(self.with_context_window(composer).await)
     }
 
     /// Read composer state without starting pi for an idle chat.
@@ -66,22 +68,33 @@ impl Engine {
             });
             (running.map(|running| running.pi.clone()), saved)
         };
+        let mut composer = saved.unwrap_or_default();
         if let Some(pi) = pi {
             match pi.composer().await {
-                Ok(composer) => return Ok(composer),
+                Ok(live) => composer = live,
                 Err(e) => eprintln!("chat {id}: asking pi for its model: {e:#}"),
             }
         }
-        let mut composer = saved.unwrap_or_default();
-        if let Some(model) = &composer.model {
-            match self.models().await {
+        Ok(self.with_context_window(composer).await)
+    }
+
+    async fn with_context_window(&self, mut composer: Composer) -> Composer {
+        // pi can still report the previous window until the next prompt. Saved chats
+        // need only the configured limit, even if the model is no longer available.
+        if let Some(limit) = self.settings().context_window_limit {
+            composer.context_window = Some(u64::from(limit.get()));
+        } else if let Some(model) = &composer.model {
+            match self.0.catalog.available(None).await {
                 Ok(models) => {
-                    composer.context_window = models.find(model).and_then(|m| m.context_window);
+                    composer.context_window = models
+                        .find(model)
+                        .and_then(|m| m.context_window)
+                        .or(composer.context_window);
                 }
-                Err(e) => eprintln!("chat {id}: finding its context window: {e:#}"),
+                Err(e) => eprintln!("finding the context window for {model}: {e:#}"),
             }
         }
-        Ok(composer)
+        composer
     }
 
     pub async fn skills(&self, id: &str) -> Result<Vec<Skill>> {

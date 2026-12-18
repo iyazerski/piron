@@ -21,7 +21,7 @@ export default function (pi: ExtensionAPI) {
 
 	function apply({ model, modelRegistry }: ExtensionContext, all: boolean) {
 		if (model) setWindow(model);
-		// Catalog probes need all models. A virtual model can route to any available target.
+		// Keep available models in sync on startup and settings changes, including virtual routing targets.
 		if (all || model?.api === "pi-virtual") {
 			for (const target of modelRegistry.getAvailable()) setWindow(target);
 		}

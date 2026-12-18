@@ -20,10 +20,10 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         .filter(|_| std::env::var_os("PIRON_DIR").is_none())
         .map(Path::to_owned);
     let extensions = extensions_dir(&exe)?;
-    let speech = cfg!(target_os = "macos").then(|| match bundle_of(&exe) {
+    let speech = match bundle_of(&exe) {
         Some(app) => app.join("Contents/Helpers/sten"),
         None => extensions.with_file_name("sten"),
-    });
+    };
     let config = Config {
         pi: piron_process::find_pi().context("can't find pi: install it from https://pi.dev")?,
         sessions_dir: agent_dir.join("sessions"),

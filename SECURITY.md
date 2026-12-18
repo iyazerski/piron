@@ -19,7 +19,7 @@ Everything sent between your phone and your computer over the relay is end-to-en
 ## How releases are protected
 
 - Every release is built by [GitHub Actions](.github/workflows/release.yml) from the public source. The workflow attests each GitHub release download, so anyone can check which commit and workflow run built it.
-- Mac builds verify the [Sten](https://github.com/iyazerski/sten/releases) archive against the SHA-256 [pinned by Piron](scripts/sten.sh) before extracting and signing the helper.
+- Builds verify the [Sten](https://github.com/iyazerski/sten/releases) archive against the SHA-256 [pinned by Piron](scripts/sten.sh) before extracting the helper. Mac builds also sign it.
 - Every macOS release is signed with Apple Developer ID (`78AKVJ55P3`) and notarized by Apple. Piron's updater refuses downloads that don't match it.
 - Each direct Windows update publishes a signed manifest (`windows-update.json` + `windows-update.sig`) verified against the RSA public key built into Piron (`assets/update-public-key.der`).
 - GitHub lists a SHA-256 digest for every release asset (shown on the release page and in the Releases API).

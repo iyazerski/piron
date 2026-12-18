@@ -649,10 +649,6 @@ impl State {
         match page.voice {
             Voice::Authorizing | Voice::Transcribing => return,
             Voice::Listening(_) | Voice::Note(_) => return self.stop_dictating(),
-            Voice::Idle if !dictation::AVAILABLE => {
-                page.voice = Voice::Note(dictation::COMING_SOON.to_owned());
-                return;
-            }
             Voice::Idle => page.voice = Voice::Authorizing,
         }
         page.next_dictation += 1;

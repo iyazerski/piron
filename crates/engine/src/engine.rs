@@ -57,7 +57,7 @@ pub struct Config {
     /// `None` outside Piron.app; development engines must not change its login item.
     pub app: Option<PathBuf>,
     pub extensions: PathBuf,
-    pub speech: Option<PathBuf>,
+    pub speech: PathBuf,
     pub secrets: SecretStore,
     /// The GitHub CLI, for PR states.
     pub gh: PathBuf,

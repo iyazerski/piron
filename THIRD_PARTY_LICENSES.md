@@ -1827,6 +1827,7 @@ Used by:
 ## Apache License 2.0
 
 Used by:
+- cpal 0.18.2
 - crypto-primes 0.7.2
 - rustls-platform-verifier 0.7.1
 - zune-core 0.5.5
@@ -5421,6 +5422,7 @@ Used by:
 - cfg-if 1.0.5
 - core-foundation-sys 0.8.7
 - core-foundation 0.10.1
+- coreaudio-rs 0.14.2
 - der-parser 10.0.0
 - displaydoc 0.2.7
 - equivalent 1.0.3
@@ -7470,8 +7472,10 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
+- alsa 0.11.0
 - anyhow 1.0.105
 - asn1-rs-impl 0.2.0
+- dasp_sample 0.11.0
 - dirs-sys 0.4.1
 - dirs 5.0.1
 - dispatch2 0.3.1
@@ -7483,12 +7487,15 @@ Used by:
 - itoa 1.0.19
 - kbkdf 0.1.0-rc.1
 - libc 0.2.191
+- mach2 0.6.0
 - md5 0.8.1
 - miniz_oxide 0.8.9
 - miniz_oxide 0.9.1
 - num-conv 0.2.2
 - objc2-app-kit 0.3.2
-- objc2-avf-audio 0.3.2
+- objc2-audio-toolbox 0.3.2
+- objc2-core-audio-types 0.3.2
+- objc2-core-audio 0.3.2
 - objc2-core-foundation 0.3.2
 - objc2-core-graphics 0.3.2
 - objc2-core-services 0.3.2
@@ -9600,6 +9607,36 @@ Used by:
 MIT License
 
 Copyright (c) 2017 Ted Driggs
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
+- alsa-sys 0.4.0
+
+```text
+MIT License
+
+Copyright (c) 2018 diwic
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

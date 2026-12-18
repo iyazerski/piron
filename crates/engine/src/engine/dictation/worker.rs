@@ -36,7 +36,7 @@ fn launch(binary: &Path, mode: &str) -> Result<(Child, Lines<BufReader<ChildStdo
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context("Can't run Sten. Use Piron.app on Apple silicon with macOS 14 or newer")?;
+        .context("Can't run Sten")?;
     let out = child.stdout.take().context("Missing speech output")?;
     Ok((child, BufReader::new(out).lines()))
 }
@@ -53,7 +53,7 @@ async fn install(binary: &Path, updates: &watch::Sender<Status>) -> Result<()> {
     }
     ensure!(
         child.wait().await?.success() && installed,
-        "Couldn't install Ribbon. Check your connection, storage and macOS version"
+        "Couldn't install Ribbon. Check your connection and available storage"
     );
     Ok(())
 }
@@ -78,8 +78,7 @@ async fn run(binary: &Path, mut commands: mpsc::Receiver<CommandMessage>) {
                 Ok(Ok(w)) => worker = Some(w),
                 _ => {
                     if let CommandMessage::Transcribe { reply, .. } = command {
-                        let _ =
-                            reply.send(Err(anyhow::anyhow!("Could not load Ribbon on this Mac")));
+                        let _ = reply.send(Err(anyhow::anyhow!("Could not load Ribbon")));
                     }
                     continue;
                 }

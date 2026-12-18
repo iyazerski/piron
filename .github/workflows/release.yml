@@ -220,7 +220,7 @@ jobs:
       ASSET: piron-linux-${{ matrix.arch }}.tar.gz
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.9.3
       - uses: oven-sh/setup-bun@v2
@@ -232,6 +232,8 @@ jobs:
           mkdir -p dist/piron/bin "$share"
           cp target/release/piron dist/piron/bin/
           cp LICENSE THIRD_PARTY_LICENSES.md "$share/"
+          # The desktop and WSL packages share the same engine resources.
+          scripts/sten.sh "$share"
           (cd extensions && bun install --frozen-lockfile && bun run build "$GITHUB_WORKSPACE/$share/pi")
           tar -czf "$ASSET" -C dist piron
       - uses: actions/upload-artifact@v7

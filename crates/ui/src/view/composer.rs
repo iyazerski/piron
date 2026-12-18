@@ -1,8 +1,8 @@
 use piron_prompt::Completion;
 use rune::{El, Image, Key, KeyEvent, SurfaceFit, Tx, auto_grow, col, icon, row, text, text_input};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Placement, Popover,
-    PopupItem, PopupList, ProgressCircle,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Link, Placement,
+    Popover, PopupItem, PopupList, ProgressCircle,
 };
 use rune_theme_opencode::file_icons;
 
@@ -227,8 +227,8 @@ fn dictation_note(page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
     let Voice::Note(message) = &page.voice else {
         return None;
     };
-    let settings = Button::new("Open Settings")
-        .control_size(ControlSize::Small)
+    let settings = Link::new("Open Settings")
+        .font(k.ty.text_small)
         .on_press(|s: &mut State| s.open_settings_section(Section::General))
         .build(k);
     Popover::new("dictation-note")

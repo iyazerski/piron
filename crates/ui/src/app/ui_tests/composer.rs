@@ -53,7 +53,11 @@ fn dictation_note_points_to_the_microphone_and_opens_general_settings() {
         assert!(note.rect[1] >= mic.rect[1] + mic.rect[3]);
         assert!(note.rect[1] + note.rect[3] <= 620.0);
         if window == Window::Main {
-            super::click_label(&mut ui, "Open Settings");
+            let settings = elements
+                .iter()
+                .find(|e| e.role == "link" && e.label.as_deref() == Some("Open Settings"))
+                .unwrap();
+            click(&mut ui, settings);
             assert!(matches!(
                 ui.state.settings_page().unwrap().section,
                 Section::General

@@ -391,7 +391,8 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             {"id": "c1/7", "name": "background_job", "status": "ok", "argumentsBytes": 12000},
             {"id": "c1/8", "name": "background_job", "status": "ok", "arguments": {"action":"status", "id":"a"}},
             {"id": "c1/9", "name": "background_job", "status": "ok", "arguments": {"action":"cancel", "id":"b"}},
-            {"id": "c1/10", "name": "background_job", "status": "ok", "arguments": {"action":"list"}}
+            {"id": "c1/10", "name": "background_job", "status": "ok", "arguments": {"action":"list"}},
+            {"id": "c1/11", "name": "background_job", "status": "ok", "arguments": {"action":"update", "id":"c", "on_success":{"resume_chat":"private"}}}
         ]},
         "details": {"calls": [
             {"id": "c1/1", "name": "edit", "args": "{\"path\":\"crates/ui/src/app/settings.rs\",\"edits\":[{\"oldText\":\" Account, GuiTool, LinkStatus...", "status": "ok"},
@@ -436,6 +437,7 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             Some("status a"),
             Some("cancel b"),
             Some("list"),
+            Some("update c"),
         ]
     );
 }

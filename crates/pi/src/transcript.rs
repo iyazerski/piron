@@ -1423,7 +1423,9 @@ fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
         "read" | "write" | "edit" => return path.filter(|p| !p.is_empty()).map(str::to_owned),
         "bash" => args.command.as_deref()?,
         "background_job" => match args.action.as_deref() {
-            Some(action @ ("status" | "cancel")) => &format!("{action} {}", args.id.as_deref()?),
+            Some(action @ ("status" | "update" | "cancel")) => {
+                &format!("{action} {}", args.id.as_deref()?)
+            }
             Some("list") => "list",
             _ => args.command.as_deref()?,
         },

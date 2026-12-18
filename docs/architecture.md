@@ -101,6 +101,8 @@ Piron's pi extensions live in `extensions/` and ship as one JS file each in `Con
 
 Jobs belong to the engine and the originating chat, not to a Pi process or window. Running commands and hooks use one timeout, and results keep a bounded output tail in memory. The engine stops jobs on shutdown and reaps recorded jobs after a crash. It never reruns them or their hooks automatically.
 
+While the job is running, the originating chat can change notifications and continuations, but not commands, hooks or deadlines. Completion takes the latest delivery settings under the same lock that closes updates.
+
 At most one shell hook runs. It follows the main command's exit status. A timeout or cancellation does not start a hook. Notices and continuations follow the combined outcome, so a failed success hook triggers failure delivery without running a second hook. Cancellation suppresses both. User notices contain the job title and outcomes, not the commands or output. A continuation waits for the chat to be idle and does not overtake queued user messages. Stop clears pending continuations and prevents older jobs from resuming the chat. Pi persists delivered results as custom messages, not user prompts. The phone cannot call the job tool.
 
 ## Turn changes

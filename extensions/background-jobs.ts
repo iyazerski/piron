@@ -5,13 +5,13 @@ import { Type } from "typebox";
 
 const RESULT_COMMAND = "piron-job-result";
 const actionProperties = {
-	command: Type.Optional(Type.String({ description: "Bash hook in the project (shares job timeout)." })),
+	command: Type.Optional(Type.String({ description: "Bash hook in the project (start only, shares job timeout)." })),
 	notify_user: Type.Optional(Type.Boolean({ description: "Notify desktop and linked phone." })),
 	resume_chat: Type.Optional(Type.String({ description: "Prompt to resume the chat with the result." })),
 };
 const parameters = Type.Object({
-	action: StringEnum(["start", "list", "status", "cancel"] as const),
-	id: Type.Optional(Type.String({ description: "Job ID (status, cancel)." })),
+	action: StringEnum(["start", "list", "status", "update", "cancel"] as const),
+	id: Type.Optional(Type.String({ description: "Job ID (status, update, cancel)." })),
 	title: Type.Optional(Type.String({ description: "Short title, no secrets (start)." })),
 	command: Type.Optional(Type.String({ description: "Foreground Bash command; do not detach (start)." })),
 	timeout_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 86400, description: "Timeout for command and hook together (start)." })),
@@ -44,19 +44,60 @@ function call(path: string, chat: string, request: unknown): Promise<unknown> {
 	});
 }
 
+function pollingHints(pi: ExtensionAPI) {
+	// Count checks per job, not across unrelated jobs or separate user requests.
+	const polls = new Map<string, { since: number; count: number; hintFor?: string }>();
+	pi.on("agent_start", () => polls.clear());
+	pi.on("tool_result", (event) => {
+		if (event.toolName === "background_job" && !event.isError) {
+			const { action, id } = event.input;
+			if (typeof id !== "string") return;
+			if (action !== "status" || event.details !== "running") {
+				polls.delete(id);
+				return;
+			}
+			const now = performance.now();
+			let poll = polls.get(id);
+			if (!poll || now - poll.since >= 60_000) {
+				poll = { since: now, count: 0 };
+				polls.set(id, poll);
+			}
+			if (++poll.count === 3) poll.hintFor = event.parentToolCallId ?? event.toolCallId;
+		}
+
+		// Keep the JSON inside a script intact, even if the script filters out the job status.
+		if (event.parentToolCallId || !polls.size) return;
+		if (event.toolName !== "codemode" && event.toolName !== "background_job") return;
+		const ids: string[] = [];
+		for (const [id, poll] of polls) {
+			if (poll.hintFor !== event.toolCallId) continue;
+			delete poll.hintFor;
+			ids.push(id);
+		}
+		if (!ids.length) return;
+		const tool = event.toolName === "codemode" ? "tools.background_job" : "background_job";
+		const hint = `Hint [polling]: Still running: ${ids.join(", ")}. Avoid polling and sleeping. `
+			+ `If needed, use \`${tool}\` with \`action: "update"\`, \`id\` and \`resume_chat\` or \`notify_user\` under \`on_success\` or \`on_failure\`. `
+			+ "Continue other work or end the turn to let the chat resume.";
+		return { content: [...event.content, { type: "text", text: hint }], structuredContent: event.structuredContent };
+	});
+}
+
 export default function (pi: ExtensionAPI, refreshWindow: (ctx: ExtensionContext) => Promise<void>) {
 	const socket = process.env.PIRON_ENGINE_SOCKET;
 	if (!socket) return;
 	if (process.env.PIRON_BACKGROUND_JOBS !== "0") {
+		pollingHints(pi);
 		pi.registerTool({
 			name: "background_job",
 			label: "Background job",
-			description: "Start, list, inspect, or cancel engine-owned Bash jobs. Start requires title, command and timeout_seconds and returns a job ID immediately. Use on_success/on_failure for hooks, notices, or chat continuation. Follow the same approval rules as Bash.",
+			description: "Start, list, check status, update or cancel engine-owned Bash jobs. Start requires title, command and timeout_seconds and returns a job ID immediately. Instead of polling or sleeping, set notify_user or resume_chat under on_success/on_failure at start or with update and id while running. Update changes only supplied delivery fields, never commands or hooks. Follow the same approval rules as Bash.",
 			promptSnippet: "Run long Bash work without blocking this turn.",
 			parameters,
 			async execute(_id, request, _signal, _update, ctx) {
 				const result = await call(socket, ctx.sessionManager.getSessionId(), request);
-				return { content: [{ type: "text", text: JSON.stringify(result) }], details: undefined };
+				const details = request.action === "status" ? (result as { job: { status: string } }).job.status : undefined;
+				return { content: [{ type: "text", text: JSON.stringify(result) }], details };
 			},
 		});
 	}
@@ -74,7 +115,7 @@ export default function (pi: ExtensionAPI, refreshWindow: (ctx: ExtensionContext
 				const call = active.includes("codemode") ? `return await tools.background_job(${request})` : `background_job ${request}`;
 				lines.push(`Read the output with \`${call}\`.`);
 			}
-			lines.push("", `Continuation requested when this job started: ${next}`);
+			lines.push("", `Requested continuation: ${next}`);
 			const content = lines.join("\n");
 
 			// Extension commands bypass pi's input hook. Refresh before preflight compaction.

@@ -140,7 +140,7 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 				&& !helpers.has(name) && name !== "background_job");
 			if (other.length) lines.push(`- Other tools (inspect with \`await api(...)\`): ${other.map(({ name }) => name).join(", ")}.`);
 		}
-		if (active.includes("background_job")) lines.push('- For CI watches and long waits: `return await tools.background_job({action: "start", title, command, timeout_seconds})`. See `await api("background_job")` for hooks and status.');
+		if (active.includes("background_job")) lines.push('- For CI watches and long waits: `return await tools.background_job({action: "start", title, command, timeout_seconds})`. Set `resume_chat` or `notify_user` under `on_success`/`on_failure` at start or via `action: "update"` with `id` instead of polling or sleeping.');
 		const web = webToolsBullet(new Set(tools.filter((tool) => tool.exposure === "deferred").map((tool) => tool.name)));
 		if (web) lines.push(web);
 		if (options.sections.tool_guidance) lines.push(options.sections.tool_guidance);

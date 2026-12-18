@@ -121,7 +121,18 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
             .color(tint)
             .group_color(hover)
     };
-    let mut subject = row().center_y().gap(6.0).child(chevron(k, open));
+    let mut subject = row().center_y().gap(6.0).min_w(0.0);
+    if tool.helper.is_some() {
+        subject = subject.child(
+            text(tool.preview())
+                .font(rail_text(k))
+                .color(tint)
+                .group_color(hover)
+                .truncate()
+                .min_w(0.0),
+        );
+    }
+    subject = subject.child(chevron(k, open));
     if tool.name != "codemode" {
         subject = subject.child(
             text(format!("{} calls", tool.calls.len()))
@@ -131,7 +142,7 @@ fn tool_step(page: &Existing, k: &Kit, group_key: &str, tool: &ToolCall, last: b
         );
     }
     let title = if tool.name == "codemode" {
-        "Codemode"
+        tool.verb()
     } else {
         tool.name
     };

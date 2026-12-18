@@ -2,7 +2,9 @@ use std::io::Write;
 use std::path::Path;
 
 use piron_pi::live::Live;
-use piron_pi::transcript::{MessageStatus, Page, Part, Role, Tail, ToolState, Transcripts, Window};
+use piron_pi::transcript::{
+    MessageStatus, Page, Part, Role, ScriptHelper, Tail, ToolState, Transcripts, Window,
+};
 use piron_pi::{Event, Image};
 use serde_json::{Value, json};
 
@@ -51,6 +53,7 @@ fn tool(id: &str, name: &str, subject: &str, state: ToolState) -> Part {
     Part::Tool {
         id: id.into(),
         name: name.into(),
+        helper: None,
         subject: Some(subject.into()),
         error: None,
         state,
@@ -188,13 +191,14 @@ fn script_only_calls_keep_the_input_and_only_the_failure_detail() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session.jsonl");
     std::fs::write(&path, format!("{HEADER}\n")).unwrap();
+    let definition = r#"define("verify", async () => sh("cargo test"))"#;
     let code = "const data = load('results');\nreturn data.length";
-    let call = |id| json!({"type":"toolCall","id":id,"name":"codemode","arguments":{"code":code}});
+    let call = |id: &str, code: &str| json!({"type":"toolCall","id":id,"name":"codemode","arguments":{"code":code}});
     let entries = [
         message(
             "m1",
             None,
-            json!({"role":"assistant","content":[call("a"),call("b")],"timestamp":1,"stopReason":"toolUse"}),
+            json!({"role":"assistant","content":[call("a", definition),call("b", code)],"timestamp":1,"stopReason":"toolUse"}),
         ),
         message(
             "m2",
@@ -219,14 +223,15 @@ fn script_only_calls_keep_the_input_and_only_the_failure_detail() {
     let page = transcripts
         .page(None, live.tail(), &Window::Latest(40))
         .unwrap();
+    let mut defined = tool("a", "codemode", definition, ToolState::Done);
+    if let Part::Tool { helper, .. } = &mut defined {
+        *helper = Some(ScriptHelper::Define("verify".into()));
+    }
     let mut failed = tool("b", "codemode", code, ToolState::Failed);
     if let Part::Tool { error, .. } = &mut failed {
         *error = Some("TypeError: data is undefined".into());
     }
-    assert_eq!(
-        page.messages[0].parts,
-        [tool("a", "codemode", code, ToolState::Done), failed]
-    );
+    assert_eq!(page.messages[0].parts, [defined, failed]);
 
     append(&path, &entries);
     let saved = transcripts
@@ -241,7 +246,7 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session.jsonl");
     std::fs::write(&path, format!("{HEADER}\n")).unwrap();
-    let call = json!({"type": "toolCall", "id": "c1", "name": "codemode", "arguments": {"code": "await Promise.all([tools.bash({command: 'cargo test'}), tools.mcp__check({})])"}});
+    let call = json!({"type": "toolCall", "id": "c1", "name": "codemode", "arguments": {"code": "// @options: {}\nreturn await use('verify')()"}});
     append(
         &path,
         &[
@@ -277,11 +282,13 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         calls,
         state,
         subject: None,
+        helper: Some(ScriptHelper::Use(helper)),
         ..
     } = &running.messages[1].parts[0]
     else {
         panic!("expected a tool")
     };
+    assert_eq!(helper, "verify");
     assert_eq!(*state, ToolState::Running);
     assert_eq!(
         calls.len(),
@@ -336,11 +343,13 @@ fn nested_calls_show_live_and_reopen_without_losing_their_own_outcomes() {
         calls,
         state,
         subject: None,
+        helper: Some(ScriptHelper::Use(helper)),
         ..
     } = &saved.messages[1].parts[0]
     else {
         panic!("expected a tool")
     };
+    assert_eq!(helper, "verify");
     assert_eq!(*state, ToolState::Failed);
     assert_eq!(
         calls.iter().map(|call| call.state).collect::<Vec<_>>(),

@@ -72,24 +72,20 @@ pub const VERSION: &str = match option_env!("PIRON_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
-/// The same executable ships in both MSIX and Inno Setup. Only an unpackaged
-/// process should offer to run an installer outside the Store.
+/// Distinguishes Store-packaged launches from unpackaged Windows dev builds
+/// so notifications adopt the manifest identity instead of registering one.
+#[cfg(windows)]
 fn is_msix() -> bool {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
-        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    use windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 
-        static PACKAGED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-            let mut len = 0;
-            // SAFETY: A zero-length query takes a writable length and a null buffer.
-            let status = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
-            status != APPMODEL_ERROR_NO_PACKAGE
-        });
-        *PACKAGED
-    }
-    #[cfg(not(windows))]
-    false
+    static PACKAGED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let mut len = 0;
+        // SAFETY: A zero-length query takes a writable length and a null buffer.
+        let status = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        status != APPMODEL_ERROR_NO_PACKAGE
+    });
+    *PACKAGED
 }
 
 pub struct Opts {

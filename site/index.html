@@ -745,15 +745,12 @@
               <a class="dl-btn" href="https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg">Download</a>
             </div>
             <div id="install-win" class="dl-row">
-              <div class="dl-body">
-                <div class="dl-info">
-                  <svg class="dl-icon" width="16" height="16" aria-hidden="true"><use href="#os-win"/></svg>
-                  <span class="dl-os">Windows</span>
-                  <span class="dl-meta">x64 · installer · requires WSL</span>
-                </div>
-                <p class="dl-note">Choose <strong>More info → Run anyway</strong> if SmartScreen prompts.</p>
+              <div class="dl-info">
+                <svg class="dl-icon" width="16" height="16" aria-hidden="true"><use href="#os-win"/></svg>
+                <span class="dl-os">Windows</span>
+                <span class="dl-meta">x64 · Microsoft Store · requires WSL</span>
               </div>
-              <a class="dl-btn" href="https://github.com/iyazerski/piron/releases/latest/download/Piron-Setup.exe">Download</a>
+              <a class="dl-btn" href="https://apps.microsoft.com/detail/9NR0NNKBHHTC">Microsoft Store</a>
             </div>
             <div id="install-linux" class="dl-row">
               <div class="dl-info">
@@ -892,8 +889,8 @@
         note.hidden = false;
         document.getElementById('hero-actions').hidden = true;
       } else if (/Windows/i.test(ua)) {
-        showDownload('Download for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
-          'Windows 10/11 with WSL · Unsigned installer. <a href="#install-win">First-launch note</a>.');
+        showDownload('Get for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
+          'Windows 10/11 with WSL · Microsoft Store.');
       } else if (/Linux/i.test(ua)) {
         showDownload('Install on Linux', '#install-linux', '#os-linux', 'x86_64 &amp; ARM64 · tar.gz archives.');
       } else if (mac) {

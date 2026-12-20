@@ -46,9 +46,9 @@ Approximate idle usage on Apple silicon (macOS) with each app open. Piron’s fi
 Download from the [website](https://iyazerski.github.io/piron/) or install directly:
 
 - **macOS (Apple silicon):** [Piron.dmg](https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg) · `brew install --cask iyazerski/tap/piron`
-- **Windows (WSL):** [Piron-Setup.exe](https://github.com/iyazerski/piron/releases/latest/download/Piron-Setup.exe)
+- **Windows (WSL):** [Microsoft Store](https://apps.microsoft.com/detail/9NR0NNKBHHTC)
 
-Windows builds aren't Authenticode-signed yet: click **More info → Run anyway** in SmartScreen. Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
+Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
 
 ## FAQ
 

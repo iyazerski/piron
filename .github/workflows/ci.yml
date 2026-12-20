@@ -167,29 +167,19 @@ jobs:
         run: cargo clippy -p piron -p piron-ui --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test -p piron-ui --locked
-      - name: Test Windows installer
+      - name: Test Windows app and reopen
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --locked -p piron
-          # Real WSL engine packaging and install are verified in the Linux job.
-          New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-x86_64.tar.gz -Value "test" | Out-Null
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DBuildProfile=debug scripts/windows.iss
-          $setup = Resolve-Path target/Piron-Setup.exe
-          $install = Join-Path $env:RUNNER_TEMP Piron
-          $process = Start-Process $setup -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$install`"" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
-          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) Piron.lnk
-          if (!(Test-Path $shortcut)) { throw "Missing Start menu shortcut" }
-          if (!(Test-Path "$install/wsl/piron-engine-linux-x86_64.tar.gz")) { throw "Missing WSL engine" }
-          foreach ($exe in @($setup, (Join-Path $install Piron.exe))) {
-            $resources = llvm-readobj --coff-resources $exe
-            if (!($resources | Select-String 'Type: GROUP_ICON \(ID 14\)')) {
-              throw "Missing icon resource in $exe"
-            }
+          $resources = llvm-readobj --coff-resources target/debug/piron.exe
+          if (!($resources | Select-String 'Type: GROUP_ICON \(ID 14\)')) {
+            throw "Missing icon resource in target/debug/piron.exe"
           }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-windows-reopen.ps1 -App "$install/Piron.exe"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-windows-reopen.ps1 -App target/debug/piron.exe
       - name: Test Microsoft Store package
         run: |
+          # Real WSL engine packaging and install are verified in the Linux job.
+          New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-x86_64.tar.gz -Value "test" | Out-Null
           New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-aarch64.tar.gz -Value "test" | Out-Null
           ./scripts/windows-msix.ps1 -Version 0.6.1 -BuildProfile debug
           $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path target/Piron.msix))

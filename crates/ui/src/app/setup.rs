@@ -507,16 +507,6 @@ impl State {
         );
     }
 
-    #[cfg(windows)]
-    pub fn install_wsl(&mut self) {
-        if let Err(error) = crate::wsl::install_wsl() {
-            self.setup.status = Some(Status::Failed {
-                message: format!("{error:#}"),
-                log: None,
-            });
-        }
-    }
-
     #[cfg(target_os = "macos")]
     pub fn open_applications(&mut self) {
         if let Err(error) = setup::open_applications() {

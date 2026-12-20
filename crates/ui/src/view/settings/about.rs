@@ -63,7 +63,7 @@ fn about_hero(page: &SettingsPage, k: &Kit) -> El {
     };
     let status = match &page.update {
         Update::Latest => {
-            let (message, label, help) = if crate::is_msix() {
+            let (message, label, help) = if cfg!(windows) {
                 (
                     "Piron updates via Microsoft Store",
                     "Check components",
@@ -80,7 +80,7 @@ fn about_hero(page: &SettingsPage, k: &Kit) -> El {
                 row()
                     .center_y()
                     .gap(6.0)
-                    .children((!crate::is_msix()).then(|| up_to_date_icon(k)))
+                    .children((!cfg!(windows)).then(|| up_to_date_icon(k)))
                     .child(text(message).font(k.ty.text_small).color(k.c.text_muted))
                     .child(link_sep(k))
                     .child(

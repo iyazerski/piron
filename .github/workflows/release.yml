@@ -2,8 +2,8 @@ name: Release
 
 # Trigger manually from Actions (or `gh workflow run release.yml`).
 # Default is a dry run that uploads build artifacts; set publish=true on main to ship.
-# Keep Piron.zip, Piron-Setup.exe, and piron-linux-*.tar.gz stable:
-# the in-app updaters and Homebrew cask download them by name.
+# Keep Piron.zip and piron-linux-*.tar.gz stable:
+# the macOS updater and Homebrew cask download Piron.zip by name.
 on:
   workflow_dispatch:
     inputs:
@@ -277,38 +277,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Both Windows packages use the same executable and both WSL engines.
-  windows-installer:
-    needs: [version, windows, linux]
-    runs-on: windows-2025
-    timeout-minutes: 5
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - &download-windows
-        uses: actions/download-artifact@v8
-        with:
-          name: windows-app
-          path: target/release
-      - &download-engines
-        uses: actions/download-artifact@v8
-        with:
-          pattern: wsl-engine-*
-          path: target/wsl
-          merge-multiple: true
-      - name: Build installer
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" scripts/windows.iss
-      - uses: actions/upload-artifact@v7
-        with:
-          name: windows
-          path: target/Piron-Setup.exe
-          compression-level: 0
-          retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
-          if-no-files-found: error
-
   # Partner Center signs the MSIX. Never attach the unsigned package to GitHub releases.
   windows-store:
     needs: [version, windows, linux]
@@ -316,8 +284,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - *download-windows
-      - *download-engines
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-app
+          path: target/release
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wsl-engine-*
+          path: target/wsl
+          merge-multiple: true
       - name: Build Microsoft Store package
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -331,11 +306,11 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, macos, linux, windows-installer]
+    needs: [version, macos, linux, windows-store]
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.publish
       && needs.macos.result == 'success' && needs.linux.result == 'success'
-      && needs.windows-installer.result == 'success' }}
+      && needs.windows-store.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -358,26 +333,6 @@ jobs:
           pattern: linux-*
           path: dist
           merge-multiple: true
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows
-          path: dist
-      - name: Sign Windows update
-        env:
-          CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          work=$(mktemp -d)
-          trap 'rm -rf "$work"' EXIT
-          printf '%s' "$CERT_P12" | base64 --decode > "$work/cert.p12"
-          openssl pkcs12 -legacy -in "$work/cert.p12" -passin env:CERT_PASSWORD -nocerts -nodes -out "$work/key.pem"
-          openssl rsa -in "$work/key.pem" -RSAPublicKey_out -outform DER -out "$work/public.der"
-          cmp assets/update-public-key.der "$work/public.der"
-          sha=$(sha256sum dist/Piron-Setup.exe | cut -d' ' -f1)
-          printf '{"version":"%s","sha256":"%s"}\n' "$VERSION" "$sha" > dist/windows-update.json
-          openssl dgst -sha256 -sign "$work/key.pem" -out dist/windows-update.sig dist/windows-update.json
       - name: Prepare attestation subjects
         run: |
           (
@@ -385,7 +340,6 @@ jobs:
             sha256sum \
               Piron.dmg \
               Piron.zip \
-              Piron-Setup.exe \
               piron-linux-x86_64.tar.gz \
               piron-linux-aarch64.tar.gz
           ) > "$RUNNER_TEMP/subjects.txt"
@@ -416,7 +370,7 @@ jobs:
           ## Install
 
           - **Mac (Apple silicon):** [Piron.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron.dmg) · \`brew install --cask iyazerski/tap/piron\`
-          - **Windows (WSL):** [Piron-Setup.exe](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron-Setup.exe)
+          - **Windows (WSL):** [Microsoft Store](https://apps.microsoft.com/detail/9NR0NNKBHHTC)
           EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
@@ -440,3 +394,27 @@ jobs:
               commit -am "Update Piron to $VERSION"
             git push
           fi
+
+  windows-store-submit:
+    needs: [version, windows-store, publish]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.publish
+      && needs.windows-store.result == 'success' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MSIX_PATH: dist/Piron.msix
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Piron-${{ needs.version.outputs.version }}-store
+          path: dist
+      - name: Submit to Microsoft Store
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          RELEASE_NOTES: "See https://github.com/${{ github.repository }}/releases/tag/v${{ needs.version.outputs.version }}"
+        run: ./scripts/windows-store-submit.sh

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use rune::{Image, TextEdit};
+use rune::{Image, TextEdit, Tx, WakeKey};
 use rune_kit::diff::{self, DiffState};
 use rune_kit::{FileNode, FileTree, TreeModel};
 use rustc_hash::FxHashMap;
@@ -131,52 +131,314 @@ pub struct Existing {
 /// Rune asks for inline-code links while drawing; cache filesystem lookups within the frame.
 pub type FileLinks = Rc<RefCell<FxHashMap<String, Option<String>>>>;
 
+const REVEAL_WAKE: WakeKey = WakeKey::new(0x5245_564c);
+const MAX_REVEAL_WORDS: usize = 80;
+const MAX_REVEAL_WAIT: f64 = 2.0;
+
 #[derive(Default)]
 pub struct ReplyReveal {
+    key: Option<String>,
+    /// Byte prefix of the active text part already handed to Rune; `None` means all of it.
+    shown_len: Option<usize>,
+    /// Scheduled start time of the last word handed to Rune.
     until: f64,
+    /// Scheduled fade-completion time of the last word handed to Rune.
+    fade_until: f64,
+    wake_armed: bool,
     pub fade: f32,
 }
 
 impl ReplyReveal {
-    pub(super) fn update(&mut self, now: f64, previous: Option<&Message>, reply: &Message) {
+    pub fn shown<'a>(&self, key: &str, text: &'a str) -> &'a str {
+        if self.key.as_deref() != Some(key) {
+            return text;
+        }
+        match self.shown_len {
+            Some(len) if len < text.len() && text.is_char_boundary(len) => &text[..len],
+            _ => text,
+        }
+    }
+
+    pub(super) fn reset(&mut self, tx: &mut Tx) -> bool {
+        let had_gate = self.shown_len.is_some();
+        if self.wake_armed {
+            tx.cancel_wake(REVEAL_WAKE);
+        }
+        *self = Self::default();
+        had_gate
+    }
+
+    pub(super) fn update(&mut self, tx: &mut Tx, previous: Option<&Message>, reply: &Message) {
         let Some(Part::Text { text }) = reply.parts.last() else {
-            *self = Self::default();
+            self.reset(tx);
             return;
         };
-        let added = if let Some(m) = previous
-            && m.id == reply.id
-            && m.parts.len() == reply.parts.len()
-            && let Some(Part::Text { text: old }) = m.parts.last()
-            && let Some(suffix) = text.strip_prefix(old)
-        {
-            suffix
+        let now = tx.clock();
+        let part_index = reply.parts.len() - 1;
+        let same_part = matches_reveal_key(self.key.as_deref(), &reply.id, part_index)
+            && previous.is_some_and(|m| {
+                m.id == reply.id
+                    && m.parts.len() == reply.parts.len()
+                    && matches!(m.parts.last(), Some(Part::Text { text: old }) if text.starts_with(old.as_str()))
+            });
+
+        let shown = if same_part {
+            self.shown_len
+                .unwrap_or_else(|| match previous.and_then(|m| m.parts.last()) {
+                    Some(Part::Text { text: old }) => old.len(),
+                    _ => 0,
+                })
+                .min(text.len())
         } else {
+            self.key = Some(format!("{}#{part_index}", reply.id));
+            self.shown_len = None;
             self.until = now;
-            text.as_str()
+            self.fade_until = now;
+            0
         };
 
-        // Rune starts paragraphs in parallel if queued words run past one fade.
-        // Budget 6 ms per word at burst speed, carrying over unfinished chunks.
-        const MAX_WORDS: usize = 80;
-        const WORD: f64 = 0.006;
-        let words = added.split_whitespace().take(MAX_WORDS).count();
-        let queued = (self.until - now).max(0.0) + words as f64 * WORD;
-        self.until = now + queued;
-
-        // Leave room for Rune's slower first words. Use fixed durations since
-        // changing the fade invalidates cached Markdown blocks.
-        self.fade = if queued < 0.04 {
-            0.14
-        } else if queued < 0.16 {
-            0.32
-        } else if queued < MAX_WORDS as f64 * WORD {
-            0.62
+        let shown = if text.is_char_boundary(shown) {
+            shown
         } else {
-            // Show very large bursts whole rather than falling behind the stream.
-            self.until = now;
-            0.0
+            0
         };
+        self.apply(now, text, shown, tx);
     }
+
+    pub(super) fn advance(&mut self, now: f64, reply: &Message, tx: &mut Tx) -> bool {
+        let Some(shown) = self.shown_len else {
+            return false;
+        };
+        let Some(Part::Text { text }) = reply.parts.last() else {
+            return self.reset(tx);
+        };
+        if !matches_reveal_key(self.key.as_deref(), &reply.id, reply.parts.len() - 1) {
+            return self.reset(tx);
+        }
+        if now < self.fade_until {
+            return false;
+        }
+        let shown = shown.min(text.len());
+        if !text.is_char_boundary(shown) {
+            return self.reset(tx);
+        }
+        self.apply(now, text, shown, tx)
+    }
+
+    fn apply(&mut self, now: f64, text: &str, shown: usize, tx: &mut Tx) -> bool {
+        // Show very large bursts whole rather than falling behind the stream.
+        let remaining = (self.fade_until - now).max(0.0);
+        let backlog = text[shown..]
+            .split_whitespace()
+            .take(MAX_REVEAL_WORDS)
+            .count();
+        if backlog >= MAX_REVEAL_WORDS
+            || estimate_reveal_wait(text, shown, remaining, MAX_REVEAL_WAIT) > MAX_REVEAL_WAIT
+        {
+            let changed = self.shown_len.is_some();
+            self.shown_len = None;
+            self.until = now;
+            self.fade_until = now;
+            self.fade = 0.0;
+            self.set_wake(tx, None);
+            return changed;
+        }
+
+        let waiting = now < self.fade_until;
+        let next = next_reveal_end(text, shown, waiting);
+        let changed = next != shown;
+        if changed {
+            let words = text[shown..next].split_whitespace().count();
+            self.schedule(now, words);
+        }
+        if next < text.len() {
+            self.shown_len = Some(next);
+            self.set_wake(tx, Some(self.fade_until));
+        } else {
+            self.shown_len = None;
+            self.set_wake(tx, None);
+        }
+        changed
+    }
+
+    fn schedule(&mut self, now: f64, words: usize) {
+        if words == 0 {
+            return;
+        }
+        // Mirror Rune's RevealPhase / RevealChain timing so fade_until matches
+        // when the last revealed word finishes fading to alpha 1.0.
+        let chain_at = self.until.max(now);
+        let queued_words = ((chain_at - now) / 0.0055) as usize;
+        let stagger = word_stagger(words + queued_words);
+        let first_start = if chain_at > now {
+            chain_at + stagger
+        } else {
+            now
+        };
+        let last_start = first_start + (words - 1) as f64 * stagger;
+        let span = last_start - now;
+        let next_fade = fade_for_span(span);
+        // Never shorten the fade while earlier words are still fading, or new
+        // words can finish ahead of them.
+        self.fade = if now < self.fade_until {
+            self.fade.max(next_fade)
+        } else {
+            next_fade
+        };
+        self.until = last_start;
+        self.fade_until = self.fade_until.max(last_start + f64::from(self.fade));
+    }
+
+    fn set_wake(&mut self, tx: &mut Tx, due: Option<f64>) {
+        match due {
+            Some(at) => {
+                tx.wake_at_key(REVEAL_WAKE, at);
+                self.wake_armed = true;
+            }
+            None if self.wake_armed => {
+                tx.cancel_wake(REVEAL_WAKE);
+                self.wake_armed = false;
+            }
+            None => {}
+        }
+    }
+}
+
+fn matches_reveal_key(current: Option<&str>, id: &str, part_index: usize) -> bool {
+    let Some(current) = current else {
+        return false;
+    };
+    let Some((cur_id, cur_idx)) = current.rsplit_once('#') else {
+        return false;
+    };
+    cur_id == id && cur_idx.parse::<usize>().ok() == Some(part_index)
+}
+
+fn word_stagger(pending: usize) -> f64 {
+    let k = (pending as f32 / 24.0).clamp(0.0, 1.0);
+    f64::from(0.020 + (0.0055 - 0.020) * k)
+}
+
+fn fade_for_span(span: f64) -> f32 {
+    if span < 0.12 {
+        0.14
+    } else if span < 0.28 {
+        0.32
+    } else {
+        0.62
+    }
+}
+
+fn estimate_reveal_wait(text: &str, mut shown: usize, mut remaining: f64, limit: f64) -> f64 {
+    let mut first = true;
+    while shown < text.len() {
+        let next = next_reveal_end(text, shown, false);
+        if next <= shown {
+            break;
+        }
+        let words = text[shown..next].split_whitespace().count();
+        if words > 0 {
+            let stagger = word_stagger(words);
+            let span = (words - 1) as f64 * stagger;
+            remaining += span + f64::from(fade_for_span(span));
+            if !first {
+                remaining += stagger;
+            }
+            if remaining > limit {
+                return remaining;
+            }
+            first = false;
+        }
+        shown = next;
+    }
+    remaining
+}
+
+fn opening_fence(line: &str) -> Option<(u8, usize)> {
+    let bytes = line.as_bytes();
+    let indent = bytes.iter().take(4).take_while(|&&b| b == b' ').count();
+    if indent == 4 {
+        return None;
+    }
+    let rest = &bytes[indent..];
+    let ch = *rest.first()?;
+    if ch != b'`' && ch != b'~' {
+        return None;
+    }
+    let len = rest.iter().take_while(|&&b| b == ch).count();
+    if len < 3 || (ch == b'`' && rest[len..].contains(&b'`')) {
+        return None;
+    }
+    Some((ch, len))
+}
+
+fn closes_fence(line: &str, ch: u8, min_len: usize) -> bool {
+    let bytes = line.as_bytes();
+    let indent = bytes.iter().take(4).take_while(|&&b| b == b' ').count();
+    if indent == 4 {
+        return false;
+    }
+    let rest = &bytes[indent..];
+    let len = rest.iter().take_while(|&&b| b == ch).count();
+    len >= min_len && rest[len..].iter().all(|b| b.is_ascii_whitespace())
+}
+
+/// Returns the byte offset up to which `text` may be revealed right now.
+/// Advances at most one top-level block boundary (blank line outside fenced code blocks)
+/// past `shown`, and holds at that boundary while `waiting` is true.
+fn next_reveal_end(text: &str, shown: usize, waiting: bool) -> usize {
+    let mut fence: Option<(u8, usize)> = None;
+    let mut pos = 0;
+    let mut in_blank = false;
+    let mut seen_content = false;
+    let mut block_end: Option<usize> = None;
+    let mut released_next = false;
+
+    for raw in text.split_inclusive('\n') {
+        let start = pos;
+        pos += raw.len();
+        let line = raw.trim_end_matches(['\r', '\n']);
+
+        if let Some((ch, len)) = fence {
+            if closes_fence(line, ch, len) {
+                fence = None;
+            }
+            in_blank = false;
+            seen_content = true;
+            continue;
+        }
+
+        let blank = line.bytes().all(|b| b.is_ascii_whitespace());
+        if blank {
+            if seen_content && !in_blank {
+                block_end = Some(start);
+            }
+            in_blank = true;
+            continue;
+        }
+
+        if in_blank && let Some(end) = block_end {
+            if start < shown {
+                // `shown` is already inside this block or later.
+            } else if shown >= end {
+                if waiting && !released_next {
+                    return shown;
+                }
+                released_next = true;
+            } else {
+                return end;
+            }
+            block_end = None;
+        }
+
+        if let Some(opened) = opening_fence(line) {
+            fence = Some(opened);
+        }
+        in_blank = false;
+        seen_content = true;
+    }
+
+    text.len()
 }
 
 pub struct PreparedText {

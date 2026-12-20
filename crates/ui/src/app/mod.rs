@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::api::Api;
 use super::client::{EngineState, Subscription};
-use super::data::{Chat, Chats};
+use super::data::{Chat, Chats, MessageStatus, Role};
 use super::prefs::{Frame, Prefs, TextSize};
 
 pub use self::actions::Answer;
@@ -446,6 +446,22 @@ impl State {
         if let Some(chat) = self.existing_at(nav) {
             chat.feed = Some(feed);
         }
+    }
+
+    pub fn poll_reveal(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(chat) = self.chat_mut().and_then(ChatPage::existing_mut) else {
+            return false;
+        };
+        let Some(reply) = chat.page.as_ref().and_then(|p| p.last()) else {
+            return chat.reveal.reset(tx);
+        };
+        let working = chat.chat.as_ref().is_some_and(Chat::is_working);
+        let streaming =
+            reply.role == Role::Assistant && (reply.status == MessageStatus::Streaming || working);
+        if !streaming {
+            return chat.reveal.reset(tx);
+        }
+        chat.reveal.advance(now, reply, tx)
     }
 
     pub(super) fn sync_tick(&mut self) {

@@ -117,6 +117,7 @@ impl State {
             if old_page.last().is_some_and(|m| {
                 m.role == Role::Assistant && !m.written() && Some(&m.id) != frame.ids.last()
             }) {
+                chat.reveal.reset(tx);
                 tx.instant();
             } else {
                 // Keep entrances and word fades, but don't spring layout on each chunk.
@@ -127,7 +128,7 @@ impl State {
                     .iter()
                     .find(|m| Some(&m.id) == frame.ids.last())
                 {
-                    chat.reveal.update(tx.clock(), old_page.last(), reply);
+                    chat.reveal.update(tx, old_page.last(), reply);
                 }
             }
         }
@@ -215,6 +216,14 @@ impl State {
             Vec::new()
         };
         chat.page = Some(page);
+        if frame.reset
+            || !chat.page.as_ref().and_then(|p| p.last()).is_some_and(|m| {
+                m.role == Role::Assistant
+                    && (m.status == MessageStatus::Streaming || frame.chat.is_working())
+            })
+        {
+            chat.reveal.reset(tx);
+        }
         if chat.thumbs.len() > 64 {
             let visible: FxHashSet<&str> = chat
                 .before

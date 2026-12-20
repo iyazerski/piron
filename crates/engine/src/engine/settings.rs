@@ -10,6 +10,7 @@ use crate::settings::Settings;
 use piron_pi::instructions::{self, Instructions};
 use piron_pi::mcp;
 use piron_pi::packages::{self, Installation};
+use piron_pi::providers;
 use piron_pi::setup::{self, Request};
 use piron_pi::sign_in::{self, SignIn};
 
@@ -172,6 +173,92 @@ impl Engine {
     pub async fn sign_out(&self, provider: &str) -> Result<Value> {
         self.pi_setup(Request::SignOut { provider }).await?;
         self.accounts().await
+    }
+
+    pub async fn custom_providers(&self) -> Result<Vec<providers::CustomProvider>> {
+        let dir = self.0.config.agent_dir();
+        tokio::task::spawn_blocking(move || providers::list(&dir))
+            .await
+            .context("listing custom providers")?
+    }
+
+    pub async fn save_custom_provider(
+        &self,
+        spec: providers::SaveProvider,
+    ) -> Result<Vec<providers::CustomProvider>> {
+        let _one = self.0.custom_providers.lock().await;
+        let id = spec.id.trim().to_owned();
+        let dir = self.0.config.agent_dir();
+        let saved = tokio::task::spawn_blocking({
+            let dir = dir.clone();
+            move || providers::save(&dir, &spec)
+        })
+        .await
+        .context("saving custom provider")??;
+
+        let key_update = match &saved.key_action {
+            providers::KeyAction::Keep => None,
+            providers::KeyAction::Store(key) => Some(Some(key.as_str())),
+            providers::KeyAction::ClearStored => Some(None),
+        };
+        if let Some(key) = key_update
+            && let Err(err) = self
+                .pi_setup(Request::SetProviderKey { provider: &id, key })
+                .await
+        {
+            let _ = tokio::task::spawn_blocking(move || {
+                providers::restore(&dir, saved.previous.as_deref())
+            })
+            .await;
+            return Err(err);
+        }
+        let _ = self.0.catalog.sources();
+        self.custom_providers().await
+    }
+
+    pub async fn remove_custom_provider(
+        &self,
+        provider: &str,
+    ) -> Result<Vec<providers::CustomProvider>> {
+        let _one = self.0.custom_providers.lock().await;
+        let id = provider.to_owned();
+        let dir = self.0.config.agent_dir();
+        tokio::task::spawn_blocking({
+            let dir = dir.clone();
+            let id = id.clone();
+            move || providers::remove(&dir, &id)
+        })
+        .await
+        .context("removing custom provider")??;
+        if let Err(err) = self
+            .pi_setup(Request::SetProviderKey {
+                provider: &id,
+                key: None,
+            })
+            .await
+        {
+            eprintln!("clearing stored key for {id}: {err:#}");
+        }
+        let _ = self.0.catalog.sources();
+        self.custom_providers().await
+    }
+
+    pub async fn fetch_provider_models(
+        &self,
+        api: &str,
+        base_url: &str,
+        api_key: Option<&str>,
+        auth_header: bool,
+        provider: Option<&str>,
+    ) -> Result<Value> {
+        self.pi_setup(Request::FetchProviderModels {
+            api,
+            base_url,
+            api_key,
+            auth_header,
+            provider,
+        })
+        .await
     }
 
     pub async fn mcp_servers(&self) -> Result<mcp::McpList> {

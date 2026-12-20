@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rune::{TextEdit, Tx};
 use serde_json::{Value, json};
 
-use super::{SignInFlow, SignInPhase, SignInTarget, State};
-use crate::data::{Account, PromptKind, QuotaWindow, SignIn};
+use super::{CustomProviderForm, EndpointForm, SignInFlow, SignInPhase, SignInTarget, State};
+use crate::data::{Account, CustomProvider, PromptKind, ProviderModelSpec, QuotaWindow, SignIn};
 
 impl State {
     pub(in crate::app) fn load_accounts(&mut self) {
@@ -12,6 +12,18 @@ impl State {
             "list_accounts",
             json!({}),
             |s, result: Result<Vec<Account>, String>, _| s.show_accounts(result),
+        );
+        self.api.call(
+            "list_custom_providers",
+            json!({}),
+            |s, result: Result<Vec<CustomProvider>, String>, _| match result {
+                Ok(custom) => {
+                    if let Some(page) = s.settings_state_mut() {
+                        page.accounts.custom = custom;
+                    }
+                }
+                Err(e) => eprintln!("listing custom providers: {e}"),
+            },
         );
         self.api.call(
             "account_quota",
@@ -45,8 +57,314 @@ impl State {
     pub fn choose_provider(&mut self, provider: &str) {
         self.close_sign_in();
         if let Some(page) = self.settings_state_mut() {
+            if page
+                .accounts
+                .custom_form
+                .as_ref()
+                .is_none_or(|f| !f.is_busy())
+            {
+                page.accounts.custom_form = None;
+            }
             page.accounts.chosen = Some(provider.to_owned());
         }
+    }
+
+    pub fn open_add_custom_provider(&mut self) {
+        self.close_sign_in();
+        let Some(page) = self.settings_state_mut() else {
+            return;
+        };
+        page.accounts.chosen = None;
+        let mut name = TextEdit::default();
+        name.focused = true;
+        page.accounts.custom_form = Some(CustomProviderForm {
+            editing: false,
+            name,
+            id: TextEdit::default(),
+            id_edited: false,
+            api_key: TextEdit::default(),
+            has_models_json_key: false,
+            auth_header: false,
+            endpoints: vec![EndpointForm::default()],
+            error: None,
+            saving: false,
+            confirm_remove: false,
+            removing: false,
+            model_names: HashMap::new(),
+        });
+    }
+
+    pub fn open_edit_custom_provider(&mut self, provider_id: &str) {
+        self.close_sign_in();
+        let Some(page) = self.settings_state_mut() else {
+            return;
+        };
+        let Some(provider) = page.accounts.custom_provider(provider_id).cloned() else {
+            return;
+        };
+        page.accounts.chosen = None;
+        let mut model_names = HashMap::new();
+        let endpoints = provider
+            .endpoints
+            .into_iter()
+            .map(|ep| {
+                let mut ids = Vec::with_capacity(ep.models.len());
+                for model in ep.models {
+                    if let Some(label) = model.name {
+                        model_names.insert(model.id.clone(), label);
+                    }
+                    ids.push(model.id);
+                }
+                EndpointForm {
+                    api: ep.api,
+                    base_url: TextEdit::new(ep.base_url),
+                    models: TextEdit::new(ids.join("\n")),
+                    ..EndpointForm::default()
+                }
+            })
+            .collect();
+        let has_models_json_key = provider.api_key.is_some();
+        page.accounts.custom_form = Some(CustomProviderForm {
+            editing: true,
+            name: TextEdit::new(provider.name.unwrap_or_default()),
+            id: TextEdit::new(provider.id),
+            id_edited: true,
+            api_key: TextEdit::new(provider.api_key.unwrap_or_default()),
+            has_models_json_key,
+            auth_header: provider.auth_header,
+            endpoints,
+            error: None,
+            saving: false,
+            confirm_remove: false,
+            removing: false,
+            model_names,
+        });
+    }
+
+    fn custom_form_mut(&mut self) -> Option<&mut CustomProviderForm> {
+        self.settings_state_mut()?.accounts.custom_form.as_mut()
+    }
+
+    pub fn close_custom_provider(&mut self) {
+        if let Some(page) = self.settings_state_mut()
+            && !page
+                .accounts
+                .custom_form
+                .as_ref()
+                .is_some_and(CustomProviderForm::is_busy)
+        {
+            page.accounts.custom_form = None;
+        }
+    }
+
+    pub fn sync_custom_provider_id(&mut self) {
+        if let Some(form) = self.custom_form_mut() {
+            form.error = None;
+            if !form.editing && !form.id_edited {
+                form.id = TextEdit::new(slugify_provider_id(&form.name.text));
+            }
+        }
+    }
+
+    pub fn mark_custom_provider_id_edited(&mut self) {
+        if let Some(form) = self.custom_form_mut() {
+            form.id_edited = true;
+            form.error = None;
+        }
+    }
+
+    pub fn clear_custom_provider_error(&mut self) {
+        if let Some(form) = self.custom_form_mut() {
+            form.error = None;
+        }
+    }
+
+    pub fn set_custom_auth_header(&mut self, on: bool) {
+        if let Some(form) = self.custom_form_mut() {
+            form.auth_header = on;
+        }
+    }
+
+    pub fn set_custom_endpoint_api(&mut self, index: usize, api: &str) {
+        if let Some(ep) = self
+            .custom_form_mut()
+            .and_then(|f| f.endpoints.get_mut(index))
+        {
+            ep.api = api.to_owned();
+            ep.error = None;
+        }
+    }
+
+    pub fn add_custom_endpoint(&mut self) {
+        if let Some(form) = self.custom_form_mut().filter(|f| !f.is_busy()) {
+            form.endpoints.push(EndpointForm::default());
+            form.error = None;
+        }
+    }
+
+    pub fn remove_custom_endpoint(&mut self, index: usize) {
+        if let Some(form) = self
+            .custom_form_mut()
+            .filter(|f| !f.is_busy() && f.endpoints.len() > 1)
+            && index < form.endpoints.len()
+        {
+            form.endpoints.remove(index);
+            form.error = None;
+        }
+    }
+
+    pub fn fetch_custom_endpoint_models(&mut self, index: usize) {
+        let args = {
+            let Some(form) = self.custom_form_mut() else {
+                return;
+            };
+            if form.is_busy() {
+                return;
+            }
+            let editing = form.editing;
+            let auth_header = form.auth_header;
+            let api_key = form.api_key.text.trim().to_owned();
+            let provider = form.id.text.trim().to_owned();
+            let Some(endpoint) = form.endpoints.get_mut(index) else {
+                return;
+            };
+            if endpoint.fetching {
+                return;
+            }
+            let base_url = endpoint.base_url.text.trim().to_owned();
+            if base_url.is_empty() {
+                endpoint.error = Some("Enter a base URL first.".to_owned());
+                return;
+            }
+            endpoint.fetching = true;
+            endpoint.error = None;
+            json!({
+                "api": endpoint.api,
+                "baseUrl": base_url,
+                "apiKey": (!api_key.is_empty()).then_some(api_key),
+                "authHeader": auth_header,
+                "provider": (editing && !provider.is_empty()).then_some(provider),
+            })
+        };
+        self.api.call(
+            "fetch_provider_models",
+            args,
+            move |s, result: Result<Vec<ProviderModelSpec>, String>, _| {
+                let Some(form) = s.custom_form_mut() else {
+                    return;
+                };
+                let Some(endpoint) = form.endpoints.get_mut(index) else {
+                    return;
+                };
+                endpoint.fetching = false;
+                match result {
+                    Ok(models) if models.is_empty() => {
+                        endpoint.error = Some("The endpoint returned no models.".to_owned());
+                    }
+                    Ok(models) => {
+                        let mut ids = parse_model_ids(&endpoint.models.text);
+                        let mut seen: HashSet<String> = ids.iter().cloned().collect();
+                        for model in models {
+                            if let Some(name) = model.name {
+                                form.model_names.insert(model.id.clone(), name);
+                            }
+                            if seen.insert(model.id.clone()) {
+                                ids.push(model.id);
+                            }
+                        }
+                        endpoint.models = TextEdit::new(ids.join("\n"));
+                    }
+                    Err(why) => endpoint.error = Some(why),
+                }
+            },
+        );
+    }
+
+    fn finish_custom_mutation(
+        &mut self,
+        id: &str,
+        removing: bool,
+        result: Result<Vec<CustomProvider>, String>,
+    ) {
+        match result {
+            Ok(custom) => {
+                if let Some(page) = self.settings_state_mut() {
+                    page.accounts.custom = custom;
+                    page.accounts.custom_form = None;
+                    if !removing {
+                        page.accounts.selected = Some(id.to_owned());
+                    } else if page.accounts.selected.as_deref() == Some(id) {
+                        page.accounts.selected = None;
+                    }
+                }
+                self.load_accounts();
+                self.refresh_catalog();
+            }
+            Err(why) => {
+                if let Some(form) = self.custom_form_mut() {
+                    form.saving = false;
+                    form.removing = false;
+                    form.confirm_remove = false;
+                    form.error = Some(why);
+                } else {
+                    let title = if removing {
+                        "Couldn't remove provider"
+                    } else {
+                        "Couldn't save provider"
+                    };
+                    self.fail(title, why);
+                }
+            }
+        }
+    }
+
+    pub fn save_custom_provider(&mut self) {
+        let (id, payload) = {
+            let Some(form) = self.custom_form_mut().filter(|f| !f.is_busy()) else {
+                return;
+            };
+            form.error = None;
+            form.saving = true;
+            build_custom_provider_payload(form)
+        };
+        self.api.call(
+            "save_custom_provider",
+            payload,
+            move |s, result: Result<Vec<CustomProvider>, String>, _| {
+                s.finish_custom_mutation(&id, false, result);
+            },
+        );
+    }
+
+    pub fn ask_remove_custom_provider(&mut self) {
+        if let Some(form) = self.custom_form_mut().filter(|f| f.editing && !f.is_busy()) {
+            form.confirm_remove = true;
+            form.error = None;
+        }
+    }
+
+    pub fn cancel_remove_custom_provider(&mut self) {
+        if let Some(form) = self.custom_form_mut().filter(|f| !f.removing) {
+            form.confirm_remove = false;
+        }
+    }
+
+    pub fn remove_custom_provider(&mut self) {
+        let id = {
+            let Some(form) = self.custom_form_mut().filter(|f| f.editing && !f.is_busy()) else {
+                return;
+            };
+            form.removing = true;
+            form.error = None;
+            form.id.text.trim().to_owned()
+        };
+        self.api.call(
+            "remove_custom_provider",
+            json!({"provider": id}),
+            move |s, result: Result<Vec<CustomProvider>, String>, _| {
+                s.finish_custom_mutation(&id, true, result);
+            },
+        );
     }
 
     pub fn dismiss_provider(&mut self) {
@@ -327,4 +645,64 @@ impl State {
             },
         );
     }
+}
+
+fn slugify_provider_id(name: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if dash && !out.is_empty() {
+                out.push('-');
+            }
+            out.push(ch.to_ascii_lowercase());
+            dash = false;
+        } else if !out.is_empty() {
+            dash = true;
+        }
+    }
+    out
+}
+
+fn parse_model_ids(raw: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for part in raw.split([',', '\n', '\r']) {
+        let id = part.trim();
+        if !id.is_empty() && seen.insert(id.to_owned()) {
+            out.push(id.to_owned());
+        }
+    }
+    out
+}
+
+// Full validation lives in `piron_pi::providers::save`, which returns inline errors.
+fn build_custom_provider_payload(form: &CustomProviderForm) -> (String, Value) {
+    let id = form.id.text.trim();
+    let name = form.name.text.trim();
+    let api_key = form.api_key.text.trim();
+    let endpoints: Vec<Value> = form
+        .endpoints
+        .iter()
+        .map(|endpoint| {
+            let models: Vec<Value> = parse_model_ids(&endpoint.models.text)
+                .into_iter()
+                .map(|model_id| json!({"id": model_id, "name": form.model_names.get(&model_id)}))
+                .collect();
+            json!({
+                "api": endpoint.api,
+                "baseUrl": endpoint.base_url.text.trim(),
+                "models": models,
+            })
+        })
+        .collect();
+    let payload = json!({
+        "editing": form.editing,
+        "id": id,
+        "name": (!name.is_empty()).then_some(name),
+        "authHeader": form.auth_header,
+        "apiKey": (!api_key.is_empty()).then_some(api_key),
+        "endpoints": endpoints,
+    });
+    (id.to_owned(), payload)
 }

@@ -510,6 +510,32 @@ pub struct Account {
     pub label: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomProvider {
+    pub id: String,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub auth_header: bool,
+    pub api_key: Option<String>,
+    pub endpoints: Vec<ProviderEndpoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderEndpoint {
+    pub api: String,
+    pub base_url: String,
+    pub models: Vec<ProviderModelSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelSpec {
+    pub id: String,
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignIn {

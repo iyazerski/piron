@@ -111,6 +111,7 @@ struct Inner {
     resources: tokio::sync::Mutex<()>,
     /// Each MCP toggle rewrites mcp.json, so they run one at a time.
     mcp_servers: tokio::sync::Mutex<()>,
+    custom_providers: tokio::sync::Mutex<()>,
     sign_in: SignIn,
     mcp_sign_in: SignIn,
     pull_requests: pull_requests::States,
@@ -287,6 +288,7 @@ impl Engine {
             cleanup: Mutex::default(),
             resources: tokio::sync::Mutex::default(),
             mcp_servers: tokio::sync::Mutex::default(),
+            custom_providers: tokio::sync::Mutex::default(),
             sign_in: SignIn::default(),
             mcp_sign_in: SignIn::default(),
             pull_requests: pull_requests::States::new(config.gh.clone()),

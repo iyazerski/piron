@@ -118,20 +118,14 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
     if name.is_empty() {
         bail!("Enter a server name.");
     }
-    if !name
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
+    if !is_safe_id(name) {
         bail!("Server name can only use letters, numbers, `_`, and `-`.");
     }
 
     let entry = match spec.transport {
         AddMcpTransport::Http { url, headers } => {
             let url = url.trim();
-            let parsed = Url::parse(url)
-                .ok()
-                .filter(|parsed| matches!(parsed.scheme(), "http" | "https") && parsed.has_host());
-            if parsed.is_none() {
+            if !is_http_url(url) {
                 bail!("Enter an http:// or https:// URL.");
             }
             let clean_headers = clean_kv_map(headers, "Header", false)?;
@@ -164,22 +158,9 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
     };
 
     let path = agent_dir.join("mcp.json");
-    let (mut root, indent) = match std::fs::read_to_string(&path) {
-        Ok(raw) => {
-            let text = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
-            let indent = detect_indent(text).unwrap_or("  ").to_owned();
-            let parsed: Value = serde_json::from_str(text)
-                .with_context(|| format!("parsing {}", path.display()))?;
-            let Value::Object(root) = parsed else {
-                bail!(
-                    "{}: expected an object with an \"mcpServers\" object",
-                    path.display()
-                );
-            };
-            (root, indent)
-        }
-        Err(err) if err.kind() == ErrorKind::NotFound => (serde_json::Map::new(), "  ".to_owned()),
-        Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
+    let (mut root, indent) = match read_json_file(&path, "mcpServers")? {
+        Some(file) => (file.root, file.indent),
+        None => (serde_json::Map::new(), "  ".to_owned()),
     };
 
     let Value::Object(servers) = root
@@ -207,15 +188,7 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
 
     servers.insert(name.to_owned(), entry);
 
-    let mut out = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
-    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
-    Value::Object(root).serialize(&mut ser)?;
-    out.push(b'\n');
-
-    std::fs::create_dir_all(agent_dir)
-        .with_context(|| format!("creating {}", agent_dir.display()))?;
-    piron_json_file::save_bytes(&path, &out)
+    write_json_file(&path, &root, &indent)
 }
 
 fn clean_kv_map(
@@ -238,6 +211,67 @@ fn clean_kv_map(
         out.insert(key.to_owned(), Value::String(raw_value));
     }
     Ok(out)
+}
+
+pub(crate) struct JsonFile {
+    pub root: serde_json::Map<String, Value>,
+    pub indent: String,
+    pub bytes: Vec<u8>,
+}
+
+pub(crate) fn is_safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+pub(crate) fn is_http_url(raw: &str) -> bool {
+    Url::parse(raw)
+        .ok()
+        .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+}
+
+pub(crate) fn read_json_file(path: &Path, expected_key: &str) -> Result<Option<JsonFile>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
+    };
+    let text = std::str::from_utf8(&bytes)
+        .with_context(|| format!("{} isn't valid UTF-8", path.display()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let indent = detect_indent(text).unwrap_or("  ").to_owned();
+    let parsed: Value =
+        serde_json::from_str(text).with_context(|| format!("parsing {}", path.display()))?;
+    let Value::Object(root) = parsed else {
+        bail!(
+            "{}: expected an object with a \"{expected_key}\" object",
+            path.display()
+        );
+    };
+    Ok(Some(JsonFile {
+        root,
+        indent,
+        bytes,
+    }))
+}
+
+pub(crate) fn write_json_file(
+    path: &Path,
+    root: &serde_json::Map<String, Value>,
+    indent: &str,
+) -> Result<()> {
+    let mut out = Vec::new();
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
+    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
+    Value::Object(root.clone()).serialize(&mut ser)?;
+    out.push(b'\n');
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
+    piron_json_file::save_bytes(path, &out)
 }
 
 fn detect_indent(text: &str) -> Option<&str> {

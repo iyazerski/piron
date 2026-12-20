@@ -245,6 +245,9 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             match page.section {
+                Section::Models if page.accounts.custom_form.is_some() => {
+                    s.close_custom_provider();
+                }
                 Section::Mcp if page.mcp.add.is_some() => s.close_add_mcp_server(),
                 Section::Resources if page.add_package.is_some() => s.close_add_package(),
                 _ => s.close_settings(),

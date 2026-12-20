@@ -5,6 +5,7 @@ pub mod mcp;
 pub mod models;
 pub mod packages;
 mod print;
+pub mod providers;
 mod rpc;
 pub mod session;
 pub mod setup;

@@ -85,6 +85,7 @@ FILE_UPLOAD_URL="$(jq -er '.fileUploadUrl' "$work/submission.json")"
 
 jq --arg pkg "$PKG_NAME" --arg notes "${RELEASE_NOTES:-}" '
   del(.fileUploadUrl)
+  | .targetPublishMode = "Immediate"
   | .applicationPackages = (
       [(.applicationPackages // [])[] | . + {
         fileStatus: "PendingDelete",

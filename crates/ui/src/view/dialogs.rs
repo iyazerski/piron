@@ -1,7 +1,7 @@
 use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput};
 
-use crate::app::{ChatDialog, State};
+use crate::app::{ChangeTarget, ChatDialog, State};
 
 pub fn chat_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
     let Some(dialog) = &s.chat_dialog else {
@@ -48,6 +48,36 @@ pub fn chat_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
                         .variant(ButtonVariant::Danger)
                         .on_press(State::delete_chat)
                         .build(k),
+                ))
+        }
+        ChatDialog::UndoChanges { target, files, .. } => {
+            let file_label = match files {
+                1 => "1 file".to_owned(),
+                n => format!("{n} files"),
+            };
+            let title = match target {
+                ChangeTarget::Turn(_) => "Undo this turn's changes?",
+                ChangeTarget::Chat => "Undo this chat's changes?",
+            };
+            let scope = match target {
+                ChangeTarget::Turn(_) => "before this turn ran",
+                ChangeTarget::Chat => "before this chat changed them",
+            };
+            let said = text(format!(
+                "This restores {file_label} to how they were {scope}. Files created here will be removed, and later edits to these files will be overwritten."
+            ))
+            .font(k.ty.ui.lh(20.0))
+            .color(k.c.text_muted)
+            .wrap();
+            Dialog::new("undo-changes", title)
+                .child(rune::col().w_full().px(16.0).mt(-8.0).child(said))
+                .child(buttons(
+                    k,
+                    Button::new("Undo")
+                        .variant(ButtonVariant::Danger)
+                        .on_press(State::undo_changes)
+                        .build(k)
+                        .key("confirm-undo-changes"),
                 ))
         }
     };

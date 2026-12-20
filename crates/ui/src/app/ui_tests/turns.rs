@@ -748,3 +748,58 @@ fn diff_comments_add_edit_persist_and_send_together() {
     assert!(sent.contains("Prefer a constant here"));
     assert!(sent.ends_with("Please address both."));
 }
+
+#[test]
+fn undo_changes_opens_confirmation_and_disables_while_working() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.state.engine_up = true;
+    let mut chat = Existing::new("test".into(), None);
+    let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n one\n+two\n";
+    chat.changes = Some(Changes::Ready(Box::new(DiffPage::new(patch, false))));
+    chat.changes_of = ChangeTarget::Turn("1".into());
+    ui.state.page = Page::Chat(Box::new(ChatPage::new(
+        0,
+        Target::Existing(chat),
+        TextEdit::default(),
+    )));
+    settle(&mut ui);
+
+    click_key(&mut ui, "undo-changes");
+    assert!(has_text(&ui.elements(), "Undo this turn's changes?"));
+    assert!(by_key(&ui.elements(), "confirm-undo-changes").is_some());
+    click_text(&mut ui, "Cancel");
+    assert!(ui.state.chat_dialog.is_none());
+    assert!(by_key(&ui.elements(), "turn-diff").is_some());
+
+    // Chat changes show chat-scoped confirmation copy.
+    ui.update(|s, _| {
+        s.chat_mut().unwrap().existing_mut().unwrap().changes_of = ChangeTarget::Chat;
+    });
+    settle(&mut ui);
+    click_key(&mut ui, "undo-changes");
+    assert!(has_text(&ui.elements(), "Undo this chat's changes?"));
+    click_text(&mut ui, "Cancel");
+    assert!(ui.state.chat_dialog.is_none());
+
+    // Disable undo while the chat is actively working.
+    ui.update(|s, _| {
+        let existing = s.chat_mut().unwrap().existing_mut().unwrap();
+        existing.chat = Some(crate::data::Chat {
+            id: "test".into(),
+            title: None,
+            status: crate::data::Status::Working,
+            model: None,
+            reasoning: None,
+            project: None,
+            cwd: "/tmp".into(),
+            open_elsewhere: false,
+            last_message_at: None,
+            created_at: chrono::Utc::now(),
+            last_message_preview: None,
+            first_prompt: None,
+        });
+    });
+    settle(&mut ui);
+    click_key(&mut ui, "undo-changes");
+    assert!(ui.state.chat_dialog.is_none());
+}

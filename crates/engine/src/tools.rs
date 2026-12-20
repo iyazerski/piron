@@ -50,6 +50,7 @@ pub enum Tool {
     TurnChanges,
     ChatDetails,
     ChatChanges,
+    UndoChanges,
     ListModels,
     SetChatModel,
     ComposerInfo,
@@ -253,6 +254,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             let args: ChatArgs = parse(args)?;
             ok(engine.chat_changes(&args.chat).await?)
         }
+        Tool::UndoChanges => undo_changes(engine, parse(args)?).await,
         Tool::ListModels => list_models(engine).await,
         Tool::SetChatModel => {
             let args: SetModelArgs = parse(args)?;
@@ -785,6 +787,25 @@ async fn turn_changes(engine: &Engine, args: TurnArgs) -> Result<Value> {
         Some(diff) => Ok(json!(diff)),
         None => bail!("this run's changes weren't kept"),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UndoArgs {
+    chat: String,
+    #[serde(default)]
+    turn: Option<String>,
+}
+
+async fn undo_changes(engine: &Engine, args: UndoArgs) -> Result<Value> {
+    find(engine, &args.chat)?;
+    let key = args
+        .turn
+        .as_deref()
+        .map(|turn| turn.parse().with_context(|| format!("no run {turn}")))
+        .transpose()?;
+    let files = engine.undo_changes(&args.chat, key).await?;
+    Ok(json!({ "chatId": args.chat, "files": files }))
 }
 
 async fn list_models(engine: &Engine) -> Result<Value> {

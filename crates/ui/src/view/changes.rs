@@ -135,6 +135,28 @@ pub fn page(s: &State, chat: &Existing, changes: &Changes, k: &Kit, width: f32) 
                 .help("Return to chat to send comments"),
         );
     }
+    let can_show_undo = matches!(changes, Changes::Ready(page) if !page.diff.files().is_empty());
+    if can_show_undo {
+        let working = chat.chat.as_ref().is_some_and(|c| c.is_working());
+        let tip = if working {
+            "Stop the chat before undoing its changes"
+        } else {
+            match chat.changes_of {
+                ChangeTarget::Turn(_) => "Undo all changes in this turn",
+                ChangeTarget::Chat => "Undo all changes in this chat",
+            }
+        };
+        bar = bar.child(
+            Button::new("Undo")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .disabled(chat.changes_loading || working)
+                .on_press(State::ask_undo_changes)
+                .build(k)
+                .key("undo-changes")
+                .help(tip),
+        );
+    }
     if matches!(chat.changes_of, ChangeTarget::Chat) || matches!(changes, Changes::Failed(_)) {
         let refresh = IconButton::new(&icons::REFRESH)
             .variant(IconButtonVariant::Ghost)

@@ -227,9 +227,11 @@ pub(crate) fn is_safe_id(id: &str) -> bool {
 }
 
 pub(crate) fn is_http_url(raw: &str) -> bool {
-    Url::parse(raw)
-        .ok()
-        .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+    // WHATWG URL parsing strips ASCII newlines instead of rejecting them.
+    !raw.contains(['\r', '\n'])
+        && Url::parse(raw)
+            .ok()
+            .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
 }
 
 pub(crate) fn read_json_file(path: &Path, expected_key: &str) -> Result<Option<JsonFile>> {
@@ -265,7 +267,7 @@ pub(crate) fn write_json_file(
     let mut out = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
     let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
-    Value::Object(root.clone()).serialize(&mut ser)?;
+    root.serialize(&mut ser)?;
     out.push(b'\n');
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)

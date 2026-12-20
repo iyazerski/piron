@@ -189,6 +189,7 @@ pub fn run(opts: Opts) -> Result<()> {
             fonts: rune_theme_opencode::FONTS,
             families: rune_theme_opencode::FAMILIES,
             on_key: Some(on_key),
+            poll: Some(State::poll_reveal),
             setup: Some(|s, waker| s.setup_images(rune::ImageCache::new(waker))),
             ..AppSpec::new(
                 "Piron",

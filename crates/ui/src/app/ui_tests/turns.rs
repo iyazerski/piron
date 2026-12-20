@@ -21,6 +21,22 @@ fn stream(ui: &mut Runtime<State>, parts: serde_json::Value) {
     ui.frame(0.0);
 }
 
+fn min_alpha_in(ui: &mut Runtime<State>, rect: [f32; 4]) -> Option<f32> {
+    let [x0, y0, w, h] = rect;
+    ui.paint_buffers_mut()
+        .instances
+        .iter()
+        .filter(|i| {
+            i.params[1] > 0.0
+                && i.rect[0] >= x0 - 1.0
+                && i.rect[1] >= y0 - 1.0
+                && i.rect[0] + i.rect[2] <= x0 + w + 1.0
+                && i.rect[1] + i.rect[3] <= y0 + h + 1.0
+        })
+        .map(|i| i.fill[3])
+        .reduce(f32::min)
+}
+
 #[test]
 fn streamed_paragraphs_reveal_in_reading_order() {
     let (_rt, mut ui) = single_message_ui(Role::User, "Check");
@@ -29,22 +45,78 @@ fn streamed_paragraphs_reveal_in_reading_order() {
 
     let first = format!("Checking{}", " more".repeat(36));
     let second = "Second paragraph starts here.";
+    let third = "Third paragraph.";
     let reply = format!("{first}\n\n{second}");
     stream(&mut ui, json!([{"kind":"text","text":reply}]));
     ui.frame(0.04);
-    let second_y = by_text(&ui.elements(), second).unwrap().rect[1];
-    assert!(ui.reveal_caret("reply#0").unwrap()[1] < second_y);
+    assert!(
+        by_text(&ui.elements(), second).is_none(),
+        "second paragraph must wait until the first finishes fading"
+    );
+    let first_rect = by_text(&ui.elements(), &first).unwrap().rect;
 
-    // Another chunk arriving during the burst must queue behind it too.
+    // Another chunk arriving during the burst must queue behind both earlier paragraphs.
     stream(
         &mut ui,
-        json!([{"kind":"text","text":format!("{reply}\n\nThird paragraph.")}]),
+        json!([{"kind":"text","text":format!("{reply}\n\n{third}")}]),
     );
-    ui.frame(0.04);
-    assert!(ui.reveal_caret("reply#0").unwrap()[1] < second_y);
-    settle(&mut ui);
-    assert!(ui.reveal_caret("reply#0").unwrap()[1] > second_y);
+    let mut saw_second = false;
+    let mut saw_third = false;
+    for _ in 0..45 {
+        ui.frame(1.0 / 30.0);
+        let elems = ui.elements();
+        if let Some(el) = by_text(&elems, second) {
+            if !saw_second {
+                let first_min = min_alpha_in(&mut ui, first_rect).unwrap_or(0.0);
+                assert!(
+                    first_min >= 0.99,
+                    "first paragraph must be opaque before second appears (min alpha {first_min})"
+                );
+                saw_second = true;
+            }
+            if by_text(&elems, third).is_some() && !saw_third {
+                let second_min = min_alpha_in(&mut ui, el.rect).unwrap_or(0.0);
+                assert!(
+                    second_min >= 0.99,
+                    "second paragraph must be opaque before third appears (min alpha {second_min})"
+                );
+                saw_third = true;
+            }
+        } else {
+            assert!(
+                by_text(&elems, third).is_none(),
+                "third paragraph must not appear before the second"
+            );
+        }
+    }
+    assert!(saw_second && saw_third);
     assert!(!ui.animating());
+}
+
+#[test]
+fn later_chunks_never_shorten_an_active_fade() {
+    let (_rt, mut ui) = single_message_ui(Role::User, "Check");
+    stream(&mut ui, json!([{"kind":"text","text":"Checking"}]));
+    settle(&mut ui);
+
+    let first = format!("Checking{}", " more".repeat(30));
+    stream(&mut ui, json!([{"kind":"text","text":first}]));
+    let first_fade = ui.state.chat().unwrap().existing().unwrap().reveal.fade;
+    assert!(first_fade >= 0.32, "expected burst fade, got {first_fade}");
+
+    // Advance partway into the active fade, then append a single word to the same paragraph.
+    for _ in 0..6 {
+        ui.frame(1.0 / 30.0);
+    }
+    stream(
+        &mut ui,
+        json!([{"kind":"text","text":format!("{first} tail")}]),
+    );
+    let second_fade = ui.state.chat().unwrap().existing().unwrap().reveal.fade;
+    assert!(
+        second_fade >= first_fade,
+        "fade shortened from {first_fade} to {second_fade} while earlier words were still fading"
+    );
 }
 
 #[test]

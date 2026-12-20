@@ -221,6 +221,11 @@ fn prose(
     streaming: bool,
     hard_breaks: bool,
 ) -> El {
+    let text = if streaming {
+        page.reveal.shown(key, text)
+    } else {
+        text
+    };
     let (original, shown) = if hard_breaks && text.contains('\n') {
         let mut cache = page.prepared.borrow_mut();
         if let Some(entry) = cache.get(key)

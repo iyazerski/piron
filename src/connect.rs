@@ -38,13 +38,9 @@ async fn relay(state_dir: &Path) -> Result<()> {
     stdout.write_all(b"\n").await?;
     stdout.flush().await?;
     tokio::spawn(async move {
-        if tokio::io::copy(&mut tokio::io::stdin(), &mut to_engine)
-            .await
-            .is_ok()
-        {
-            // The app is gone: the engine then closes its end too.
-            drop(to_engine.shutdown().await);
-        }
+        drop(tokio::io::copy(&mut tokio::io::stdin(), &mut to_engine).await);
+        // The app is gone: the engine then closes its end too.
+        drop(to_engine.shutdown().await);
     });
     // Ends when the engine closes, so the app sees it and reconnects.
     tokio::io::copy(&mut from_engine, &mut stdout)

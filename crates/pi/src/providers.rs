@@ -336,7 +336,7 @@ fn validate_endpoints(raw: &[Endpoint]) -> Result<Vec<Endpoint>> {
             bail!("Unsupported API \"{api}\".");
         }
         let base_url = endpoint.base_url.trim();
-        if !is_http_url(base_url) || base_url.contains(['\r', '\n']) {
+        if !is_http_url(base_url) {
             bail!("Enter an http:// or https:// base URL.");
         }
         if endpoint.models.is_empty() {

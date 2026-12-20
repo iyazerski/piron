@@ -201,11 +201,19 @@ impl Store {
     }
 
     pub fn remove_machine_for(&self, user: Uuid, id: &str) -> Result<bool> {
-        self.update(|data| {
-            let before = data.machines.len();
-            data.machines.retain(|m| !(m.id == id && m.user == user));
-            data.machines.len() != before
-        })
+        let mut data = self.lock();
+        let Some(at) = data
+            .machines
+            .iter()
+            .position(|m| m.id == id && m.user == user)
+        else {
+            return Ok(false);
+        };
+        let mut next = data.clone();
+        next.machines.remove(at);
+        save(&self.path, &next)?;
+        *data = next;
+        Ok(true)
     }
 
     pub fn has_machine(&self, id: &str) -> bool {

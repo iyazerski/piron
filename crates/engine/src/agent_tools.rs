@@ -15,6 +15,7 @@ use piron_pi::packages::Installation;
 
 /// Cua Driver's permission guide waits for the user to flip both switches.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const BROWSE_STORE: &str =
     "https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg";
 const WEB_ACCESS_PACKAGE: &str = "pi-web-access";
@@ -412,9 +413,12 @@ impl AgentTool {
                 let Ok(program) = which::which_global("browse") else {
                     return Ok(Status::Missing);
                 };
-                let paired = run(Command::new(program).args(["pair", "--list"]))
-                    .await
-                    .context("browse couldn't list its paired browsers")?;
+                let paired = run_for(
+                    Command::new(program).args(["pair", "--list"]),
+                    PROBE_TIMEOUT,
+                )
+                .await
+                .context("browse couldn't list its paired browsers")?;
                 Ok(if paired.starts_with("No paired browsers") {
                     Status::Unpaired
                 } else {
@@ -425,9 +429,12 @@ impl AgentTool {
                 let Ok(program) = which::which_global("cua-driver") else {
                     return Ok(Status::Missing);
                 };
-                let output = run(Command::new(program).args(["permissions", "status", "--json"]))
-                    .await
-                    .context("cua-driver couldn't check its permissions")?;
+                let output = run_for(
+                    Command::new(program).args(["permissions", "status", "--json"]),
+                    PROBE_TIMEOUT,
+                )
+                .await
+                .context("cua-driver couldn't check its permissions")?;
                 parse_cua_permissions(&output)
             }
         }
@@ -549,7 +556,12 @@ impl AgentTool {
                     return UpdateCheck::default();
                 };
                 let installed = cli_version_of(&program, "browse").await;
-                match run(Command::new(&program).args(["update", "--check"])).await {
+                match run_for(
+                    Command::new(&program).args(["update", "--check"]),
+                    PROBE_TIMEOUT,
+                )
+                .await
+                {
                     Ok(output) => {
                         let available = parse_browse_available(&output)
                             .filter(|next| installed.as_deref() != Some(next.as_str()));
@@ -570,7 +582,7 @@ impl AgentTool {
                 if force {
                     cmd.arg("--no-cache");
                 }
-                let output = match run(&mut cmd).await {
+                let output = match run_for(&mut cmd, PROBE_TIMEOUT).await {
                     Ok(output) => output,
                     Err(e) => {
                         return UpdateCheck::err(
@@ -666,7 +678,9 @@ async fn cli_version(command: &str) -> Option<String> {
 }
 
 async fn cli_version_of(program: &Path, command: &str) -> Option<String> {
-    let output = run(Command::new(program).arg("--version")).await.ok()?;
+    let output = run_for(Command::new(program).arg("--version"), PROBE_TIMEOUT)
+        .await
+        .ok()?;
     parse_version(command, &output)
 }
 
@@ -903,10 +917,18 @@ fn failure(e: anyhow::Error, what: &str) -> anyhow::Error {
 }
 
 async fn run(command: &mut Command) -> Result<String> {
+    run_for(command, SETUP_TIMEOUT).await
+}
+
+async fn run_for(command: &mut Command, timeout: Duration) -> Result<String> {
     let run = command.stdin(Stdio::null()).kill_on_drop(true).output();
-    let output = tokio::time::timeout(SETUP_TIMEOUT, run)
-        .await
-        .with_context(|| format!("it took over {} minutes", SETUP_TIMEOUT.as_secs() / 60))??;
+    let output = tokio::time::timeout(timeout, run).await.with_context(|| {
+        if timeout >= Duration::from_secs(60) {
+            format!("it took over {} minutes", timeout.as_secs() / 60)
+        } else {
+            format!("it took over {} seconds", timeout.as_secs())
+        }
+    })??;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
         let both = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));

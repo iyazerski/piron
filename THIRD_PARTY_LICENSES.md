@@ -5459,7 +5459,7 @@ Used by:
 - serde_with 3.25.0
 - serde_with_macros 3.25.0
 - signal-hook-registry 1.4.9
-- smallvec 1.16.6
+- smallvec 1.16.7
 - socket2 0.6.7
 - stable_deref_trait 1.2.1
 - tempfile 3.27.0
@@ -7486,7 +7486,7 @@ Used by:
 - image 0.25.10
 - itoa 1.0.19
 - kbkdf 0.1.0-rc.1
-- libc 0.2.191
+- libc 0.2.192
 - mach2 0.6.0
 - md5 0.8.1
 - miniz_oxide 0.8.9
@@ -7504,7 +7504,7 @@ Used by:
 - quote 1.0.47
 - rand 0.10.5
 - rand 0.9.5
-- rand_chacha 0.10.0
+- rand_chacha 0.10.1
 - rand_chacha 0.9.0
 - raw-window-handle 0.6.2
 - rustc-hash 2.1.5
@@ -8009,7 +8009,7 @@ DEALINGS IN THE SOFTWARE.
 ## Creative Commons Zero v1.0 Universal
 
 Used by:
-- notify 9.0.0
+- notify 9.0.1
 
 ```text
 Creative Commons CC0 1.0 Universal

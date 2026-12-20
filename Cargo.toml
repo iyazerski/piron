@@ -86,11 +86,11 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 ring = "0.17"
 # The windows. Rune is pre-release and changes often: keep one tested revision.
 # The theme supplies fonts. Skip media playback, PDF previews and web features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "b3efd07c0ab1a2d405387ea3714ee3c64c39a46e", default-features = false, features = ["accessibility", "hunspell", "layer-effects", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "virtual-list", "x11"] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "b3efd07c0ab1a2d405387ea3714ee3c64c39a46e", default-features = false, features = ["extra-widgets", "markdown", "menu", "shell-layout", "syntax"] }
-rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "b3efd07c0ab1a2d405387ea3714ee3c64c39a46e" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "b3efd07c0ab1a2d405387ea3714ee3c64c39a46e" }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "b3efd07c0ab1a2d405387ea3714ee3c64c39a46e" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd", default-features = false, features = ["aat", "accessibility", "autohint", "hunspell", "layer-effects", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "tt-hinting", "virtual-list", "x11"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd", default-features = false, features = ["extra-widgets", "markdown", "menu", "shell-layout", "syntax"] }
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd" }
 # With only `ring` enabled, rustls picks its crypto provider on its own;
 # tokio-tungstenite leaves that to the app.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

@@ -19,6 +19,8 @@ fn drag_and_copy(
     from: (f32, f32),
     to: (f32, f32),
 ) -> impl AsRef<str> + use<> {
+    ui.update(|_, tx| tx.clear_text_selection());
+    settle(ui);
     ui.pointer_move(from.0, from.1);
     ui.pointer_down(from.0, from.1);
     settle(ui);

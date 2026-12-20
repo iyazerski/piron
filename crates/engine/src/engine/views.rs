@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 
-use super::{Chat, Engine, Question, Queued, State, file_of, known};
+use super::{Chat, Engine, Question, Queued, State, cwd_of, file_of, known};
 use crate::quota;
 use piron_git::turns::{self, Counts, Diff};
 use piron_pi::live::{self, Live};
@@ -302,6 +302,30 @@ impl Engine {
 
     pub async fn run_changes(&self, id: &str, key: i64) -> Result<Option<Diff>> {
         self.0.turns.load(id, key).await
+    }
+
+    pub async fn undo_changes(&self, id: &str, key: Option<i64>) -> Result<usize> {
+        let ops = self.ops(id)?;
+        let _ops = ops.lock().await;
+        let cwd = {
+            let state = self.state();
+            let chat = state.chats.get(id);
+            if chat
+                .and_then(|chat| chat.process.as_ref())
+                .is_some_and(|r| r.live.working())
+            {
+                bail!("stop the chat before undoing its changes");
+            }
+            known(&state, id)?;
+            cwd_of(&state, id).context("this chat has no project folder")?
+        };
+        self.finish_run(id).await;
+        let files = self.0.turns.undo(id, &cwd, key).await?;
+        if let Some(chat) = self.state().chats.get_mut(id) {
+            chat.changed();
+        }
+        self.changed();
+        Ok(files)
     }
 }
 

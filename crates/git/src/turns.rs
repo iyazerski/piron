@@ -355,6 +355,83 @@ impl Turns {
         Ok(counts)
     }
 
+    /// Restore every file in a saved run (or the chat's net diff) to its pre-change state.
+    pub async fn undo(&self, session: &str, cwd: &Path, key: Option<i64>) -> Result<usize> {
+        let Some(repo) = repo(cwd).await else {
+            bail!("this chat's folder isn't a git repository");
+        };
+        let changes = match key {
+            Some(key) => {
+                let Some(run) = piron_json_file::load::<Run>(&self.path(session, key)?)? else {
+                    bail!("this run's changes weren't kept");
+                };
+                run.changes
+            }
+            None => net(self
+                .runs_with_keys(session)?
+                .into_iter()
+                .map(|(_, run)| run.changes)),
+        };
+        if changes.is_empty() {
+            if key.is_none() {
+                self.forget(session)?;
+            }
+            return Ok(0);
+        }
+
+        // Validate every path and read all blobs before touching the working tree.
+        let store = self.store(session)?;
+        let scratch = Scratch::new(&self.dir.join("runs"))?;
+        let mut to_remove = Vec::new();
+        let mut to_restore = Vec::new();
+        for (path, change) in changes {
+            check_rel_path(&path)?;
+            if change.before.as_ref().is_some_and(|e| e.mode == GITLINK)
+                || change.after.as_ref().is_some_and(|e| e.mode == GITLINK)
+            {
+                bail!("can't undo submodule change at `{path}`");
+            }
+            match change.before {
+                Some(entry) => {
+                    if !store.join("HEAD").exists() {
+                        bail!("saved blobs for this chat are no longer available");
+                    }
+                    let bytes = run_bytes(
+                        stored(&store, &scratch, &["cat-file", "blob"]),
+                        &[&entry.oid],
+                        None,
+                    )
+                    .await
+                    .with_context(|| format!("reading saved contents of {path}"))?;
+                    to_restore.push((path, entry.mode, bytes));
+                }
+                None => to_remove.push(path),
+            }
+        }
+        let count = to_remove.len() + to_restore.len();
+        let top = repo.top;
+        tokio::task::spawn_blocking(move || apply_undo(&top, to_remove, to_restore)).await??;
+
+        match key {
+            Some(key) => {
+                let path = self.path(session, key)?;
+                match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != ErrorKind::NotFound => {
+                        return Err(e).with_context(|| format!("removing {}", path.display()));
+                    }
+                    _ => {}
+                }
+                if runs(&self.dir.join(checked(session)?))?.is_empty() {
+                    self.forget(session)?;
+                } else {
+                    self.uncache(session);
+                }
+            }
+            None => self.forget(session)?,
+        }
+        Ok(count)
+    }
+
     pub fn forget(&self, session: &str) -> Result<()> {
         let dir = self.dir.join(checked(session)?);
         let removed = std::fs::remove_dir_all(&dir);
@@ -1005,7 +1082,70 @@ async fn dirty(top: &Path) -> Result<Dirty> {
     })
 }
 
-async fn run(mut command: Command, args: &[&str], input: Option<Vec<u8>>) -> Result<String> {
+fn check_rel_path(path: &str) -> Result<()> {
+    let rel = Path::new(path);
+    if path.is_empty()
+        || !rel
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        bail!("refusing to undo unsafe path {path:?}");
+    }
+    Ok(())
+}
+
+fn apply_undo(
+    top: &Path,
+    to_remove: Vec<String>,
+    to_restore: Vec<(String, String, Vec<u8>)>,
+) -> Result<()> {
+    // Delete created files before restoring so file/folder replacements don't collide.
+    for path in to_remove {
+        let full = top.join(&path);
+        match std::fs::remove_file(&full) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                return Err(e).with_context(|| format!("removing {}", full.display()));
+            }
+            _ => {}
+        }
+        let mut parent = full.parent();
+        while let Some(dir) = parent {
+            if dir == top || std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+            parent = dir.parent();
+        }
+    }
+    for (path, mode, bytes) in to_restore {
+        let full = top.join(&path);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating {}", parent.display()))?;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(&full)
+            && (meta.file_type().is_symlink() || mode == "120000")
+        {
+            std::fs::remove_file(&full).with_context(|| format!("removing {}", full.display()))?;
+        }
+        if mode == "120000" {
+            use std::os::unix::ffi::OsStrExt;
+            std::os::unix::fs::symlink(OsStr::from_bytes(&bytes), &full)
+                .with_context(|| format!("restoring symlink {}", full.display()))?;
+            continue;
+        }
+        std::fs::write(&full, &bytes).with_context(|| format!("restoring {}", full.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = if mode == "100755" { 0o755 } else { 0o644 };
+            std::fs::set_permissions(&full, std::fs::Permissions::from_mode(perms))
+                .with_context(|| format!("setting mode on {}", full.display()))?;
+        }
+    }
+    Ok(())
+}
+
+async fn run_bytes(mut command: Command, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>> {
     command
         .args(args)
         .stdin(if input.is_some() {
@@ -1032,7 +1172,12 @@ async fn run(mut command: Command, args: &[&str], input: Option<Vec<u8>>) -> Res
         bail!("git {args:?} failed: {}", stderr.trim());
     }
     written.context("writing to git")?;
-    Ok(String::from_utf8(out.stdout)
+    Ok(out.stdout)
+}
+
+async fn run(command: Command, args: &[&str], input: Option<Vec<u8>>) -> Result<String> {
+    let stdout = run_bytes(command, args, input).await?;
+    Ok(String::from_utf8(stdout)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
@@ -1181,5 +1326,87 @@ mod tests {
         std::fs::write(repo.join("b.txt"), "new\n").unwrap();
         let run_staged = turns.after("s1", &before_staged).await.unwrap();
         assert_eq!(run_staged.changes.keys().collect::<Vec<_>>(), vec!["b.txt"]);
+    }
+
+    #[tokio::test]
+    async fn undo_restores_turn_and_chat_changes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git_cmd(&repo, &["init", "-q"]);
+        std::fs::write(repo.join("text.txt"), "v0\n").unwrap();
+        std::fs::write(repo.join("bin.dat"), [0u8, 159, 146, 150, 255]).unwrap();
+        std::fs::write(repo.join("delete.txt"), "keep me\n").unwrap();
+        std::fs::write(repo.join("swap.txt"), "plain file\n").unwrap();
+        git_cmd(&repo, &["add", "-A"]);
+        git_cmd(&repo, &["commit", "-qm", "init"]);
+
+        let turns = Turns::new(dir.path().join("turns")).unwrap();
+
+        // Turn 1: modify text & binary, delete file, change mode, create file in nested dir.
+        let before1 = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("text.txt"), "v1\n").unwrap();
+        std::fs::write(repo.join("bin.dat"), [1u8, 2, 3]).unwrap();
+        std::fs::set_permissions(
+            repo.join("text.txt"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        std::fs::remove_file(repo.join("delete.txt")).unwrap();
+        std::fs::create_dir_all(repo.join("added/sub")).unwrap();
+        std::fs::write(repo.join("added/sub/new.txt"), "created\n").unwrap();
+        let run1 = turns.after("s1", &before1).await.unwrap();
+        turns.save("s1", 1, &run1).unwrap();
+
+        // Turn 2: modify text again and replace a file with a directory + child file.
+        let before2 = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::write(repo.join("text.txt"), "v2\n").unwrap();
+        std::fs::remove_file(repo.join("swap.txt")).unwrap();
+        std::fs::create_dir(repo.join("swap.txt")).unwrap();
+        std::fs::write(repo.join("swap.txt/child.txt"), "child\n").unwrap();
+        let run2 = turns.after("s1", &before2).await.unwrap();
+        turns.save("s1", 2, &run2).unwrap();
+
+        // Undo only turn 2.
+        let undone2 = turns.undo("s1", &repo, Some(2)).await.unwrap();
+        assert_eq!(undone2, 3);
+        assert_eq!(
+            std::fs::read_to_string(repo.join("text.txt")).unwrap(),
+            "v1\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.join("swap.txt")).unwrap(),
+            "plain file\n"
+        );
+        assert!(turns.load("s1", 2).await.unwrap().is_none());
+        assert!(turns.load("s1", 1).await.unwrap().is_some());
+
+        // Undo remaining chat changes.
+        let undone_chat = turns.undo("s1", &repo, None).await.unwrap();
+        assert_eq!(undone_chat, 4);
+        assert_eq!(
+            std::fs::read_to_string(repo.join("text.txt")).unwrap(),
+            "v0\n"
+        );
+        assert_eq!(
+            std::fs::symlink_metadata(repo.join("text.txt"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o111,
+            0
+        );
+        assert_eq!(
+            std::fs::read(repo.join("bin.dat")).unwrap(),
+            vec![0u8, 159, 146, 150, 255]
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.join("delete.txt")).unwrap(),
+            "keep me\n"
+        );
+        assert!(!repo.join("added").exists());
+        assert!(turns.chat("s1", None).await.unwrap().files.is_empty());
     }
 }

@@ -1,15 +1,26 @@
 use rune::{Drag, Phase, PointerPress, PopupItem, PopupMenu, TextEdit, Tx};
 use serde_json::{Value, json};
 
-use super::{State, Window};
+use super::{ChangeTarget, Changes, ChatPage, State, Window};
 
 pub fn project_drop_key(id: &str) -> String {
     format!("drop-project-{}-{id}", id.len())
 }
 
 pub enum ChatDialog {
-    Rename { chat: String, title: Box<TextEdit> },
-    Delete { chat: String, title: String },
+    Rename {
+        chat: String,
+        title: Box<TextEdit>,
+    },
+    Delete {
+        chat: String,
+        title: String,
+    },
+    UndoChanges {
+        chat: String,
+        target: ChangeTarget,
+        files: usize,
+    },
 }
 
 impl State {
@@ -102,6 +113,27 @@ impl State {
         self.chat_dialog = Some(ChatDialog::Delete { chat: id, title });
     }
 
+    pub fn ask_undo_changes(&mut self) {
+        let Some(chat) = self.chat().and_then(ChatPage::existing) else {
+            return;
+        };
+        if chat.changes_loading || chat.chat.as_ref().is_some_and(|c| c.is_working()) {
+            return;
+        }
+        let Some(Changes::Ready(diff_page)) = &chat.changes else {
+            return;
+        };
+        let files = diff_page.diff.files().len();
+        if files == 0 {
+            return;
+        }
+        self.chat_dialog = Some(ChatDialog::UndoChanges {
+            chat: chat.id.clone(),
+            target: chat.changes_of.clone(),
+            files,
+        });
+    }
+
     pub fn close_chat_dialog(&mut self) {
         self.chat_dialog = None;
     }
@@ -129,6 +161,49 @@ impl State {
             |s, result: Result<Value, String>, _| {
                 if let Err(e) = result {
                     s.fail("Couldn't rename", e);
+                }
+            },
+        );
+    }
+
+    pub fn undo_changes(&mut self) {
+        let Some(ChatDialog::UndoChanges { chat, target, .. }) = self.chat_dialog.take() else {
+            return;
+        };
+        let Some(page) = self.chat_mut() else { return };
+        let nav = page.nav;
+        let mut args = json!({ "chat": chat });
+        if let ChangeTarget::Turn(turn) = &target {
+            args["turn"] = json!(turn);
+        }
+        if let Some(existing) = page.existing_mut().filter(|c| c.id == chat) {
+            existing.changes_loading = true;
+            existing.changes_req += 1;
+        }
+        self.api.call(
+            "undo_changes",
+            args,
+            move |s, result: Result<Value, String>, _| match result {
+                Ok(out) => {
+                    let count = out.get("files").and_then(Value::as_u64).unwrap_or(0);
+                    if let Some(existing) = s.existing_at(nav).filter(|c| c.id == chat) {
+                        existing.changes_loading = false;
+                        existing.invalidate_details();
+                        if existing.changes.is_some() && existing.changes_of == target {
+                            s.back();
+                        }
+                    }
+                    let note = match count {
+                        1 => "Undid changes in 1 file".to_owned(),
+                        n => format!("Undid changes in {n} files"),
+                    };
+                    s.notify(&note);
+                }
+                Err(e) => {
+                    if let Some(existing) = s.existing_at(nav).filter(|c| c.id == chat) {
+                        existing.changes_loading = false;
+                    }
+                    s.fail("Couldn't undo the changes", e);
                 }
             },
         );

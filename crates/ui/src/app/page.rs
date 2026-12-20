@@ -11,6 +11,7 @@ use rustc_hash::FxHashMap;
 use super::ModelSelectorState;
 use super::attach::Attached;
 use super::draft::Draft;
+use super::review::{CommentDraft, ReviewComment};
 use crate::client::Subscription;
 use crate::data::{
     Chat, ComposerInfo, Dialog, DialogKind, Message, Part, Project, Queued, Role, Run, Skill,
@@ -34,6 +35,8 @@ pub struct ChatPage {
     pub(super) searching_files: bool,
     pub queue_edit: Option<QueueEdit>,
     pub attached: Vec<Attached>,
+    pub review_comments: Vec<ReviewComment>,
+    pub comment_draft: Option<CommentDraft>,
     pub far_from_bottom: bool,
     pub transcript_height: f32,
     pub voice: Voice,
@@ -209,6 +212,7 @@ pub struct DiffPage {
     pub files: TreeModel<FileNode<ChangedFile>>,
     pub show_files: Option<bool>,
     pub truncated: bool,
+    pub marked_lines: Vec<(usize, rune_kit::diff::Side, u32)>,
 }
 
 impl DiffPage {
@@ -232,6 +236,7 @@ impl DiffPage {
             files,
             show_files: None,
             truncated,
+            marked_lines: Vec::new(),
         }
     }
 }
@@ -325,6 +330,8 @@ impl ChatPage {
             searching_files: false,
             queue_edit: None,
             attached: Vec::new(),
+            review_comments: Vec::new(),
+            comment_draft: None,
             far_from_bottom: false,
             transcript_height: 0.0,
             voice: Voice::Idle,

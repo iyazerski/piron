@@ -2,8 +2,8 @@ use rune::{Runtime, TextEdit};
 use serde_json::json;
 
 use super::{
-    by_key, by_text, click, click_label, click_text, has_text, message_ui, runtime, settle,
-    single_message_ui,
+    by_key, by_text, click, click_key, click_label, click_text, has_text, message_ui, runtime,
+    settle, single_message_ui,
 };
 use crate::app::{
     ChangeTarget, Changes, ChatPage, DiffPage, Existing, Page, Section, State, Target, Window,
@@ -602,4 +602,204 @@ fn chat_changes_shows_refresh_button_and_keeps_diff_visible_while_refreshing() {
             .all(|e| e.label.as_deref() != Some("Refresh changes")),
         "finished turn changes hide the refresh button"
     );
+}
+
+#[test]
+fn diff_comments_add_edit_persist_and_send_together() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.state.engine_up = true;
+    let mut chat = Existing::new("test".into(), None);
+    let patch = concat!(
+        "diff --git a/src/a.rs b/src/a.rs\n",
+        "--- a/src/a.rs\n",
+        "+++ b/src/a.rs\n",
+        "@@ -1,3 +1,3 @@\n",
+        " unchanged_line\n",
+        "-old_value\n",
+        "+new_value\n",
+        " tail_line\n",
+    );
+    chat.changes = Some(Changes::Ready(Box::new(DiffPage::new(patch, false))));
+    chat.changes_of = ChangeTarget::Turn("1".into());
+    ui.state.page = Page::Chat(Box::new(ChatPage::new(
+        0,
+        Target::Existing(chat),
+        TextEdit::default(),
+    )));
+    settle(&mut ui);
+
+    // Click the + button on the added line and verify typing j/k stays in the comment editor.
+    let add_on_line = |ui: &mut Runtime<State>, snippet: &str, body: &str| {
+        let elements = ui.elements();
+        let line_el = by_text(&elements, snippet).unwrap_or_else(|| panic!("missing {snippet}"));
+        let [lx, ly, _, lh] = line_el.rect;
+        ui.pointer_move(lx + 4.0, ly + lh / 2.0);
+        settle(ui);
+        let plus = ui
+            .elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref() == Some("plus"))
+            .min_by_key(|e| ((e.rect[1] - ly).abs() * 100.0) as i32)
+            .expect("hover + button");
+        click(ui, &plus);
+        assert!(by_key(&ui.elements(), "review-comment-editor").is_some());
+        ui.paste(body);
+        settle(ui);
+        ui.key(rune::Key::Enter.into());
+        settle(ui);
+    };
+
+    // Opening then pressing Escape cancels only the draft, not the diff view.
+    let line_rect = by_text(&ui.elements(), "new_value").unwrap().rect;
+    ui.pointer_move(line_rect[0] + 4.0, line_rect[1] + line_rect[3] / 2.0);
+    settle(&mut ui);
+    let plus = ui
+        .elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref() == Some("plus"))
+        .min_by_key(|e| ((e.rect[1] - line_rect[1]).abs() * 100.0) as i32)
+        .unwrap();
+    click(&mut ui, &plus);
+    ui.paste("junk draft");
+    settle(&mut ui);
+    let j = rune::KeyEvent {
+        key: rune::Key::Text("j".into()),
+        mods: rune::Mods::default(),
+    };
+    ui.update(|s, tx| assert!(!crate::view::on_key(s, &j, tx)));
+    let esc = rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    };
+    ui.update(|s, tx| assert!(crate::view::on_key(s, &esc, tx)));
+    settle(&mut ui);
+    assert!(by_key(&ui.elements(), "review-comment-editor").is_none());
+    assert!(by_key(&ui.elements(), "turn-diff").is_some());
+    assert!(ui.state.chat().unwrap().review_comments.is_empty());
+
+    // Leave comments on an unchanged context line, a removed line, and an added line.
+    add_on_line(&mut ui, "unchanged_line", "Check jk context");
+    add_on_line(&mut ui, "old_value", "Why remove this?");
+    add_on_line(&mut ui, "new_value", "Prefer a constant");
+    assert_eq!(ui.state.chat().unwrap().review_comments.len(), 3);
+    assert!(has_text(&ui.elements(), "3 comments"));
+
+    // Edit one comment inline and delete one.
+    let edit_id = ui.state.chat().unwrap().review_comments[2].id;
+    let delete_id = ui.state.chat().unwrap().review_comments[1].id;
+    ui.update(|s, _| s.edit_review_comment(edit_id));
+    settle(&mut ui);
+    ui.paste(" here");
+    settle(&mut ui);
+    ui.key(rune::Key::Enter.into());
+    settle(&mut ui);
+    assert_eq!(
+        ui.state.chat().unwrap().review_comments[2].body,
+        "Prefer a constant here"
+    );
+    ui.update(|s, _| s.delete_review_comment(delete_id));
+    settle(&mut ui);
+    assert_eq!(ui.state.chat().unwrap().review_comments.len(), 2);
+
+    // Switching to chat diff reattaches comments whose path and line text match.
+    let other_patch = concat!(
+        "diff --git a/src/a.rs b/src/a.rs\n",
+        "--- a/src/a.rs\n",
+        "+++ b/src/a.rs\n",
+        "@@ -1,2 +1,2 @@\n",
+        " unchanged_line\n",
+        "+something_else\n",
+    );
+    ui.update(|s, _| {
+        let chat = s.chat_mut().unwrap().existing_mut().unwrap();
+        chat.changes_of = ChangeTarget::Chat;
+        chat.changes = Some(Changes::Ready(Box::new(DiffPage::new(other_patch, false))));
+        s.sync_diff_annotations();
+    });
+    settle(&mut ui);
+    assert_eq!(ui.state.diff_page().diff.annotations().len(), 1);
+    assert_eq!(ui.state.chat().unwrap().review_comments.len(), 2);
+
+    // Return to chat via the header count button; comments remain grouped in the composer.
+    click_key(&mut ui, "review-comments-count");
+    assert!(by_key(&ui.elements(), "review-comments-tray").is_some());
+    assert!(has_text(&ui.elements(), "2 review comments"));
+
+    // Switching chats and coming back preserves queued review comments.
+    ui.update(|s, _| s.open_chat("other".into()));
+    settle(&mut ui);
+    assert!(ui.state.chat().unwrap().review_comments.is_empty());
+    ui.update(|s, _| s.open_chat("test".into()));
+    settle(&mut ui);
+    assert_eq!(ui.state.chat().unwrap().review_comments.len(), 2);
+
+    // Extra composer text and comments go out together as one message.
+    ui.update(|s, tx| {
+        s.chat_mut().unwrap().composer = TextEdit::new("Please address both.");
+        s.send(tx);
+    });
+    settle(&mut ui);
+    let page = ui.state.chat().unwrap();
+    assert!(page.review_comments.is_empty());
+    let sent = &page.existing().unwrap().pending[0].text;
+    assert!(sent.contains("src/a.rs:1"));
+    assert!(sent.contains("Check jk context"));
+    assert!(sent.contains("src/a.rs:2"));
+    assert!(sent.contains("Prefer a constant here"));
+    assert!(sent.ends_with("Please address both."));
+}
+
+#[test]
+fn undo_changes_opens_confirmation_and_disables_while_working() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.state.engine_up = true;
+    let mut chat = Existing::new("test".into(), None);
+    let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n one\n+two\n";
+    chat.changes = Some(Changes::Ready(Box::new(DiffPage::new(patch, false))));
+    chat.changes_of = ChangeTarget::Turn("1".into());
+    ui.state.page = Page::Chat(Box::new(ChatPage::new(
+        0,
+        Target::Existing(chat),
+        TextEdit::default(),
+    )));
+    settle(&mut ui);
+
+    click_key(&mut ui, "undo-changes");
+    assert!(has_text(&ui.elements(), "Undo this turn's changes?"));
+    assert!(by_key(&ui.elements(), "confirm-undo-changes").is_some());
+    click_text(&mut ui, "Cancel");
+    assert!(ui.state.chat_dialog.is_none());
+    assert!(by_key(&ui.elements(), "turn-diff").is_some());
+
+    // Chat changes show chat-scoped confirmation copy.
+    ui.update(|s, _| {
+        s.chat_mut().unwrap().existing_mut().unwrap().changes_of = ChangeTarget::Chat;
+    });
+    settle(&mut ui);
+    click_key(&mut ui, "undo-changes");
+    assert!(has_text(&ui.elements(), "Undo this chat's changes?"));
+    click_text(&mut ui, "Cancel");
+    assert!(ui.state.chat_dialog.is_none());
+
+    // Disable undo while the chat is actively working.
+    ui.update(|s, _| {
+        let existing = s.chat_mut().unwrap().existing_mut().unwrap();
+        existing.chat = Some(crate::data::Chat {
+            id: "test".into(),
+            title: None,
+            status: crate::data::Status::Working,
+            model: None,
+            reasoning: None,
+            project: None,
+            cwd: "/tmp".into(),
+            open_elsewhere: false,
+            last_message_at: None,
+            created_at: chrono::Utc::now(),
+            last_message_preview: None,
+            first_prompt: None,
+        });
+    });
+    settle(&mut ui);
+    click_key(&mut ui, "undo-changes");
+    assert!(ui.state.chat_dialog.is_none());
 }

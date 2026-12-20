@@ -233,12 +233,23 @@ impl State {
             if self.drafts.get("new").is_some_and(unchanged) {
                 self.drafts.remove("new");
             }
-            self.send_to_chat(made.chat_id, None, pending.text, images, Vec::new(), at);
+            let text = pending.text;
+            self.send_to_chat(
+                made.chat_id,
+                None,
+                text.clone(),
+                text,
+                images,
+                Vec::new(),
+                Vec::new(),
+                at,
+            );
             return;
         };
         let left = MessageDraft {
             text: crate::mentions::into_prompt(std::mem::take(&mut page.composer)),
             attached: std::mem::take(&mut page.attached),
+            review_comments: std::mem::take(&mut page.review_comments),
         };
         let attached = if made.send_error.is_some() || !unchanged(&left) {
             self.drafts.insert(made.chat_id.clone(), left);
@@ -259,7 +270,16 @@ impl State {
             chat.pending.push(pending);
         }
         self.sync_tick();
-        self.send_to_chat(made.chat_id, chat_nav, text, images, attached, at);
+        self.send_to_chat(
+            made.chat_id,
+            chat_nav,
+            text.clone(),
+            text,
+            images,
+            attached,
+            Vec::new(),
+            at,
+        );
     }
 
     pub(super) fn refresh_catalog(&mut self) {

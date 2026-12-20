@@ -312,11 +312,16 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         .chat()
         .and_then(ChatPage::existing)
         .is_some_and(|c| c.changes.is_some());
-    if changes && s.diff_page_mut().diff.key(key, tx) {
+    let has_comment_draft = s.chat().is_some_and(|page| page.comment_draft.is_some());
+    if changes && !has_comment_draft && s.diff_page_mut().diff.key(key, tx) {
         return true;
     }
     if key.key != Key::Escape {
         return false;
+    }
+    if has_comment_draft {
+        s.cancel_review_comment();
+        return true;
     }
     let quick = s.window == Window::Quick;
     let details = s

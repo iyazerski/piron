@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use rune::{Image, TextEdit};
-use rune_kit::{ComboboxState, NumberFieldState, SelectState, ShortcutRecorderState};
+use rune_kit::{NumberFieldState, SelectState, ShortcutRecorderState};
 use serde_json::{Value, json};
 
 use super::{ModelSelectorState, Page, State, Window};
@@ -252,11 +252,29 @@ impl CustomProviderForm {
 }
 
 #[derive(Default)]
+pub struct ProviderPicker {
+    pub open: bool,
+    pub search: TextEdit,
+    pub active: usize,
+}
+
+impl ProviderPicker {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.search.focused = false;
+    }
+}
+
+#[derive(Default)]
 pub struct Accounts {
     pub list: Option<Result<Vec<Account>, String>>,
     pub custom: Vec<CustomProvider>,
     pub custom_form: Option<CustomProviderForm>,
-    pub picker: ComboboxState,
+    pub picker: ProviderPicker,
     /// Provider shown in Models, independent of the pending sign-in.
     pub selected: Option<String>,
     pub chosen: Option<String>,

@@ -1,8 +1,8 @@
 mod custom;
 mod sign_in;
 
-use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, Kit, Placement};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Kit, Placement, Popover, PopupItem, PopupList, TextInput};
 
 use super::{
     ActionLink, CONTROL, details, divided_rows, failed, group_by, loading, section, selection,
@@ -84,19 +84,15 @@ pub(in crate::view) fn accounts_section(
     let mut out = col().w_full().gap(24.0).children(pending);
     if has_connected {
         let add = (!choosing && featured.is_empty()).then(|| {
-            row()
-                .center_y()
-                .gap(4.0)
-                .child(custom_provider_button(k))
-                .child(provider_picker(
-                    page,
-                    list,
-                    &[],
-                    "Add provider",
-                    Placement::BottomEnd,
-                    k,
-                    layer,
-                ))
+            provider_picker(
+                page,
+                list,
+                &[],
+                "Add provider",
+                Placement::BottomEnd,
+                k,
+                layer,
+            )
         });
         let rows = connected
             .map(|a| {
@@ -129,34 +125,24 @@ pub(in crate::view) fn accounts_section(
                         .chain(row.api_key)
                 })
                 .collect();
-            let has_others = list
-                .iter()
-                .any(|a| a.source.is_none() && !featured_ids.contains(&a.provider.as_str()));
-            let more = has_others.then(|| {
-                provider_picker(
-                    page,
-                    list,
-                    &featured_ids,
-                    "Other providers",
-                    Placement::BottomStart,
-                    k,
-                    layer,
-                )
-            });
+            let more = provider_picker(
+                page,
+                list,
+                &featured_ids,
+                "Other providers",
+                Placement::BottomStart,
+                k,
+                layer,
+            );
             let rows = featured
                 .iter()
                 .map(|a| featured_provider_row(page, a, k))
                 .collect();
-            let actions = row()
-                .center_y()
-                .gap(4.0)
-                .children(more)
-                .child(custom_provider_button(k));
             let body = col()
                 .w_full()
                 .gap(12.0)
                 .child(divided_rows(k, rows))
-                .child(actions);
+                .child(more);
             if has_connected {
                 out = out.child(section(k, "Add a provider", None, body));
             } else {
@@ -220,19 +206,15 @@ pub(super) fn providers(
         return (body, None);
     };
     let add = pending.is_none().then(|| {
-        row()
-            .center_y()
-            .gap(4.0)
-            .child(custom_provider_button(k))
-            .child(provider_picker(
-                page,
-                list,
-                &[],
-                "Add provider",
-                Placement::BottomEnd,
-                k,
-                layer,
-            ))
+        provider_picker(
+            page,
+            list,
+            &[],
+            "Add provider",
+            Placement::BottomEnd,
+            k,
+            layer,
+        )
     });
     let body = col().w_full().gap(14.0).children(pending).child(panel);
     (body, add)
@@ -510,24 +492,50 @@ fn empty_providers(
                 .color(k.c.text_muted)
                 .wrap(),
         )
-        .child(
-            row()
-                .center_y()
-                .gap(4.0)
-                .child(button)
-                .child(custom_provider_button(k)),
-        )
+        .child(button)
 }
 
-fn custom_provider_button(k: &Kit) -> El {
-    Button::new("Custom provider")
-        .variant(ButtonVariant::GhostMuted)
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            s.open_add_custom_provider();
-            tx.scroll_into_view("custom-provider-form");
+const CUSTOM_PROVIDER_OPTION: &str = "custom";
+
+fn provider_matches(query: &str, name: &str, id: &str) -> bool {
+    query.is_empty() || name.to_lowercase().contains(query) || id.to_lowercase().contains(query)
+}
+
+fn provider_ids(list: &[Account], exclude: &[String], query: &str) -> (bool, Vec<String>) {
+    let query = query.trim().to_lowercase();
+    let show_custom = provider_matches(&query, "Custom provider", CUSTOM_PROVIDER_OPTION);
+    let builtins = list
+        .iter()
+        .filter(|a| {
+            a.source.is_none()
+                && !exclude.iter().any(|ex| ex == &a.provider)
+                && provider_matches(&query, &a.name, &a.provider)
         })
-        .build(k)
-        .key("add-custom-provider")
+        .map(|a| a.provider.clone())
+        .collect();
+    (show_custom, builtins)
+}
+
+fn choose_provider_option(s: &mut State, id: &str, tx: &mut Tx) {
+    if let Some(page) = s.settings_state_mut() {
+        page.accounts.picker.close();
+    }
+    if id == CUSTOM_PROVIDER_OPTION {
+        s.open_add_custom_provider();
+        tx.scroll_into_view("custom-provider-form");
+    } else {
+        s.choose_provider(id);
+        tx.scroll_into_view("provider-pending");
+    }
+}
+
+fn provider_search_field(s: &mut State) -> &mut TextEdit {
+    &mut s
+        .settings_state_mut()
+        .expect("the picker is on the settings or setup page")
+        .accounts
+        .picker
+        .search
 }
 
 fn provider_picker(
@@ -539,38 +547,173 @@ fn provider_picker(
     k: &'static Kit,
     layer: &mut Vec<El>,
 ) -> El {
-    let accounts = &page.accounts;
-    let options: Vec<ComboboxOption> = list
+    let picker = &page.accounts.picker;
+    let open = picker.open;
+    let trigger = Button::new(label)
+        .icon(&icons::PLUS)
+        .variant(ButtonVariant::Ghost)
+        .expanded(open)
+        .on_press(|s: &mut State| {
+            if let Some(page) = s.settings_state_mut() {
+                let picker = &mut page.accounts.picker;
+                picker.open = !picker.open;
+                picker.search.clear();
+                picker.search.focused = picker.open;
+                picker.active = 0;
+            }
+        })
+        .build(k)
+        .key("add-provider");
+    let popover = Popover::new("provider-popover")
+        .trigger(trigger)
+        .label(label)
+        .placement(placement)
+        .padding(0.0)
+        .open(open)
+        .on_close(|s: &mut State| {
+            if let Some(page) = s.settings_state_mut() {
+                page.accounts.picker.close();
+            }
+        });
+    if !open {
+        return popover.build(k, layer);
+    }
+
+    let exclude_owned: Vec<String> = exclude.iter().map(|id| (*id).to_owned()).collect();
+    let query = picker.search.text.trim().to_lowercase();
+    let show_custom = provider_matches(&query, "Custom provider", CUSTOM_PROVIDER_OPTION);
+    let builtins: Vec<&Account> = list
         .iter()
-        .filter(|a| a.source.is_none() && !exclude.contains(&a.provider.as_str()))
-        .map(|a| {
-            let mut option = ComboboxOption::new(a.provider.clone(), a.name.clone());
-            option.detail.clone_from(&a.provider);
-            option
+        .filter(|a| {
+            a.source.is_none()
+                && !exclude.contains(&a.provider.as_str())
+                && provider_matches(&query, &a.name, &a.provider)
         })
         .collect();
-    Combobox::new("provider", &accounts.picker, &options, |s: &mut State| {
-        &mut s
-            .settings_state_mut()
-            .expect("the picker is on the settings or setup page")
-            .accounts
-            .picker
-    })
-    .label(label)
-    .search_placeholder("Search providers")
-    .trigger(
-        Button::new(label)
-            .icon(&icons::PLUS)
-            .variant(ButtonVariant::Ghost)
-            .expanded(accounts.picker.is_open())
-            .build(k)
-            .key("add-provider"),
-    )
-    .width(CONTROL)
-    .placement(placement)
-    .on_choose(|s: &mut State, id, tx: &mut Tx| {
-        s.choose_provider(id);
-        tx.scroll_into_view("provider-pending");
-    })
-    .build(k, layer)
+    let has_divider = show_custom && !builtins.is_empty();
+    let count = usize::from(show_custom) + builtins.len();
+    let active = (count > 0).then(|| picker.active.min(count - 1));
+    let popup_active = active.map(|i| if has_divider && i >= 1 { i + 1 } else { i });
+
+    let mut items = Vec::with_capacity(count + usize::from(has_divider));
+    if show_custom {
+        items.push(
+            PopupItem::new(CUSTOM_PROVIDER_OPTION, "Custom provider").leading(
+                icon(&icons::PLUS, k.text_size(14.0))
+                    .color(k.c.icon_muted)
+                    .a11y_hidden(),
+            ),
+        );
+    }
+    if has_divider {
+        items.push(PopupItem::divider("custom-divider"));
+    }
+    for account in builtins {
+        items.push(
+            PopupItem::new(account.provider.clone(), account.name.clone())
+                .description(account.provider.clone()),
+        );
+    }
+
+    let key_exclude = exclude_owned;
+    let search = TextInput::new(&picker.search)
+        .plain()
+        .leading_icon(k.glyph.search)
+        .height(36.0)
+        .width(None)
+        .placeholder("Search providers")
+        .label("Search providers")
+        .on_edit(provider_search_field)
+        .on_change(|s: &mut State, _| {
+            if let Some(page) = s.settings_state_mut() {
+                page.accounts.picker.active = 0;
+            }
+        })
+        .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            let Some(page) = s.settings_state_mut() else {
+                return false;
+            };
+            let Some(Ok(list)) = page.accounts.list.as_ref() else {
+                return false;
+            };
+            let (show_custom, builtins) =
+                provider_ids(list, &key_exclude, &page.accounts.picker.search.text);
+            let count = usize::from(show_custom) + builtins.len();
+            match event.key {
+                Key::Escape => page.accounts.picker.close(),
+                Key::Down | Key::Up if count > 0 => {
+                    let active = page.accounts.picker.active.min(count - 1);
+                    let next = if event.key == Key::Down {
+                        (active + 1) % count
+                    } else {
+                        (active + count - 1) % count
+                    };
+                    let next_id = if show_custom && next == 0 {
+                        CUSTOM_PROVIDER_OPTION
+                    } else {
+                        builtins[next - usize::from(show_custom)].as_str()
+                    };
+                    tx.scroll_into_view(format!("provider-option-{next_id}"));
+                    page.accounts.picker.active = next;
+                }
+                Key::Enter if !event.mods.shift && count > 0 => {
+                    let active = page.accounts.picker.active.min(count - 1);
+                    let chosen = if show_custom && active == 0 {
+                        CUSTOM_PROVIDER_OPTION.to_owned()
+                    } else {
+                        builtins[active - usize::from(show_custom)].clone()
+                    };
+                    choose_provider_option(s, &chosen, tx);
+                }
+                _ => return false,
+            }
+            true
+        })
+        .build(k)
+        .key("provider-search");
+
+    let list_el = PopupList::new("provider", "")
+        .width(CONTROL)
+        .max_height(240.0)
+        .items(items)
+        .active(popup_active)
+        .empty_message("No results")
+        .label(label)
+        .on_active(move |s: &mut State, row_index| {
+            if has_divider && row_index == 1 {
+                return;
+            }
+            if let Some(page) = s.settings_state_mut() {
+                page.accounts.picker.active = if has_divider && row_index > 1 {
+                    row_index - 1
+                } else {
+                    row_index
+                };
+            }
+        })
+        .on_choose(choose_provider_option)
+        .build_list(k);
+
+    let body = col()
+        .w(CONTROL)
+        .shrink()
+        .min_h(0.0)
+        .child(row().key("header").w_full().px(4.0).child(search))
+        .child(
+            el().key("divider")
+                .w_full()
+                .h(1.0)
+                .fill(k.c.border_weak)
+                .a11y_hidden(),
+        )
+        .child(
+            col()
+                .key("results")
+                .w_full()
+                .padding(4.0)
+                .shrink()
+                .min_h(0.0)
+                .child(list_el),
+        );
+    popover.child(body).build(k, layer)
 }

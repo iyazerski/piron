@@ -87,14 +87,24 @@ fn custom_provider_form_supports_multi_endpoint_add_and_edit() {
         s.open_settings_section(Section::Models);
         let page = s.settings_page_mut().unwrap();
         page.settings = Some(test_settings());
-        page.accounts.list = Some(Ok(vec![crate::data::Account {
-            provider: "bifrost".into(),
-            name: "Bifrost".into(),
-            oauth: false,
-            api_key: true,
-            source: Some("stored".into()),
-            label: None,
-        }]));
+        page.accounts.list = Some(Ok(vec![
+            crate::data::Account {
+                provider: "bifrost".into(),
+                name: "Bifrost".into(),
+                oauth: false,
+                api_key: true,
+                source: Some("stored".into()),
+                label: None,
+            },
+            crate::data::Account {
+                provider: "google".into(),
+                name: "Google".into(),
+                oauth: true,
+                api_key: true,
+                source: None,
+                label: None,
+            },
+        ]));
         page.accounts.custom = vec![crate::data::CustomProvider {
             id: "bifrost".into(),
             name: Some("Bifrost".into()),
@@ -122,7 +132,15 @@ fn custom_provider_form_supports_multi_endpoint_add_and_edit() {
     });
     settle(&mut ui);
 
-    click_key(&mut ui, "add-custom-provider");
+    click_key(&mut ui, "add-provider");
+    let picker = ui.elements();
+    let custom_opt = by_key(&picker, "provider-option-custom").expect("custom provider option");
+    let google_opt = by_key(&picker, "provider-option-google").expect("google option");
+    assert!(custom_opt.rect[1] < google_opt.rect[1]);
+    let sep = by_key(&picker, "provider-divider-custom-divider")
+        .expect("separator under custom provider");
+    assert!(custom_opt.rect[1] < sep.rect[1] && sep.rect[1] < google_opt.rect[1]);
+    click_key(&mut ui, "provider-option-custom");
     let elements = ui.elements();
     assert!(by_key(&elements, "custom-provider-form").is_some());
     assert!(by_key(&elements, "add-provider").is_none());

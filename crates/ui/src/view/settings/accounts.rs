@@ -1,3 +1,4 @@
+mod custom;
 mod sign_in;
 
 use rune::{El, Tx, col, icon, row, text};
@@ -10,6 +11,7 @@ use crate::app::{Catalog, SettingsPage, State};
 use crate::data::{Account, Model};
 use crate::view::icons;
 use crate::view::widgets::busy;
+use custom::custom_provider_form;
 use sign_in::{pending_provider, sign_in_button};
 
 const FEATURED_PROVIDERS: [&str; 4] = ["openai", "anthropic", "google", "github-copilot"];
@@ -71,21 +73,30 @@ pub(in crate::view) fn accounts_section(
     let mut connected = list.iter().filter(|a| a.source.is_some()).peekable();
     let has_connected = connected.peek().is_some();
     let featured = featured_accounts(list);
-    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
+    let pending = page
+        .accounts
+        .custom_form
+        .as_ref()
+        .map(|form| custom_provider_form(page, form, k, layer))
+        .or_else(|| page.accounts.chosen().map(|c| pending_provider(page, c, k)));
     let choosing = pending.is_some();
 
     let mut out = col().w_full().gap(24.0).children(pending);
     if has_connected {
         let add = (!choosing && featured.is_empty()).then(|| {
-            provider_picker(
-                page,
-                list,
-                &[],
-                "Add provider",
-                Placement::BottomEnd,
-                k,
-                layer,
-            )
+            row()
+                .center_y()
+                .gap(4.0)
+                .child(custom_provider_button(k))
+                .child(provider_picker(
+                    page,
+                    list,
+                    &[],
+                    "Add provider",
+                    Placement::BottomEnd,
+                    k,
+                    layer,
+                ))
         });
         let rows = connected
             .map(|a| {
@@ -136,11 +147,16 @@ pub(in crate::view) fn accounts_section(
                 .iter()
                 .map(|a| featured_provider_row(page, a, k))
                 .collect();
+            let actions = row()
+                .center_y()
+                .gap(4.0)
+                .children(more)
+                .child(custom_provider_button(k));
             let body = col()
                 .w_full()
                 .gap(12.0)
                 .child(divided_rows(k, rows))
-                .children(more.map(|picker| row().child(picker)));
+                .child(actions);
             if has_connected {
                 out = out.child(section(k, "Add a provider", None, body));
             } else {
@@ -193,24 +209,30 @@ pub(super) fn providers(
         }
         Some(Ok(list)) => list,
     };
+    let pending = page
+        .accounts
+        .custom_form
+        .as_ref()
+        .map(|form| custom_provider_form(page, form, k, layer))
+        .or_else(|| page.accounts.chosen().map(|c| pending_provider(page, c, k)));
     let Some(panel) = provider_panel(s, page, list, k) else {
-        let body = match page.accounts.chosen() {
-            Some(chosen) => pending_provider(page, chosen, k),
-            None => empty_providers(page, list, k, layer),
-        };
+        let body = pending.unwrap_or_else(|| empty_providers(page, list, k, layer));
         return (body, None);
     };
-    let pending = page.accounts.chosen().map(|c| pending_provider(page, c, k));
     let add = pending.is_none().then(|| {
-        provider_picker(
-            page,
-            list,
-            &[],
-            "Add provider",
-            Placement::BottomEnd,
-            k,
-            layer,
-        )
+        row()
+            .center_y()
+            .gap(4.0)
+            .child(custom_provider_button(k))
+            .child(provider_picker(
+                page,
+                list,
+                &[],
+                "Add provider",
+                Placement::BottomEnd,
+                k,
+                layer,
+            ))
     });
     let body = col().w_full().gap(14.0).children(pending).child(panel);
     (body, add)
@@ -240,11 +262,25 @@ fn provider_panel(s: &State, page: &SettingsPage, list: &[Account], k: &Kit) -> 
         .map_or(&[][..], |v| v.chat_models.as_slice());
     let offered = |m: &Model| picked.is_empty() || picked.contains(&m.id);
 
+    let edit = accounts.custom_provider(provider).map(|_| {
+        let id = (*provider).to_owned();
+        ActionLink::new("Edit", move |s, tx| {
+            s.open_edit_custom_provider(&id);
+            tx.scroll_into_view("custom-provider-form");
+        })
+        .subtle()
+        .disabled(accounts.custom_form.as_ref().is_some_and(|f| f.is_busy()))
+        .build(k)
+        .key("edit-custom-provider")
+    });
+    let sign_out = account.and_then(|a| sign_out_control(page, a, k));
+    let trailing = (edit.is_some() || sign_out.is_some())
+        .then(|| row().center_y().gap(12.0).children(edit).children(sign_out));
     let head = provider_head_row(
         page,
         provider,
         account.and_then(credentials_hint),
-        account.and_then(|a| sign_out_control(page, a, k)),
+        trailing,
         k,
     );
     let now = chrono::Utc::now();
@@ -474,7 +510,24 @@ fn empty_providers(
                 .color(k.c.text_muted)
                 .wrap(),
         )
-        .child(row().child(button))
+        .child(
+            row()
+                .center_y()
+                .gap(4.0)
+                .child(button)
+                .child(custom_provider_button(k)),
+        )
+}
+
+fn custom_provider_button(k: &Kit) -> El {
+    Button::new("Custom provider")
+        .variant(ButtonVariant::GhostMuted)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            s.open_add_custom_provider();
+            tx.scroll_into_view("custom-provider-form");
+        })
+        .build(k)
+        .key("add-custom-provider")
 }
 
 fn provider_picker(

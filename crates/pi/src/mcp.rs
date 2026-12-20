@@ -240,7 +240,7 @@ fn clean_kv_map(
     Ok(out)
 }
 
-fn detect_indent(text: &str) -> Option<&str> {
+pub(crate) fn detect_indent(text: &str) -> Option<&str> {
     for line in text.lines() {
         let trimmed = line.trim_start_matches([' ', '\t']);
         if !trimmed.is_empty() && trimmed.len() < line.len() {

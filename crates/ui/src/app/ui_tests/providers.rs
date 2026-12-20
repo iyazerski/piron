@@ -81,6 +81,83 @@ fn adding_a_provider_shows_its_card_with_the_ways_to_sign_in() {
 }
 
 #[test]
+fn custom_provider_form_supports_multi_endpoint_add_and_edit() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.open_settings_section(Section::Models);
+        let page = s.settings_page_mut().unwrap();
+        page.settings = Some(test_settings());
+        page.accounts.list = Some(Ok(vec![crate::data::Account {
+            provider: "bifrost".into(),
+            name: "Bifrost".into(),
+            oauth: false,
+            api_key: true,
+            source: Some("stored".into()),
+            label: None,
+        }]));
+        page.accounts.custom = vec![crate::data::CustomProvider {
+            id: "bifrost".into(),
+            name: Some("Bifrost".into()),
+            auth_header: true,
+            api_key: None,
+            endpoints: vec![
+                crate::data::ProviderEndpoint {
+                    api: "anthropic-messages".into(),
+                    base_url: "https://bifrost.example.com/anthropic".into(),
+                    models: vec![crate::data::ProviderModelSpec {
+                        id: "claude-opus".into(),
+                        name: Some("Claude Opus".into()),
+                    }],
+                },
+                crate::data::ProviderEndpoint {
+                    api: "openai-responses".into(),
+                    base_url: "https://bifrost.example.com/openai/v1".into(),
+                    models: vec![crate::data::ProviderModelSpec {
+                        id: "gpt-luna".into(),
+                        name: Some("GPT Luna".into()),
+                    }],
+                },
+            ],
+        }];
+    });
+    settle(&mut ui);
+
+    click_key(&mut ui, "add-custom-provider");
+    let elements = ui.elements();
+    assert!(by_key(&elements, "custom-provider-form").is_some());
+    assert!(by_key(&elements, "add-provider").is_none());
+    click_label(&mut ui, "Display name");
+    ui.paste("LiteLLM Proxy");
+    settle(&mut ui);
+    let form = ui
+        .state
+        .settings_page()
+        .unwrap()
+        .accounts
+        .custom_form
+        .as_ref()
+        .unwrap();
+    assert_eq!(form.name.text, "LiteLLM Proxy");
+    assert_eq!(form.id.text, "litellm-proxy");
+    click_key(&mut ui, "custom-provider-add-endpoint");
+    let elements = ui.elements();
+    assert!(by_key(&elements, "custom-endpoint-url-0").is_some());
+    assert!(by_key(&elements, "custom-endpoint-url-1").is_some());
+    click_label(&mut ui, "Cancel custom provider");
+    assert!(by_key(&ui.elements(), "custom-provider-form").is_none());
+
+    click_key(&mut ui, "edit-custom-provider");
+    let elements = ui.elements();
+    assert!(has_text(&elements, "Edit Bifrost"));
+    assert!(by_key(&elements, "custom-endpoint-url-1").is_some());
+    click_key(&mut ui, "custom-provider-remove");
+    assert!(has_text(
+        &ui.elements(),
+        "Remove this provider from models.json?"
+    ));
+}
+
+#[test]
 fn cancelled_sign_in_errors_do_not_interrupt_a_retry() {
     use crate::app::settings::SignInTarget::Accounts;
 

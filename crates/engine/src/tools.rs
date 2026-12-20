@@ -80,6 +80,10 @@ pub enum Tool {
     McpSignIn,
     McpSignOut,
     ListAccounts,
+    ListCustomProviders,
+    SaveCustomProvider,
+    RemoveCustomProvider,
+    FetchProviderModels,
     AccountQuota,
     SignIn,
     SignInState,
@@ -355,6 +359,24 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             ok(engine.mcp_sign_out(&args.server).await?)
         }
         Tool::ListAccounts => engine.accounts().await,
+        Tool::ListCustomProviders => ok(engine.custom_providers().await?),
+        Tool::SaveCustomProvider => ok(engine.save_custom_provider(parse(args)?).await?),
+        Tool::RemoveCustomProvider => {
+            let args: ProviderArgs = parse(args)?;
+            ok(engine.remove_custom_provider(&args.provider).await?)
+        }
+        Tool::FetchProviderModels => {
+            let args: FetchProviderModelsArgs = parse(args)?;
+            engine
+                .fetch_provider_models(
+                    &args.api,
+                    &args.base_url,
+                    args.api_key.as_deref(),
+                    args.auth_header,
+                    args.provider.as_deref(),
+                )
+                .await
+        }
         Tool::AccountQuota => engine.account_quota().await,
         Tool::SignIn => {
             let args: SignInArgs = parse(args)?;
@@ -460,6 +482,19 @@ struct AttemptArgs {
 #[serde(deny_unknown_fields)]
 struct ProviderArgs {
     provider: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FetchProviderModelsArgs {
+    api: String,
+    base_url: String,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    auth_header: bool,
+    #[serde(default)]
+    provider: Option<String>,
 }
 
 #[derive(Deserialize)]

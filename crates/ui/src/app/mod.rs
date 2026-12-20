@@ -36,7 +36,8 @@ pub use self::page::{
     QuestionForm, SkillList, Target, Top, Voice,
 };
 pub use self::settings::{
-    AddMcpForm, AddMcpKind, AddPackage, Outcome, QR_SIZE, Section, SettingsPage, Update,
+    AddMcpForm, AddMcpKind, AddPackage, CustomProviderForm, EndpointForm, Outcome, QR_SIZE,
+    Section, SettingsPage, Update,
 };
 pub use self::setup::{PiState, SetupState, Tour, TourStep};
 

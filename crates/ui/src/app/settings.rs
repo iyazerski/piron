@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use rune::{Image, TextEdit};
-use rune_kit::{ComboboxState, NumberFieldState, ShortcutRecorderState};
+use rune_kit::{ComboboxState, NumberFieldState, SelectState, ShortcutRecorderState};
 use serde_json::{Value, json};
 
 use super::{ModelSelectorState, Page, State, Window};
 use crate::client::Subscription;
 use crate::data::{
-    Account, AgentTool, Instructions, LinkStatus, McpList, Pairing, PhoneLink, QuotaWindow,
-    RelayLink, Resource, ResourceKind, Settings, SignIn, ToolStatuses,
+    Account, AgentTool, CustomProvider, Instructions, LinkStatus, McpList, Pairing, PhoneLink,
+    QuotaWindow, RelayLink, Resource, ResourceKind, Settings, SignIn, ToolStatuses,
 };
 
 pub const QR_SIZE: f32 = 184.0;
@@ -207,9 +207,55 @@ pub struct Mcp {
 
 /// pi's providers and their sign-in. Listing them starts a pi, so they load when their section
 /// first shows.
+pub struct EndpointForm {
+    pub api: String,
+    pub api_picker: SelectState,
+    pub base_url: TextEdit,
+    pub models: TextEdit,
+    pub fetching: bool,
+    pub error: Option<String>,
+}
+
+impl Default for EndpointForm {
+    fn default() -> Self {
+        Self {
+            api: "openai-completions".to_owned(),
+            api_picker: SelectState::default(),
+            base_url: TextEdit::default(),
+            models: TextEdit::default(),
+            fetching: false,
+            error: None,
+        }
+    }
+}
+
+pub struct CustomProviderForm {
+    pub editing: bool,
+    pub name: TextEdit,
+    pub id: TextEdit,
+    pub id_edited: bool,
+    pub api_key: TextEdit,
+    pub has_models_json_key: bool,
+    pub auth_header: bool,
+    pub endpoints: Vec<EndpointForm>,
+    pub error: Option<String>,
+    pub saving: bool,
+    pub confirm_remove: bool,
+    pub removing: bool,
+    pub model_names: HashMap<String, String>,
+}
+
+impl CustomProviderForm {
+    pub fn is_busy(&self) -> bool {
+        self.saving || self.removing
+    }
+}
+
 #[derive(Default)]
 pub struct Accounts {
     pub list: Option<Result<Vec<Account>, String>>,
+    pub custom: Vec<CustomProvider>,
+    pub custom_form: Option<CustomProviderForm>,
     pub picker: ComboboxState,
     /// Provider shown in Models, independent of the pending sign-in.
     pub selected: Option<String>,
@@ -225,6 +271,10 @@ impl Accounts {
         let list = self.list.as_ref()?.as_ref().ok()?;
         list.iter()
             .find(|a| Some(&a.provider) == self.chosen.as_ref())
+    }
+
+    pub fn custom_provider(&self, provider: &str) -> Option<&CustomProvider> {
+        self.custom.iter().find(|p| p.id == provider)
     }
 
     pub fn name<'a>(&'a self, provider: &'a str) -> &'a str {
@@ -374,6 +424,14 @@ impl SettingsPage {
         if self.accounts.picker.is_open() {
             self.accounts.picker.close();
             return true;
+        }
+        if let Some(form) = &mut self.accounts.custom_form {
+            for endpoint in &mut form.endpoints {
+                if endpoint.api_picker.is_open() {
+                    endpoint.api_picker.close();
+                    return true;
+                }
+            }
         }
         false
     }

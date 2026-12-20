@@ -1,6 +1,7 @@
 import { getAgentDir, ModelRuntime, SettingsManager, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { accounts, signIn, signOut } from "./lib/accounts.ts";
 import { setMcpEnabled, signInMcp } from "./lib/mcp.ts";
+import { fetchProviderModels, setProviderKey, type FetchModelsRequest } from "./lib/providers.ts";
 import { accountQuota } from "./lib/quota.ts";
 import { resources, setPackageEnabled, type Change } from "./lib/resources.ts";
 
@@ -11,6 +12,8 @@ type Request =
 	| { topic: "quota" }
 	| { topic: "signIn"; provider: string; apiKey: boolean }
 	| { topic: "signOut"; provider: string }
+	| { topic: "setProviderKey"; provider: string; key: string | null }
+	| ({ topic: "fetchProviderModels" } & FetchModelsRequest)
 	| { topic: "setMcpEnabled"; server: string; enabled: boolean }
 	| { topic: "mcpSignIn"; server: string; reauth?: boolean };
 
@@ -47,6 +50,11 @@ export default function (pi: ExtensionAPI) {
 					} else if (request.topic === "signOut") {
 						await signOut(runtime, request.provider);
 						answer = { ok: null };
+					} else if (request.topic === "setProviderKey") {
+						await setProviderKey(runtime, request.provider, request.key);
+						answer = { ok: null };
+					} else if (request.topic === "fetchProviderModels") {
+						answer = { ok: await fetchProviderModels(runtime, request) };
 					} else {
 						const settings = SettingsManager.create(ctx.cwd, getAgentDir());
 						await signIn(runtime, ctx.ui, request.provider, request.apiKey, () => settings.getOrCreateDeviceId());

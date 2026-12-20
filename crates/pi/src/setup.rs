@@ -45,6 +45,21 @@ pub enum Request<'a> {
     SignOut {
         provider: &'a str,
     },
+    SetProviderKey {
+        provider: &'a str,
+        key: Option<&'a str>,
+    },
+    FetchProviderModels {
+        api: &'a str,
+        #[serde(rename = "baseUrl")]
+        base_url: &'a str,
+        #[serde(rename = "apiKey", skip_serializing_if = "Option::is_none")]
+        api_key: Option<&'a str>,
+        #[serde(rename = "authHeader")]
+        auth_header: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider: Option<&'a str>,
+    },
 }
 
 #[derive(Deserialize)]

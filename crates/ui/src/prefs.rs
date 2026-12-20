@@ -275,7 +275,10 @@ mod tests {
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.19"));
         fresh.available_release = Some("0.2.20".into());
         assert!(!fresh.note_launch_version("0.2.19", true));
-        assert_eq!(fresh.available_release.as_deref(), Some("0.2.20"));
+        assert_eq!(
+            fresh.available_release.as_deref(),
+            (!cfg!(windows)).then_some("0.2.20")
+        );
         assert!(fresh.note_launch_version("0.2.20", true));
         assert!(fresh.available_release.is_none());
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.20"));

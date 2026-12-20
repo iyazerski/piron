@@ -281,14 +281,11 @@ impl Turns {
     }
 
     pub async fn chat_counts(&self, session: &str, live: Option<&Live>) -> Result<Counts> {
-        let (revision, cached) = {
-            let cache = self.lock();
-            (cache.revision, cache.chats.get(session).copied())
-        };
-        let saved = if let Some(live) = live {
+        let (revision, saved) = if let Some(live) = live {
+            let revision = self.lock().revision;
             let saved = self.runs_with_keys(session)?;
             match self.live_trees(session, saved, live).await? {
-                LiveTrees::SavedOnly(saved) => Some(saved),
+                LiveTrees::SavedOnly(saved) => (revision, Some(saved)),
                 LiveTrees::Empty => return Ok(Counts::default()),
                 LiveTrees::Ready {
                     scratch,
@@ -306,9 +303,16 @@ impl Turns {
                 }
             }
         } else {
-            None
+            let cache = self.lock();
+            if let Some(counts) = cache.chats.get(session).copied() {
+                return Ok(counts);
+            }
+            (cache.revision, None)
         };
-        if let Some(counts) = cached {
+        // Re-check after awaiting live_trees so a save in between can't return a stale cache hit.
+        if saved.is_some()
+            && let Some(counts) = self.lock().chats.get(session).copied()
+        {
             return Ok(counts);
         }
         let saved = match saved {

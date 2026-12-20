@@ -5,9 +5,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use url::Url;
 
-use crate::mcp::detect_indent;
+use crate::mcp::{is_http_url, is_safe_id, read_json_file, write_json_file};
 
 pub const APIS: [&str; 4] = [
     "openai-completions",
@@ -75,29 +74,19 @@ pub struct SavedProvider {
 
 /// Lists custom API-based providers defined in `models.json` (entries with `models`).
 pub fn list(agent_dir: &Path) -> Result<Vec<CustomProvider>> {
-    let Some(file) = read_models_json(agent_dir)? else {
+    let Some(file) = read_json_file(&agent_dir.join("models.json"), "providers")? else {
         return Ok(Vec::new());
     };
     let Some(providers) = file.root.get("providers").and_then(Value::as_object) else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::new();
-    for (id, value) in providers {
-        let Some(entry) = value.as_object() else {
-            continue;
-        };
-        if let Some(provider) = parse_provider(id, entry) {
-            out.push(provider);
-        }
-    }
+    let mut out: Vec<CustomProvider> = providers
+        .iter()
+        .filter_map(|(id, value)| parse_provider(id, value.as_object()?))
+        .collect();
     out.sort_by(|a, b| {
-        let a_label = a.name.as_deref().unwrap_or(&a.id);
-        let b_label = b.name.as_deref().unwrap_or(&b.id);
-        a_label
-            .bytes()
-            .map(|c| c.to_ascii_lowercase())
-            .cmp(b_label.bytes().map(|c| c.to_ascii_lowercase()))
-            .then_with(|| a.id.cmp(&b.id))
+        let label = |p: &CustomProvider| p.name.as_deref().unwrap_or(&p.id).to_ascii_lowercase();
+        label(a).cmp(&label(b)).then_with(|| a.id.cmp(&b.id))
     });
     Ok(out)
 }
@@ -106,7 +95,12 @@ pub fn list(agent_dir: &Path) -> Result<Vec<CustomProvider>> {
 /// per-model metadata on edit.
 pub fn save(agent_dir: &Path, spec: &SaveProvider) -> Result<SavedProvider> {
     let id = spec.id.trim();
-    validate_id(id)?;
+    if id.is_empty() {
+        bail!("Enter a provider ID.");
+    }
+    if !is_safe_id(id) {
+        bail!("Provider ID can only use letters, numbers, `_`, and `-`.");
+    }
     let name = clean_optional(spec.name.as_deref(), "Display name")?;
     let endpoints = validate_endpoints(&spec.endpoints)?;
 
@@ -118,24 +112,22 @@ pub fn save(agent_dir: &Path, spec: &SaveProvider) -> Result<SavedProvider> {
         bail!("Enter an API key (use any placeholder for local servers).");
     }
 
-    let existing_file = read_models_json(agent_dir)?;
-    let (mut root, indent, previous) = match existing_file {
+    let path = agent_dir.join("models.json");
+    let (mut root, indent, previous) = match read_json_file(&path, "providers")? {
         Some(file) => (file.root, file.indent, Some(file.bytes)),
         None => (Map::new(), "  ".to_owned(), None),
     };
-
-    let providers = root
+    let Value::Object(providers) = root
         .entry("providers")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Value::Object(providers) = providers else {
+        .or_insert_with(|| Value::Object(Map::new()))
+    else {
         bail!("models.json: expected \"providers\" to be an object");
     };
 
-    if spec.editing {
-        if !providers.contains_key(id) {
-            bail!("Provider \"{id}\" isn't in models.json.");
-        }
-    } else if providers.contains_key(id) {
+    if spec.editing && !providers.contains_key(id) {
+        bail!("Provider \"{id}\" isn't in models.json.");
+    }
+    if !spec.editing && providers.contains_key(id) {
         bail!("Provider \"{id}\" already exists.");
     }
 
@@ -144,69 +136,58 @@ pub fn save(agent_dir: &Path, spec: &SaveProvider) -> Result<SavedProvider> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    let mut existing_models: HashMap<String, Map<String, Value>> = entry
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let obj = item.as_object()?;
+            let model_id = obj.get("id").and_then(Value::as_str)?;
+            Some((model_id.to_owned(), obj.clone()))
+        })
+        .collect();
 
-    let mut existing_models: HashMap<String, Map<String, Value>> = HashMap::new();
-    if let Some(models) = entry.get("models").and_then(Value::as_array) {
-        for item in models {
-            if let Some(obj) = item.as_object()
-                && let Some(model_id) = obj.get("id").and_then(Value::as_str)
-            {
-                existing_models.insert(model_id.to_owned(), obj.clone());
-            }
-        }
-    }
-
-    match name {
-        Some(name) => {
-            entry.insert("name".to_owned(), Value::String(name));
-        }
-        None => {
-            entry.remove("name");
-        }
-    }
-
+    set_opt(&mut entry, "name", name);
     if spec.auth_header {
         entry.insert("authHeader".to_owned(), Value::Bool(true));
     } else {
         entry.remove("authHeader");
     }
 
+    // Single-endpoint providers set `api`/`baseUrl` once at provider level; multi-endpoint ones
+    // store them on each model.
     let single = endpoints.len() == 1;
-    let mut models_out = Vec::new();
     if single {
-        let endpoint = &endpoints[0];
+        entry.insert("api".to_owned(), Value::String(endpoints[0].api.clone()));
         entry.insert(
             "baseUrl".to_owned(),
-            Value::String(endpoint.base_url.clone()),
+            Value::String(endpoints[0].base_url.clone()),
         );
-        entry.insert("api".to_owned(), Value::String(endpoint.api.clone()));
+    } else {
+        entry.remove("api");
+        entry.remove("baseUrl");
+    }
+
+    let mut models_out = Vec::new();
+    for endpoint in &endpoints {
         for model in &endpoint.models {
             let mut obj = existing_models.remove(&model.id).unwrap_or_default();
             obj.insert("id".to_owned(), Value::String(model.id.clone()));
-            obj.remove("api");
-            obj.remove("baseUrl");
-            if let Some(model_name) = &model.name {
-                obj.insert("name".to_owned(), Value::String(model_name.clone()));
-            }
-            models_out.push(Value::Object(obj));
-        }
-    } else {
-        entry.remove("baseUrl");
-        entry.remove("api");
-        for endpoint in &endpoints {
-            for model in &endpoint.models {
-                let mut obj = existing_models.remove(&model.id).unwrap_or_default();
-                obj.insert("id".to_owned(), Value::String(model.id.clone()));
+            if single {
+                obj.remove("api");
+                obj.remove("baseUrl");
+            } else {
                 obj.insert("api".to_owned(), Value::String(endpoint.api.clone()));
                 obj.insert(
                     "baseUrl".to_owned(),
                     Value::String(endpoint.base_url.clone()),
                 );
-                if let Some(model_name) = &model.name {
-                    obj.insert("name".to_owned(), Value::String(model_name.clone()));
-                }
-                models_out.push(Value::Object(obj));
             }
+            if let Some(model_name) = &model.name {
+                obj.insert("name".to_owned(), Value::String(model_name.clone()));
+            }
+            models_out.push(Value::Object(obj));
         }
     }
     entry.insert("models".to_owned(), Value::Array(models_out));
@@ -222,7 +203,7 @@ pub fn save(agent_dir: &Path, spec: &SaveProvider) -> Result<SavedProvider> {
     };
 
     providers.insert(id.to_owned(), Value::Object(entry));
-    write_models_json(agent_dir, &root, &indent)?;
+    write_json_file(&path, &root, &indent)?;
     Ok(SavedProvider {
         previous,
         key_action,
@@ -231,24 +212,23 @@ pub fn save(agent_dir: &Path, spec: &SaveProvider) -> Result<SavedProvider> {
 
 /// Removes a custom provider entry from `models.json`.
 pub fn remove(agent_dir: &Path, id: &str) -> Result<()> {
-    let Some(mut file) = read_models_json(agent_dir)? else {
-        bail!("Provider \"{id}\" isn't in models.json.");
-    };
-    let Some(providers) = file
+    let path = agent_dir.join("models.json");
+    let missing = || anyhow::anyhow!("Provider \"{id}\" isn't in models.json.");
+    let mut file = read_json_file(&path, "providers")?.ok_or_else(missing)?;
+    let providers = file
         .root
         .get_mut("providers")
         .and_then(Value::as_object_mut)
-    else {
-        bail!("Provider \"{id}\" isn't in models.json.");
-    };
-    let Some(existing) = providers.get(id).and_then(Value::as_object) else {
-        bail!("Provider \"{id}\" isn't in models.json.");
-    };
+        .ok_or_else(missing)?;
+    let existing = providers
+        .get(id)
+        .and_then(Value::as_object)
+        .ok_or_else(missing)?;
     if parse_provider(id, existing).is_none() {
         bail!("Provider \"{id}\" isn't a custom provider.");
     }
     providers.remove(id);
-    write_models_json(agent_dir, &file.root, &file.indent)
+    write_json_file(&path, &file.root, &file.indent)
 }
 
 /// Restores `models.json` after a failed companion write to `auth.json`.
@@ -275,82 +255,63 @@ fn parse_provider(id: &str, entry: &Map<String, Value>) -> Option<CustomProvider
 
     for item in models {
         let obj = item.as_object()?;
-        let model_id = obj.get("id")?.as_str()?.trim();
-        if model_id.is_empty() {
-            return None;
-        }
-        let api = obj
-            .get("api")
-            .and_then(Value::as_str)
-            .or(provider_api)?
-            .trim();
-        let base_url = obj
-            .get("baseUrl")
-            .and_then(Value::as_str)
-            .or(provider_base_url)?
-            .trim();
-        if api.is_empty() || base_url.is_empty() {
-            return None;
-        }
-        let model_name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
-        let key = (api.to_owned(), base_url.to_owned());
-        let slot = match index.get(&key).copied() {
-            Some(slot) => slot,
-            None => {
-                let slot = endpoints.len();
-                index.insert(key.clone(), slot);
-                endpoints.push(Endpoint {
-                    api: key.0,
-                    base_url: key.1,
-                    models: Vec::new(),
-                });
-                slot
-            }
-        };
+        let model_id = trimmed_str(obj, "id")?;
+        let api = trimmed_str(obj, "api").or_else(|| {
+            provider_api
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })?;
+        let base_url = trimmed_str(obj, "baseUrl").or_else(|| {
+            provider_base_url
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })?;
+        let key = (api, base_url);
+        let slot = *index.entry(key.clone()).or_insert_with(|| {
+            endpoints.push(Endpoint {
+                api: key.0,
+                base_url: key.1,
+                models: Vec::new(),
+            });
+            endpoints.len() - 1
+        });
         endpoints[slot].models.push(ModelSpec {
-            id: model_id.to_owned(),
-            name: model_name,
+            id: model_id,
+            name: trimmed_str(obj, "name"),
         });
     }
 
     Some(CustomProvider {
         id: id.to_owned(),
-        name: entry
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned),
+        name: trimmed_str(entry, "name"),
         auth_header: entry
             .get("authHeader")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        api_key: entry
-            .get("apiKey")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned),
+        api_key: trimmed_str(entry, "apiKey"),
         endpoints,
     })
 }
 
-fn validate_id(id: &str) -> Result<()> {
-    if id.is_empty() {
-        bail!("Enter a provider ID.");
+fn trimmed_str(map: &Map<String, Value>, key: &str) -> Option<String> {
+    map.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn set_opt(map: &mut Map<String, Value>, key: &str, value: Option<String>) {
+    match value {
+        Some(v) => {
+            map.insert(key.to_owned(), Value::String(v));
+        }
+        None => {
+            map.remove(key);
+        }
     }
-    if !id
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        bail!("Provider ID can only use letters, numbers, `_`, and `-`.");
-    }
-    Ok(())
 }
 
 fn clean_optional(value: Option<&str>, label: &str) -> Result<Option<String>> {
@@ -375,10 +336,7 @@ fn validate_endpoints(raw: &[Endpoint]) -> Result<Vec<Endpoint>> {
             bail!("Unsupported API \"{api}\".");
         }
         let base_url = endpoint.base_url.trim();
-        let valid_url = Url::parse(base_url)
-            .ok()
-            .is_some_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host());
-        if !valid_url || base_url.contains(['\r', '\n']) {
+        if !is_http_url(base_url) || base_url.contains(['\r', '\n']) {
             bail!("Enter an http:// or https:// base URL.");
         }
         if endpoint.models.is_empty() {
@@ -393,10 +351,9 @@ fn validate_endpoints(raw: &[Endpoint]) -> Result<Vec<Endpoint>> {
             if !seen_models.insert(model_id.to_owned()) {
                 bail!("Duplicate model ID \"{model_id}\".");
             }
-            let model_name = clean_optional(model.name.as_deref(), "Model name")?;
             models.push(ModelSpec {
                 id: model_id.to_owned(),
-                name: model_name,
+                name: clean_optional(model.name.as_deref(), "Model name")?,
             });
         }
         out.push(Endpoint {
@@ -408,57 +365,32 @@ fn validate_endpoints(raw: &[Endpoint]) -> Result<Vec<Endpoint>> {
     Ok(out)
 }
 
-struct ModelsJson {
-    root: Map<String, Value>,
-    indent: String,
-    bytes: Vec<u8>,
-}
-
-fn read_models_json(agent_dir: &Path) -> Result<Option<ModelsJson>> {
-    let path = agent_dir.join("models.json");
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
-    };
-    let text = std::str::from_utf8(&bytes)
-        .with_context(|| format!("{} isn't valid UTF-8", path.display()))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let indent = detect_indent(text).unwrap_or("  ").to_owned();
-    let parsed: Value =
-        serde_json::from_str(text).with_context(|| format!("parsing {}", path.display()))?;
-    let Value::Object(root) = parsed else {
-        bail!(
-            "{}: expected an object with a \"providers\" object",
-            path.display()
-        );
-    };
-    Ok(Some(ModelsJson {
-        root,
-        indent,
-        bytes,
-    }))
-}
-
-fn write_models_json(agent_dir: &Path, root: &Map<String, Value>, indent: &str) -> Result<()> {
-    let mut out = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes());
-    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
-    Value::Object(root.clone()).serialize(&mut ser)?;
-    out.push(b'\n');
-    std::fs::create_dir_all(agent_dir)
-        .with_context(|| format!("creating {}", agent_dir.display()))?;
-    piron_json_file::save_bytes(&agent_dir.join("models.json"), &out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn model(id: &str) -> ModelSpec {
-        ModelSpec {
+    fn ep(api: &str, base_url: &str, models: &[&str]) -> Endpoint {
+        Endpoint {
+            api: api.into(),
+            base_url: base_url.into(),
+            models: models
+                .iter()
+                .map(|id| ModelSpec {
+                    id: (*id).into(),
+                    name: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn spec(id: &str, api_key: Option<&str>, endpoints: Vec<Endpoint>) -> SaveProvider {
+        SaveProvider {
+            editing: false,
             id: id.into(),
             name: None,
+            auth_header: false,
+            api_key: api_key.map(str::to_owned),
+            endpoints,
         }
     }
 
@@ -466,26 +398,27 @@ mod tests {
     fn saves_single_and_multi_endpoint_providers_and_preserves_metadata() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("models.json");
+        let read_json =
+            || serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap();
 
-        // Single-endpoint provider with literal key delegates key storage to auth.json.
         let saved = save(
             dir.path(),
             &SaveProvider {
-                editing: false,
-                id: "litellm".into(),
                 name: Some("LiteLLM".into()),
-                auth_header: false,
-                api_key: Some("sk-secret".into()),
-                endpoints: vec![Endpoint {
-                    api: "openai-completions".into(),
-                    base_url: "https://llm.example.com/v1".into(),
-                    models: vec![model("gpt-a"), model("claude-b")],
-                }],
+                ..spec(
+                    "litellm",
+                    Some("sk-secret"),
+                    vec![ep(
+                        "openai-completions",
+                        "https://llm.example.com/v1",
+                        &["gpt-a", "claude-b"],
+                    )],
+                )
             },
         )
         .unwrap();
         assert_eq!(saved.key_action, KeyAction::Store("sk-secret".into()));
-        let json: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let json = read_json();
         assert_eq!(json["providers"]["litellm"]["api"], "openai-completions");
         assert_eq!(
             json["providers"]["litellm"]["baseUrl"],
@@ -493,27 +426,27 @@ mod tests {
         );
         assert!(json["providers"]["litellm"].get("apiKey").is_none());
 
-        // Multi-endpoint provider (Bifrost-style) puts api and baseUrl on each model.
         let saved = save(
             dir.path(),
             &SaveProvider {
-                editing: false,
-                id: "bifrost".into(),
                 name: Some("Bifrost".into()),
                 auth_header: true,
-                api_key: Some("$BIFROST_KEY".into()),
-                endpoints: vec![
-                    Endpoint {
-                        api: "anthropic-messages".into(),
-                        base_url: "https://bifrost.example.com/anthropic".into(),
-                        models: vec![model("claude-opus")],
-                    },
-                    Endpoint {
-                        api: "openai-responses".into(),
-                        base_url: "https://bifrost.example.com/openai/v1".into(),
-                        models: vec![model("gpt-luna")],
-                    },
-                ],
+                ..spec(
+                    "bifrost",
+                    Some("$BIFROST_KEY"),
+                    vec![
+                        ep(
+                            "anthropic-messages",
+                            "https://bifrost.example.com/anthropic",
+                            &["claude-opus"],
+                        ),
+                        ep(
+                            "openai-responses",
+                            "https://bifrost.example.com/openai/v1",
+                            &["gpt-luna"],
+                        ),
+                    ],
+                )
             },
         )
         .unwrap();
@@ -526,9 +459,7 @@ mod tests {
         assert_eq!(bifrost.api_key.as_deref(), Some("$BIFROST_KEY"));
         assert_eq!(bifrost.endpoints.len(), 2);
 
-        // Preserve extra fields like cost/compat when editing.
-        let mut raw: Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut raw = read_json();
         raw["providers"]["litellm"]["compat"] = serde_json::json!({"supportsStore": false});
         raw["providers"]["litellm"]["models"][0]["cost"] =
             serde_json::json!({"input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0});
@@ -538,20 +469,21 @@ mod tests {
             dir.path(),
             &SaveProvider {
                 editing: true,
-                id: "litellm".into(),
                 name: Some("LiteLLM Proxy".into()),
-                auth_header: false,
-                api_key: None,
-                endpoints: vec![Endpoint {
-                    api: "openai-completions".into(),
-                    base_url: "https://llm.example.com/v1".into(),
-                    models: vec![model("gpt-a"), model("gemini-c")],
-                }],
+                ..spec(
+                    "litellm",
+                    None,
+                    vec![ep(
+                        "openai-completions",
+                        "https://llm.example.com/v1",
+                        &["gpt-a", "gemini-c"],
+                    )],
+                )
             },
         )
         .unwrap();
         assert_eq!(edited.key_action, KeyAction::Keep);
-        let after: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let after = read_json();
         assert_eq!(
             after["providers"]["litellm"]["compat"]["supportsStore"],
             false
@@ -584,64 +516,40 @@ mod tests {
     fn rejects_invalid_specs() {
         let dir = tempfile::tempdir().unwrap();
         let bad = [
-            SaveProvider {
-                editing: false,
-                id: "bad id".into(),
-                name: None,
-                auth_header: false,
-                api_key: Some("k".into()),
-                endpoints: vec![Endpoint {
-                    api: "openai-completions".into(),
-                    base_url: "https://example.com/v1".into(),
-                    models: vec![model("m")],
-                }],
-            },
-            SaveProvider {
-                editing: false,
-                id: "no-key".into(),
-                name: None,
-                auth_header: false,
-                api_key: None,
-                endpoints: vec![Endpoint {
-                    api: "openai-completions".into(),
-                    base_url: "https://example.com/v1".into(),
-                    models: vec![model("m")],
-                }],
-            },
-            SaveProvider {
-                editing: false,
-                id: "bad-url".into(),
-                name: None,
-                auth_header: false,
-                api_key: Some("k".into()),
-                endpoints: vec![Endpoint {
-                    api: "openai-completions".into(),
-                    base_url: "ftp://example.com".into(),
-                    models: vec![model("m")],
-                }],
-            },
-            SaveProvider {
-                editing: false,
-                id: "dup-models".into(),
-                name: None,
-                auth_header: false,
-                api_key: Some("k".into()),
-                endpoints: vec![
-                    Endpoint {
-                        api: "openai-completions".into(),
-                        base_url: "https://a.example.com/v1".into(),
-                        models: vec![model("same")],
-                    },
-                    Endpoint {
-                        api: "anthropic-messages".into(),
-                        base_url: "https://b.example.com/anthropic".into(),
-                        models: vec![model("same")],
-                    },
+            spec(
+                "bad id",
+                Some("k"),
+                vec![ep("openai-completions", "https://example.com/v1", &["m"])],
+            ),
+            spec(
+                "no-key",
+                None,
+                vec![ep("openai-completions", "https://example.com/v1", &["m"])],
+            ),
+            spec(
+                "bad-url",
+                Some("k"),
+                vec![ep("openai-completions", "ftp://example.com", &["m"])],
+            ),
+            spec(
+                "dup-models",
+                Some("k"),
+                vec![
+                    ep("openai-completions", "https://a.example.com/v1", &["same"]),
+                    ep(
+                        "anthropic-messages",
+                        "https://b.example.com/anthropic",
+                        &["same"],
+                    ),
                 ],
-            },
+            ),
         ];
-        for spec in bad {
-            assert!(save(dir.path(), &spec).is_err(), "accepted {:?}", spec.id);
+        for bad_spec in bad {
+            assert!(
+                save(dir.path(), &bad_spec).is_err(),
+                "accepted {:?}",
+                bad_spec.id
+            );
         }
     }
 }

@@ -196,35 +196,24 @@ impl Engine {
         .await
         .context("saving custom provider")??;
 
-        let key_result = match saved.key_action {
-            providers::KeyAction::Keep => Ok(()),
-            providers::KeyAction::Store(key) => self
-                .pi_setup(Request::SetProviderKey {
-                    provider: &id,
-                    key: Some(&key),
-                })
-                .await
-                .map(drop),
-            providers::KeyAction::ClearStored => self
-                .pi_setup(Request::SetProviderKey {
-                    provider: &id,
-                    key: None,
-                })
-                .await
-                .map(drop),
+        let key_update = match &saved.key_action {
+            providers::KeyAction::Keep => None,
+            providers::KeyAction::Store(key) => Some(Some(key.as_str())),
+            providers::KeyAction::ClearStored => Some(None),
         };
-        if let Err(err) = key_result {
-            let rollback_dir = dir.clone();
+        if let Some(key) = key_update
+            && let Err(err) = self
+                .pi_setup(Request::SetProviderKey { provider: &id, key })
+                .await
+        {
             let _ = tokio::task::spawn_blocking(move || {
-                providers::restore(&rollback_dir, saved.previous.as_deref())
+                providers::restore(&dir, saved.previous.as_deref())
             })
             .await;
             return Err(err);
         }
         let _ = self.0.catalog.sources();
-        tokio::task::spawn_blocking(move || providers::list(&dir))
-            .await
-            .context("listing custom providers")?
+        self.custom_providers().await
     }
 
     pub async fn remove_custom_provider(
@@ -251,9 +240,7 @@ impl Engine {
             eprintln!("clearing stored key for {id}: {err:#}");
         }
         let _ = self.0.catalog.sources();
-        tokio::task::spawn_blocking(move || providers::list(&dir))
-            .await
-            .context("listing custom providers")?
+        self.custom_providers().await
     }
 
     pub async fn fetch_provider_models(

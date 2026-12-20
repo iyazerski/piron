@@ -501,7 +501,11 @@ fn provider_matches(query: &str, name: &str, id: &str) -> bool {
     query.is_empty() || name.to_lowercase().contains(query) || id.to_lowercase().contains(query)
 }
 
-fn provider_ids(list: &[Account], exclude: &[String], query: &str) -> (bool, Vec<String>) {
+fn filtered_providers<'a>(
+    list: &'a [Account],
+    exclude: &[String],
+    query: &str,
+) -> (bool, Vec<&'a Account>) {
     let query = query.trim().to_lowercase();
     let show_custom = provider_matches(&query, "Custom provider", CUSTOM_PROVIDER_OPTION);
     let builtins = list
@@ -511,7 +515,6 @@ fn provider_ids(list: &[Account], exclude: &[String], query: &str) -> (bool, Vec
                 && !exclude.iter().any(|ex| ex == &a.provider)
                 && provider_matches(&query, &a.name, &a.provider)
         })
-        .map(|a| a.provider.clone())
         .collect();
     (show_custom, builtins)
 }
@@ -580,16 +583,7 @@ fn provider_picker(
     }
 
     let exclude_owned: Vec<String> = exclude.iter().map(|id| (*id).to_owned()).collect();
-    let query = picker.search.text.trim().to_lowercase();
-    let show_custom = provider_matches(&query, "Custom provider", CUSTOM_PROVIDER_OPTION);
-    let builtins: Vec<&Account> = list
-        .iter()
-        .filter(|a| {
-            a.source.is_none()
-                && !exclude.contains(&a.provider.as_str())
-                && provider_matches(&query, &a.name, &a.provider)
-        })
-        .collect();
+    let (show_custom, builtins) = filtered_providers(list, &exclude_owned, &picker.search.text);
     let has_divider = show_custom && !builtins.is_empty();
     let count = usize::from(show_custom) + builtins.len();
     let active = (count > 0).then(|| picker.active.min(count - 1));
@@ -637,7 +631,14 @@ fn provider_picker(
                 return false;
             };
             let (show_custom, builtins) =
-                provider_ids(list, &key_exclude, &page.accounts.picker.search.text);
+                filtered_providers(list, &key_exclude, &page.accounts.picker.search.text);
+            let id_at = |i: usize| {
+                if show_custom && i == 0 {
+                    CUSTOM_PROVIDER_OPTION
+                } else {
+                    builtins[i - usize::from(show_custom)].provider.as_str()
+                }
+            };
             let count = usize::from(show_custom) + builtins.len();
             match event.key {
                 Key::Escape => page.accounts.picker.close(),
@@ -648,21 +649,11 @@ fn provider_picker(
                     } else {
                         (active + count - 1) % count
                     };
-                    let next_id = if show_custom && next == 0 {
-                        CUSTOM_PROVIDER_OPTION
-                    } else {
-                        builtins[next - usize::from(show_custom)].as_str()
-                    };
-                    tx.scroll_into_view(format!("provider-option-{next_id}"));
+                    tx.scroll_into_view(format!("provider-option-{}", id_at(next)));
                     page.accounts.picker.active = next;
                 }
                 Key::Enter if !event.mods.shift && count > 0 => {
-                    let active = page.accounts.picker.active.min(count - 1);
-                    let chosen = if show_custom && active == 0 {
-                        CUSTOM_PROVIDER_OPTION.to_owned()
-                    } else {
-                        builtins[active - usize::from(show_custom)].clone()
-                    };
+                    let chosen = id_at(page.accounts.picker.active.min(count - 1)).to_owned();
                     choose_provider_option(s, &chosen, tx);
                 }
                 _ => return false,

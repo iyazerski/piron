@@ -141,26 +141,24 @@ impl State {
         });
     }
 
+    fn custom_form_mut(&mut self) -> Option<&mut CustomProviderForm> {
+        self.settings_state_mut()?.accounts.custom_form.as_mut()
+    }
+
     pub fn close_custom_provider(&mut self) {
-        let Some(page) = self.settings_state_mut() else {
-            return;
-        };
-        if page
-            .accounts
-            .custom_form
-            .as_ref()
-            .is_some_and(CustomProviderForm::is_busy)
+        if let Some(page) = self.settings_state_mut()
+            && !page
+                .accounts
+                .custom_form
+                .as_ref()
+                .is_some_and(CustomProviderForm::is_busy)
         {
-            return;
+            page.accounts.custom_form = None;
         }
-        page.accounts.custom_form = None;
     }
 
     pub fn sync_custom_provider_id(&mut self) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-        {
+        if let Some(form) = self.custom_form_mut() {
             form.error = None;
             if !form.editing && !form.id_edited {
                 form.id = TextEdit::new(slugify_provider_id(&form.name.text));
@@ -169,50 +167,36 @@ impl State {
     }
 
     pub fn mark_custom_provider_id_edited(&mut self) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-        {
+        if let Some(form) = self.custom_form_mut() {
             form.id_edited = true;
             form.error = None;
         }
     }
 
     pub fn clear_custom_provider_error(&mut self) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-        {
+        if let Some(form) = self.custom_form_mut() {
             form.error = None;
         }
     }
 
     pub fn set_custom_auth_header(&mut self, on: bool) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-        {
+        if let Some(form) = self.custom_form_mut() {
             form.auth_header = on;
         }
     }
 
     pub fn set_custom_endpoint_api(&mut self, index: usize, api: &str) {
-        if let Some(endpoint) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
+        if let Some(ep) = self
+            .custom_form_mut()
             .and_then(|f| f.endpoints.get_mut(index))
         {
-            endpoint.api = api.to_owned();
-            endpoint.error = None;
+            ep.api = api.to_owned();
+            ep.error = None;
         }
     }
 
     pub fn add_custom_endpoint(&mut self) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-            .filter(|f| !f.is_busy())
-        {
+        if let Some(form) = self.custom_form_mut().filter(|f| !f.is_busy()) {
             form.endpoints.push(EndpointForm::default());
             form.error = None;
         }
@@ -220,8 +204,7 @@ impl State {
 
     pub fn remove_custom_endpoint(&mut self, index: usize) {
         if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
+            .custom_form_mut()
             .filter(|f| !f.is_busy() && f.endpoints.len() > 1)
             && index < form.endpoints.len()
         {
@@ -232,10 +215,7 @@ impl State {
 
     pub fn fetch_custom_endpoint_models(&mut self, index: usize) {
         let args = {
-            let Some(form) = self
-                .settings_state_mut()
-                .and_then(|p| p.accounts.custom_form.as_mut())
-            else {
+            let Some(form) = self.custom_form_mut() else {
                 return;
             };
             if form.is_busy() {
@@ -270,10 +250,7 @@ impl State {
             "fetch_provider_models",
             args,
             move |s, result: Result<Vec<ProviderModelSpec>, String>, _| {
-                let Some(form) = s
-                    .settings_state_mut()
-                    .and_then(|p| p.accounts.custom_form.as_mut())
-                else {
+                let Some(form) = s.custom_form_mut() else {
                     return;
                 };
                 let Some(endpoint) = form.endpoints.get_mut(index) else {
@@ -303,90 +280,80 @@ impl State {
         );
     }
 
+    fn finish_custom_mutation(
+        &mut self,
+        id: &str,
+        removing: bool,
+        result: Result<Vec<CustomProvider>, String>,
+    ) {
+        match result {
+            Ok(custom) => {
+                if let Some(page) = self.settings_state_mut() {
+                    page.accounts.custom = custom;
+                    page.accounts.custom_form = None;
+                    if !removing {
+                        page.accounts.selected = Some(id.to_owned());
+                    } else if page.accounts.selected.as_deref() == Some(id) {
+                        page.accounts.selected = None;
+                    }
+                }
+                self.load_accounts();
+                self.refresh_catalog();
+            }
+            Err(why) => {
+                if let Some(form) = self.custom_form_mut() {
+                    form.saving = false;
+                    form.removing = false;
+                    form.confirm_remove = false;
+                    form.error = Some(why);
+                } else {
+                    let title = if removing {
+                        "Couldn't remove provider"
+                    } else {
+                        "Couldn't save provider"
+                    };
+                    self.fail(title, why);
+                }
+            }
+        }
+    }
+
     pub fn save_custom_provider(&mut self) {
         let (id, payload) = {
-            let Some(form) = self
-                .settings_state_mut()
-                .and_then(|p| p.accounts.custom_form.as_mut())
-            else {
+            let Some(form) = self.custom_form_mut().filter(|f| !f.is_busy()) else {
                 return;
             };
-            if form.is_busy() {
-                return;
-            }
-            let (id, payload) = match build_custom_provider_payload(form) {
-                Ok(built) => {
-                    form.error = None;
-                    built
-                }
-                Err(why) => {
-                    form.error = Some(why);
-                    return;
-                }
-            };
+            form.error = None;
             form.saving = true;
-            (id, payload)
+            build_custom_provider_payload(form)
         };
         self.api.call(
             "save_custom_provider",
             payload,
-            move |s, result: Result<Vec<CustomProvider>, String>, _| match result {
-                Ok(custom) => {
-                    if let Some(page) = s.settings_state_mut() {
-                        page.accounts.custom = custom;
-                        page.accounts.custom_form = None;
-                        page.accounts.selected = Some(id);
-                    }
-                    s.load_accounts();
-                    s.refresh_catalog();
-                }
-                Err(why) => {
-                    if let Some(form) = s
-                        .settings_state_mut()
-                        .and_then(|p| p.accounts.custom_form.as_mut())
-                    {
-                        form.saving = false;
-                        form.error = Some(why);
-                    } else {
-                        s.fail("Couldn't save provider", why);
-                    }
-                }
+            move |s, result: Result<Vec<CustomProvider>, String>, _| {
+                s.finish_custom_mutation(&id, false, result);
             },
         );
     }
 
     pub fn ask_remove_custom_provider(&mut self) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-            .filter(|f| f.editing && !f.is_busy())
-        {
+        if let Some(form) = self.custom_form_mut().filter(|f| f.editing && !f.is_busy()) {
             form.confirm_remove = true;
             form.error = None;
         }
     }
 
     pub fn cancel_remove_custom_provider(&mut self) {
-        if let Some(form) = self
-            .settings_state_mut()
-            .and_then(|p| p.accounts.custom_form.as_mut())
-            .filter(|f| !f.removing)
-        {
+        if let Some(form) = self.custom_form_mut().filter(|f| !f.removing) {
             form.confirm_remove = false;
         }
     }
 
     pub fn remove_custom_provider(&mut self) {
         let id = {
-            let Some(form) = self
-                .settings_state_mut()
-                .and_then(|p| p.accounts.custom_form.as_mut())
-            else {
+            let Some(form) = self.custom_form_mut().filter(|f| f.editing && !f.is_busy()) else {
                 return;
             };
-            if !form.editing || form.is_busy() {
-                return;
-            }
             form.removing = true;
             form.error = None;
             form.id.text.trim().to_owned()
@@ -394,30 +361,8 @@ impl State {
         self.api.call(
             "remove_custom_provider",
             json!({"provider": id}),
-            move |s, result: Result<Vec<CustomProvider>, String>, _| match result {
-                Ok(custom) => {
-                    if let Some(page) = s.settings_state_mut() {
-                        page.accounts.custom = custom;
-                        page.accounts.custom_form = None;
-                        if page.accounts.selected.as_deref() == Some(id.as_str()) {
-                            page.accounts.selected = None;
-                        }
-                    }
-                    s.load_accounts();
-                    s.refresh_catalog();
-                }
-                Err(why) => {
-                    if let Some(form) = s
-                        .settings_state_mut()
-                        .and_then(|p| p.accounts.custom_form.as_mut())
-                    {
-                        form.removing = false;
-                        form.confirm_remove = false;
-                        form.error = Some(why);
-                    } else {
-                        s.fail("Couldn't remove provider", why);
-                    }
-                }
+            move |s, result: Result<Vec<CustomProvider>, String>, _| {
+                s.finish_custom_mutation(&id, true, result);
             },
         );
     }
@@ -731,56 +676,26 @@ fn parse_model_ids(raw: &str) -> Vec<String> {
     out
 }
 
-fn build_custom_provider_payload(form: &CustomProviderForm) -> Result<(String, Value), String> {
+// Full validation lives in `piron_pi::providers::save`, which returns inline errors.
+fn build_custom_provider_payload(form: &CustomProviderForm) -> (String, Value) {
     let id = form.id.text.trim();
-    if id.is_empty() {
-        return Err("Enter a provider ID.".to_owned());
-    }
-    if !id
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        return Err("Provider ID can only use letters, numbers, `_`, and `-`.".to_owned());
-    }
-    let api_key = form.api_key.text.trim();
-    if !form.editing && api_key.is_empty() {
-        return Err("Enter an API key (use any placeholder for local servers).".to_owned());
-    }
-    let mut seen_models = HashSet::new();
-    let mut endpoints = Vec::with_capacity(form.endpoints.len());
-    for endpoint in &form.endpoints {
-        let base_url = endpoint.base_url.text.trim();
-        let has_scheme = base_url
-            .strip_prefix("https://")
-            .or_else(|| base_url.strip_prefix("http://"))
-            .is_some_and(|rest| !rest.is_empty() && !rest.chars().any(char::is_whitespace));
-        if !has_scheme {
-            return Err("Enter an http:// or https:// base URL.".to_owned());
-        }
-        let ids = parse_model_ids(&endpoint.models.text);
-        if ids.is_empty() {
-            return Err(format!("Add at least one model ID for {base_url}."));
-        }
-        let mut models = Vec::with_capacity(ids.len());
-        for model_id in ids {
-            if model_id.chars().any(char::is_whitespace) {
-                return Err("Model IDs can't contain spaces.".to_owned());
-            }
-            if !seen_models.insert(model_id.clone()) {
-                return Err(format!("Duplicate model ID \"{model_id}\"."));
-            }
-            models.push(json!({
-                "id": model_id,
-                "name": form.model_names.get(&model_id),
-            }));
-        }
-        endpoints.push(json!({
-            "api": endpoint.api,
-            "baseUrl": base_url,
-            "models": models,
-        }));
-    }
     let name = form.name.text.trim();
+    let api_key = form.api_key.text.trim();
+    let endpoints: Vec<Value> = form
+        .endpoints
+        .iter()
+        .map(|endpoint| {
+            let models: Vec<Value> = parse_model_ids(&endpoint.models.text)
+                .into_iter()
+                .map(|model_id| json!({"id": model_id, "name": form.model_names.get(&model_id)}))
+                .collect();
+            json!({
+                "api": endpoint.api,
+                "baseUrl": endpoint.base_url.text.trim(),
+                "models": models,
+            })
+        })
+        .collect();
     let payload = json!({
         "editing": form.editing,
         "id": id,
@@ -789,5 +704,5 @@ fn build_custom_provider_payload(form: &CustomProviderForm) -> Result<(String, V
         "apiKey": (!api_key.is_empty()).then_some(api_key),
         "endpoints": endpoints,
     });
-    Ok((id.to_owned(), payload))
+    (id.to_owned(), payload)
 }

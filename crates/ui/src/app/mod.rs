@@ -6,6 +6,7 @@ mod draft;
 mod open_in;
 mod page;
 mod queue;
+mod review;
 mod settings;
 mod setup;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub use self::page::{
     ChangeTarget, Changes, ChatPage, DiffPage, Existing, FileLinks, Overlay, Pending, PreparedText,
     QuestionForm, SkillList, Target, Top, Voice,
 };
+pub use self::review::{CommentDraft, ReviewComment};
 pub use self::settings::{
     AddMcpForm, AddMcpKind, AddPackage, CustomProviderForm, EndpointForm, Outcome, QR_SIZE,
     Section, SettingsPage, Update,
@@ -49,6 +51,7 @@ const TOAST_FOR: Duration = Duration::from_millis(3800);
 struct MessageDraft {
     text: String,
     attached: Vec<attach::Attached>,
+    review_comments: Vec<ReviewComment>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -144,6 +147,7 @@ pub struct State {
     drafts: HashMap<String, MessageDraft>,
     /// Unique across pages so an image finishing preparation can find its saved draft.
     next_attached: u64,
+    next_comment: u64,
     /// Page generation: discard replies for pages the user has left.
     nav: u64,
     /// Monotonic request IDs across settings opens so late replies never match a newer flow.
@@ -260,6 +264,7 @@ impl State {
             project_apps: vec![ProjectApp::files()],
             drafts: HashMap::new(),
             next_attached: 0,
+            next_comment: 0,
             nav: 0,
             sign_in_starts: 0,
             mcp_ops: 0,
@@ -665,11 +670,13 @@ impl State {
     }
 
     pub fn back(&mut self) {
-        if let Some(chat) = self.chat_mut().and_then(ChatPage::existing_mut)
+        if let Some(page) = self.chat_mut()
+            && let Some(chat) = page.existing_mut()
             && chat.changes.take().is_some()
         {
             chat.changes_loading = false;
             chat.changes_req += 1;
+            page.comment_draft = None;
             self.load_details();
             self.sync_tick();
             return;
@@ -706,6 +713,7 @@ impl State {
         composer.focused = true;
         let mut page = ChatPage::new(self.nav, target, composer);
         page.attached = saved.attached;
+        page.review_comments = saved.review_comments;
         self.page = Page::Chat(Box::new(page));
     }
 
@@ -715,7 +723,10 @@ impl State {
         };
         page.cancel_queue_edit();
         let key = page.target.key();
-        if page.composer.text.trim().is_empty() && page.attached.is_empty() {
+        if page.composer.text.trim().is_empty()
+            && page.attached.is_empty()
+            && page.review_comments.is_empty()
+        {
             self.drafts.remove(key);
         } else {
             let text = crate::mentions::into_prompt(page.composer);
@@ -724,6 +735,7 @@ impl State {
                 MessageDraft {
                     text,
                     attached: page.attached,
+                    review_comments: page.review_comments,
                 },
             );
         }

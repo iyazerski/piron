@@ -13,6 +13,7 @@ use super::attach::Attached;
 use super::page::{
     ChangeTarget, Changes, Completions, Dictating, DiffPage, FileSearch, SkillList, Voice,
 };
+use super::review::{self, ReviewComment};
 use super::{ChatPage, Page, Pending, QuestionForm, State, Target, Top, attach};
 use crate::data::{
     ChatView, ComposerInfo, Diff, Frame, Message, MessageStatus, Part, Role, Skills, ToolOutput,
@@ -397,6 +398,7 @@ impl State {
                     }
                     Err(e) => Changes::Failed(e),
                 });
+                s.sync_diff_annotations();
             });
     }
 
@@ -557,7 +559,10 @@ impl State {
         let Some(page) = self.chat_mut() else { return };
         let typed = crate::mentions::prompt(&page.composer).trim().to_owned();
         let creating = page.draft().is_some_and(|d| d.creating);
-        if typed.is_empty() && page.attached.is_empty() || creating || !page.can_send() {
+        if typed.is_empty() && page.attached.is_empty() && page.review_comments.is_empty()
+            || creating
+            || !page.can_send()
+        {
             return;
         }
         let (images, thumbs) = match attach::ready(page) {
@@ -570,10 +575,13 @@ impl State {
             return;
         };
         let id = chat.id.clone();
+        let comments = std::mem::take(&mut page.review_comments);
+        page.comment_draft = None;
+        let prompt = review::format_prompt(&comments, &typed);
         let at = chrono::Utc::now().timestamp_millis();
         chat.top = Some(Top::new(at));
         chat.pending.push(Pending {
-            text: typed.clone(),
+            text: prompt.clone(),
             images: thumbs,
             at,
         });
@@ -584,19 +592,25 @@ impl State {
         let attached = std::mem::take(&mut page.attached);
         tx.scroll_to_bottom("transcript");
         self.sync_tick();
-        self.send_to_chat(id, Some(nav), typed, images, attached, at);
+        self.send_to_chat(id, Some(nav), prompt, typed, images, attached, comments, at);
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "keeps unsent composer text and review comments separate for error recovery"
+    )]
     pub(super) fn send_to_chat(
         &mut self,
         id: String,
         nav: Option<u64>,
+        prompt: String,
         typed: String,
         images: Option<Value>,
         attached: Vec<Attached>,
+        comments: Vec<ReviewComment>,
         at: i64,
     ) {
-        let mut args = json!({ "chat": id, "text": typed });
+        let mut args = json!({ "chat": id, "text": prompt });
         if let Some(images) = images {
             args["images"] = images;
         }
@@ -620,7 +634,7 @@ impl State {
                         chat.top = None;
                     }
                     chat.pending.retain_mut(|p| {
-                        if p.at == at && p.text == typed {
+                        if p.at == at && p.text == prompt {
                             if gone {
                                 return false;
                             }
@@ -633,9 +647,13 @@ impl State {
                     chat.confirm_pending(None);
                 }
                 let Err(e) = result else { return };
-                if page.composer.text.trim().is_empty() && page.attached.is_empty() {
+                if page.composer.text.trim().is_empty()
+                    && page.attached.is_empty()
+                    && page.review_comments.is_empty()
+                {
                     page.composer = crate::mentions::composer(typed);
                     page.attached = attached;
+                    page.review_comments = comments;
                 }
                 s.fail("Not sent", e);
             },

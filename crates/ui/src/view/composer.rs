@@ -18,6 +18,7 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let editing = page.queue_edit.as_ref();
     let typed = !page.composer.text.trim().is_empty()
         || !page.attached.is_empty()
+        || !page.review_comments.is_empty()
         || editing.is_some_and(|edit| edit.images > 0);
     let stop = editing.is_none() && !typed && working;
     let dictating = page.voice.active();
@@ -194,6 +195,9 @@ pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
                 ),
         );
     }
+    if !page.review_comments.is_empty() && editing.is_none() {
+        field_box = field_box.child(review_comments(page, k));
+    }
     if !page.attached.is_empty() {
         field_box = field_box.child(attachments(page, k));
     }
@@ -301,6 +305,89 @@ fn recorder(page: &ChatPage, k: &Kit) -> Option<El> {
                 .color(k.c.text_faint),
         ),
     )
+}
+
+fn review_comments(page: &ChatPage, k: &Kit) -> El {
+    let count = page.review_comments.len();
+    let title = match count {
+        1 => "1 review comment".to_owned(),
+        n => format!("{n} review comments"),
+    };
+    let header = row()
+        .w_full()
+        .px(6.0)
+        .gap(6.0)
+        .center_y()
+        .child(icon(&icons::DIFF, 12.0).color(k.c.icon_faint))
+        .child(text(title).font(k.ty.small).color(k.c.text_muted))
+        .child(rune::spacer())
+        .child(
+            Button::new("Clear")
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(State::clear_review_comments)
+                .build(k)
+                .key("clear-review-comments")
+                .preserve_focus_on_press(true),
+        );
+    let rows = page.review_comments.iter().map(|comment| {
+        let id = comment.id;
+        let preview = comment
+            .body
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        row()
+            .key(format!("composer-comment-{id}"))
+            .w_full()
+            .pl(6.0)
+            .pr(2.0)
+            .gap(8.0)
+            .center_y()
+            .child(
+                text(comment.short_location())
+                    .font(k.ty.text_xsmall)
+                    .color(k.c.text_faint)
+                    .shrink(),
+            )
+            .child(
+                text(preview)
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .truncate()
+                    .min_w(0.0)
+                    .grow(1.0),
+            )
+            .child(
+                IconButton::new(&icons::CLOSE)
+                    .variant(IconButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .label("Remove comment")
+                    .on_press(move |s: &mut State| s.delete_review_comment(id))
+                    .build(k)
+                    .key(format!("remove-comment-{id}"))
+                    .preserve_focus_on_press(true),
+            )
+    });
+    col()
+        .key("review-comments-tray")
+        .w_full()
+        .radius(10.0)
+        .fill(k.c.text_base.alpha(0.03))
+        .border(1.0, k.c.border_muted)
+        .padding(4.0)
+        .gap(2.0)
+        .child(header)
+        .child(
+            col()
+                .w_full()
+                .max_h(140.0)
+                .gap(2.0)
+                .scroll(rune::ScrollSpec {
+                    stick_bottom: false,
+                })
+                .children(rows),
+        )
 }
 
 fn attachments(page: &ChatPage, k: &Kit) -> El {

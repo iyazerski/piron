@@ -28,7 +28,7 @@ impl State {
         let Some(page) = self.settings_page_mut() else {
             return;
         };
-        if crate::is_msix() {
+        if cfg!(windows) {
             page.update = Update::Latest;
             return;
         }
@@ -53,7 +53,7 @@ impl State {
 
     /// Runs at most once an hour across both windows and restarts while a window is shown.
     pub fn check_release(&mut self) {
-        if crate::is_msix() {
+        if cfg!(windows) {
             return;
         }
         let now = Utc::now();
@@ -198,7 +198,7 @@ impl State {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     pub fn install_update(&mut self, tx: &mut Tx) {
         if let Some(page) = self.settings_page_mut()
             && let Update::Available(version) = &page.update
@@ -208,7 +208,7 @@ impl State {
         }
     }
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(target_os = "macos")]
     pub fn install_update(&mut self, _tx: &mut Tx) {
         let Some(page) = self.settings_page_mut() else {
             return;

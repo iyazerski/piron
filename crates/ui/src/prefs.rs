@@ -172,7 +172,7 @@ impl Prefs {
 
     pub fn note_launch_version(&mut self, current: &str, existed: bool) -> bool {
         self.available_release
-            .take_if(|v| crate::is_msix() || !crate::update::newer(v, current).unwrap_or(false));
+            .take_if(|v| cfg!(windows) || !crate::update::newer(v, current).unwrap_or(false));
 
         match self.last_version.as_deref() {
             Some(previous) => {
@@ -275,7 +275,10 @@ mod tests {
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.19"));
         fresh.available_release = Some("0.2.20".into());
         assert!(!fresh.note_launch_version("0.2.19", true));
-        assert_eq!(fresh.available_release.as_deref(), Some("0.2.20"));
+        assert_eq!(
+            fresh.available_release.as_deref(),
+            (!cfg!(windows)).then_some("0.2.20")
+        );
         assert!(fresh.note_launch_version("0.2.20", true));
         assert!(fresh.available_release.is_none());
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.20"));

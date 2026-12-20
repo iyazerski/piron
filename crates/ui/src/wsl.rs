@@ -250,18 +250,6 @@ exec "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" update --self' </dev/null
     )
 }
 
-pub fn install_wsl() -> Result<()> {
-    rune::process::command("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-Command",
-            "Start-Process wsl.exe -Verb RunAs -ArgumentList '--install'",
-        ])
-        .spawn()
-        .context("opening Windows' WSL installer")?;
-    Ok(())
-}
-
 pub fn open_terminal() -> Result<()> {
     // A visible Linux shell lets the user install pi and sign in themselves.
     std::process::Command::new("wsl.exe")

@@ -2493,7 +2493,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shlex",
- "tempfile",
  "tokio",
  "url",
  "uuid",

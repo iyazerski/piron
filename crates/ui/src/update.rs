@@ -2,10 +2,6 @@
 
 #[cfg(target_os = "macos")]
 mod bundle;
-#[cfg(any(windows, test))]
-mod signed;
-#[cfg(windows)]
-mod windows;
 
 use std::fmt::Write as _;
 
@@ -15,8 +11,6 @@ use serde::de::DeserializeOwned;
 
 #[cfg(target_os = "macos")]
 pub use bundle::{install, relaunch};
-#[cfg(windows)]
-pub use windows::{install, relaunch};
 
 const REPO: &str = "iyazerski/piron";
 
@@ -106,7 +100,7 @@ pub(crate) fn newer(candidate: &str, current: &str) -> Result<bool> {
     Ok(parse(candidate)? > parse(current)?)
 }
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(target_os = "macos")]
 fn release_base(version: &str) -> Result<String> {
     anyhow::ensure!(
         newer(version, crate::VERSION)?,

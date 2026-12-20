@@ -187,7 +187,11 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
             .iter()
             .any(|e| e.path.starts_with(&page.path) && e.text.as_deref() == Some(text))
     };
-    assert!(in_page("Piron is up to date"));
+    assert!(in_page(if cfg!(windows) {
+        "Piron updates via Microsoft Store"
+    } else {
+        "Piron is up to date"
+    }));
     assert!(in_page("pi") && in_page("1.7.0"));
     assert!(has_label(&elements, "Version 1.8.0 is available"));
     assert!(!in_page("About"), "About omits the top section title");

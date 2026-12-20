@@ -40,10 +40,18 @@ get_token() {
 api() {
   local method="$1" url="$2"
   shift 2
-  curl -fsS -X "$method" \
+  local body="$work/response.json" code
+  code="$(curl -sS -o "$body" -w '%{http_code}' -X "$method" \
     -H "Authorization: Bearer ${TOKEN}" \
     -H "Content-Type: application/json" \
-    "$url" "$@"
+    "$url" "$@")"
+  if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+    echo "::error::${method} ${url} returned HTTP ${code}" >&2
+    cat "$body" >&2
+    echo >&2
+    return 1
+  fi
+  cat "$body"
 }
 
 cleanup() {
@@ -71,7 +79,7 @@ if [ -z "$published_id" ]; then
 fi
 
 echo "Creating submission..."
-api POST "${API_BASE}/submissions" > "$work/submission.json"
+api POST "${API_BASE}/submissions" -H "Content-Length: 0" > "$work/submission.json"
 SUBMISSION_ID="$(jq -er '.id' "$work/submission.json")"
 FILE_UPLOAD_URL="$(jq -er '.fileUploadUrl' "$work/submission.json")"
 

@@ -158,6 +158,63 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     assert!(has_text(&elements, "Background jobs"));
     assert!(has_text(&elements, "Second opinion"));
 
+    // Import checks must stay idle until the user enters the Import step.
+    assert!(
+        !ui.state
+            .setup
+            .tour
+            .as_ref()
+            .unwrap()
+            .settings
+            .import
+            .loading,
+        "import check shouldn't run before the Import step"
+    );
+
+    click_label(&mut ui, "Continue");
+    assert_eq!(
+        ui.state.setup.tour.as_ref().map(|t| t.step),
+        Some(TourStep::Import)
+    );
+    assert!(
+        ui.state
+            .setup
+            .tour
+            .as_ref()
+            .unwrap()
+            .settings
+            .import
+            .loading,
+        "entering Import step starts the check"
+    );
+
+    ui.update(|s, _| {
+        let import = &mut s.setup.tour.as_mut().unwrap().settings.import;
+        import.loading = false;
+        import.status = Some(Ok(vec![
+            crate::data::HarnessImport {
+                harness: crate::data::Harness::Claude,
+                detected: true,
+                total: 5,
+                imported: 2,
+                unsynced: 3,
+            },
+            crate::data::HarnessImport {
+                harness: crate::data::Harness::Codex,
+                detected: false,
+                total: 0,
+                imported: 0,
+                unsynced: 0,
+            },
+        ]));
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(has_text(&elements, "Import your chats"));
+    assert!(has_text(&elements, "Claude Code"));
+    assert!(has_text(&elements, "Codex"));
+    assert!(has_label(&elements, "Import 3 chats from Claude Code"));
+
     click_label(&mut ui, "Start chatting");
     assert!(ui.state.setup.tour.is_none());
     assert_eq!(ui.state.prefs.borrow().onboarding_done, Some(true));

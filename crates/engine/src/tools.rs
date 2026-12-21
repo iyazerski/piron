@@ -95,6 +95,8 @@ pub enum Tool {
     LinkPhone,
     StopLinkingPhone,
     UnlinkPhone,
+    ImportStatus,
+    ImportChats,
 }
 
 impl Tool {
@@ -419,6 +421,19 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             let args: UnlinkArgs = parse(args)?;
             engine.relay().unlink(&args.phone)?;
             ok(engine.relay().status())
+        }
+        Tool::ImportStatus => {
+            let harnesses = engine.import_status().await?;
+            Ok(json!({ "harnesses": harnesses }))
+        }
+        Tool::ImportChats => {
+            #[derive(Deserialize)]
+            struct Args {
+                harness: piron_pi::import::Harness,
+            }
+            let Args { harness } = parse(args)?;
+            let (report, harnesses) = engine.import_chats(harness).await?;
+            Ok(json!({ "report": report, "harnesses": harnesses }))
         }
     }
 }

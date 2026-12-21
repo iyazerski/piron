@@ -1,6 +1,7 @@
 mod accounts;
 mod agent_tools;
 mod general;
+mod import;
 mod mcp;
 mod phone;
 mod resources;
@@ -16,8 +17,9 @@ use serde_json::{Value, json};
 use super::{ModelSelectorState, Page, State, Window};
 use crate::client::Subscription;
 use crate::data::{
-    Account, AgentTool, CustomProvider, Instructions, LinkStatus, McpList, Pairing, PhoneLink,
-    QuotaWindow, RelayLink, Resource, ResourceKind, Settings, SignIn, ToolStatuses,
+    Account, AgentTool, CustomProvider, Harness, HarnessImport, ImportReport, Instructions,
+    LinkStatus, McpList, Pairing, PhoneLink, QuotaWindow, RelayLink, Resource, ResourceKind,
+    Settings, SignIn, ToolStatuses,
 };
 
 pub const QR_SIZE: f32 = 184.0;
@@ -32,6 +34,7 @@ pub enum Section {
     Instructions,
     Resources,
     Mcp,
+    Import,
     Phone,
     About,
 }
@@ -58,6 +61,7 @@ pub struct SettingsPage {
     pub instructions: InstructionsEditor,
     pub mcp: Mcp,
     pub accounts: Accounts,
+    pub import: ImportState,
     pub phone: Phone,
     pub update: Update,
     previous: Option<String>,
@@ -373,6 +377,24 @@ impl Update {
 }
 
 #[derive(Default)]
+pub struct ImportState {
+    pub status: Option<Result<Vec<HarnessImport>, String>>,
+    pub loading: bool,
+    pub importing: Option<Harness>,
+    pub last_report: Option<ImportReport>,
+    pub error: Option<String>,
+}
+
+impl ImportState {
+    pub fn unsynced_total(&self) -> usize {
+        self.status
+            .as_ref()
+            .and_then(|res| res.as_ref().ok())
+            .map_or(0, |list| list.iter().map(|h| h.unsynced).sum())
+    }
+}
+
+#[derive(Default)]
 pub struct Phone {
     pub state: Option<PhoneLink>,
     pub relay: TextEdit,
@@ -417,6 +439,7 @@ impl SettingsPage {
             instructions: InstructionsEditor::default(),
             mcp: Mcp::default(),
             accounts: Accounts::default(),
+            import: ImportState::default(),
             phone: Phone::default(),
             update,
             previous,
@@ -547,6 +570,9 @@ impl State {
                 self.resources_call("list_resources", json!({}));
             }
             Section::Mcp if page.mcp.list.is_none() => self.load_mcp_servers(),
+            Section::Import if page.import.status.is_none() && !page.import.loading => {
+                self.load_import_status();
+            }
             Section::About => {
                 self.check_pi_info();
                 self.check_enabled_agent_tool_updates(false);

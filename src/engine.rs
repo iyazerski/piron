@@ -50,6 +50,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         let path = config.state_dir.join("engine.lock");
         let lock = std::fs::OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(&path)

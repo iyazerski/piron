@@ -120,7 +120,7 @@ fn harness_row(
     } else if item.unsynced > 0 {
         let label = format!("Import {}", item.unsynced);
         let variant = if in_tour {
-            ButtonVariant::Contrast
+            ButtonVariant::Neutral
         } else {
             ButtonVariant::Outline
         };

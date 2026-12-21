@@ -53,13 +53,13 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
         TourStep::Pi if !pi_ready => None,
         TourStep::Pi | TourStep::Accounts | TourStep::AgentTools => Some(
             Button::new("Continue")
-                .variant(ButtonVariant::Contrast)
+                .variant(ButtonVariant::Ghost)
                 .on_press(State::tour_next)
                 .build(k),
         ),
         TourStep::Import => Some(
             Button::new("Start chatting")
-                .variant(ButtonVariant::Contrast)
+                .variant(ButtonVariant::Ghost)
                 .on_press(State::finish_setup)
                 .build(k),
         ),

@@ -778,7 +778,7 @@
               <div class="dl-info">
                 <svg class="dl-icon" width="16" height="16" aria-hidden="true"><use href="#os-win"/></svg>
                 <span class="dl-os">Windows</span>
-                <span class="dl-meta">Windows 10/11 · 64-bit · Microsoft Store · requires WSL</span>
+                <span class="dl-meta">Windows 10/11 · 64-bit · Microsoft Store</span>
               </div>
               <a class="dl-btn" href="https://apps.microsoft.com/detail/9NR0NNKBHHTC">Download</a>
             </div>
@@ -957,7 +957,7 @@
         document.getElementById('hero-actions').hidden = true;
       } else if (/Windows/i.test(ua)) {
         showDownload('Download for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
-          'Windows 10/11 with WSL · Microsoft Store.');
+          'Windows 10/11 · Microsoft Store.');
       } else if (/Linux/i.test(ua)) {
         showDownload('Download for Linux', '#install-linux', '#os-linux', '');
       } else if (mac) {

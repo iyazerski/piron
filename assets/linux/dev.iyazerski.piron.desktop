@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Piron
+GenericName=Coding Agent Workspace
+Comment=A tiny, fast ADE for coding agents, powered by pi
+Exec=piron
+Icon=dev.iyazerski.piron
+Terminal=false
+Categories=Development;IDE;
+Keywords=coding;agent;ai;pi;developer;
+StartupNotify=true
+StartupWMClass=dev.iyazerski.piron

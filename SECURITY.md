@@ -32,7 +32,7 @@ With the [GitHub CLI](https://cli.github.com), check that a file came from this 
 gh attestation verify Piron.dmg --repo iyazerski/piron
 ```
 
-This works for `Piron.dmg`, `Piron.zip`, `piron-linux-x86_64.tar.gz`, and `piron-linux-aarch64.tar.gz` on attested releases and prints the commit and workflow run that built the file.
+This works for `Piron.dmg`, `Piron.zip`, and every Linux release package (`.deb`, `.rpm`, and `.tar.gz`) on attested releases and prints the commit and workflow run that built the file.
 
 Without the GitHub CLI, compare the file's SHA-256 against the digest shown next to the asset on the GitHub release page:
 
@@ -41,7 +41,7 @@ Without the GitHub CLI, compare the file's SHA-256 against the digest shown next
 shasum -a 256 Piron.dmg
 
 # Linux
-sha256sum piron-linux-x86_64.tar.gz
+sha256sum piron-linux-amd64.deb
 ```
 
 

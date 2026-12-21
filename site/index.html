@@ -384,6 +384,17 @@
       border-color: var(--muted);
       color: var(--text);
     }
+    .dl-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .dl-btn.compact {
+      min-width: 0;
+      padding: 6px 12px;
+    }
 
     /* Inline command rows */
     .cmd-stack {
@@ -538,6 +549,7 @@
 
     @media (max-width: 560px) {
       .hero { padding-top: 32px; padding-bottom: 28px; }
+      .dl-row { flex-wrap: wrap; }
       header nav { gap: 16px; }
       .nav-section { display: none; }
       .shot { padding: 0 8px; }
@@ -753,17 +765,41 @@
               <div class="dl-info">
                 <svg class="dl-icon" width="17" height="17" aria-hidden="true"><use href="#os-linux"/></svg>
                 <span class="dl-os">Linux</span>
-                <span class="dl-meta">x64 · tar.gz</span>
+                <span class="dl-meta">x64 · Debian/Ubuntu, Fedora/RPM, tarball</span>
               </div>
-              <a class="dl-btn" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.tar.gz">Download</a>
+              <div class="dl-actions">
+                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-amd64.deb">.deb</a>
+                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.rpm">.rpm</a>
+                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.tar.gz">.tar.gz</a>
+              </div>
             </div>
             <div class="dl-row">
               <div class="dl-info">
                 <svg class="dl-icon" width="17" height="17" aria-hidden="true"><use href="#os-linux"/></svg>
                 <span class="dl-os">Linux</span>
-                <span class="dl-meta">arm64 · tar.gz</span>
+                <span class="dl-meta">arm64 · Debian/Ubuntu, Fedora/RPM, tarball</span>
               </div>
-              <a class="dl-btn" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.tar.gz">Download</a>
+              <div class="dl-actions">
+                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-arm64.deb">.deb</a>
+                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.rpm">.rpm</a>
+                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.tar.gz">.tar.gz</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="install-group">
+          <div class="install-group-label">Linux script</div>
+          <div class="cmd-stack">
+            <div class="cmd-line">
+              <div class="cmd-code">
+                <span class="cmd-prompt" aria-hidden="true">$</span>
+                <code id="cmd-linux">curl -fsSL https://iyazerski.github.io/piron/install.sh | sh</code>
+              </div>
+              <button class="copy" type="button" data-copy="cmd-linux">
+                <svg width="14" height="14" aria-hidden="true"><use href="#icon-copy"/></svg>
+                <span>Copy</span>
+              </button>
             </div>
           </div>
         </div>
@@ -887,7 +923,7 @@
         showDownload('Get for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
           'Windows 10/11 with WSL · Microsoft Store.');
       } else if (/Linux/i.test(ua)) {
-        showDownload('Install on Linux', '#install-linux', '#os-linux', 'x86_64 &amp; ARM64 · tar.gz archives.');
+        showDownload('Install on Linux', '#install-linux', '#os-linux', 'x64 &amp; arm64 · .deb, .rpm, or install script.');
       } else if (mac) {
         onIntelMac(function () {
           document.getElementById('hero-actions').hidden = true;

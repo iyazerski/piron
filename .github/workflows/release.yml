@@ -2,8 +2,8 @@ name: Release
 
 # Trigger manually from Actions (or `gh workflow run release.yml`).
 # Default is a dry run that uploads build artifacts; set publish=true on main to ship.
-# Keep Piron.zip and piron-linux-*.tar.gz stable:
-# the macOS updater and Homebrew cask download Piron.zip by name.
+# Keep Piron.zip and piron-linux-* asset names stable:
+# the macOS updater, Homebrew cask, website, and Linux installer download them by name.
 on:
   workflow_dispatch:
     inputs:
@@ -217,7 +217,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      ASSET: piron-linux-${{ matrix.arch }}.tar.gz
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libasound2-dev
@@ -226,20 +225,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - name: Build binary
         run: PIRON_VERSION="$VERSION" cargo build --release --locked -p piron
-      - name: Package
-        run: |
-          share=dist/piron/share/piron
-          mkdir -p dist/piron/bin "$share"
-          cp target/release/piron dist/piron/bin/
-          cp LICENSE THIRD_PARTY_LICENSES.md "$share/"
-          # The desktop and WSL packages share the same engine resources.
-          scripts/sten.sh "$share"
-          (cd extensions && bun install --frozen-lockfile && bun run build "$GITHUB_WORKSPACE/$share/pi")
-          tar -czf "$ASSET" -C dist piron
+      - name: Package desktop
+        run: scripts/linux-package.sh target/release/piron "$VERSION" "${{ matrix.arch }}" dist/linux
       - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
-          path: ${{ env.ASSET }}
+          path: dist/linux/*
           compression-level: 0
           retention-days: ${{ env.PUBLISH == 'true' && 1 || 7 }}
           if-no-files-found: error
@@ -247,8 +238,13 @@ jobs:
         run: PIRON_VERSION="$VERSION" cargo build --release --no-default-features --locked -p piron
       - name: Package WSL engine
         run: |
-          cp target/release/piron dist/piron/bin/
-          tar -czf "piron-engine-linux-${{ matrix.arch }}.tar.gz" -C dist piron
+          share=dist/wsl/piron/share/piron
+          mkdir -p dist/wsl/piron/bin "$share"
+          cp target/release/piron dist/wsl/piron/bin/
+          cp LICENSE THIRD_PARTY_LICENSES.md "$share/"
+          scripts/sten.sh "$share"
+          (cd extensions && bun run build "$GITHUB_WORKSPACE/$share/pi")
+          tar -czf "piron-engine-linux-${{ matrix.arch }}.tar.gz" -C dist/wsl piron
       - uses: actions/upload-artifact@v7
         with:
           name: wsl-engine-${{ matrix.arch }}
@@ -340,6 +336,10 @@ jobs:
             sha256sum \
               Piron.dmg \
               Piron.zip \
+              piron-linux-amd64.deb \
+              piron-linux-arm64.deb \
+              piron-linux-x86_64.rpm \
+              piron-linux-aarch64.rpm \
               piron-linux-x86_64.tar.gz \
               piron-linux-aarch64.tar.gz
           ) > "$RUNNER_TEMP/subjects.txt"
@@ -371,6 +371,7 @@ jobs:
 
           - **Mac (Apple silicon):** [Piron.dmg](https://github.com/$GH_REPO/releases/download/v$VERSION/Piron.dmg) · \`brew install --cask iyazerski/tap/piron\`
           - **Windows (WSL):** [Microsoft Store](https://apps.microsoft.com/detail/9NR0NNKBHHTC)
+          - **Linux:** \`curl -fsSL https://iyazerski.github.io/piron/install.sh | sh\` · \`.deb\`, \`.rpm\`, and \`.tar.gz\` below
           EOF
           } | gh release create "v$VERSION" dist/* \
             --target "$GITHUB_SHA" \

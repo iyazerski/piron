@@ -3,6 +3,7 @@ mod support;
 
 mod attachments;
 mod chats;
+mod import;
 mod jobs;
 mod lifecycle;
 mod models;

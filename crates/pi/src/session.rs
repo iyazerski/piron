@@ -53,17 +53,21 @@ pub fn files(sessions_dir: &Path) -> Result<Vec<PathBuf>> {
 
 /// Keep the source until the caller has indexed the destination and removed all copies.
 /// The copy is unpublished: the caller persists it to the returned path when it can index it at once.
-pub fn relocate(
-    path: &Path,
-    sessions: &Path,
-    cwd: &Path,
-) -> Result<(tempfile::NamedTempFile, PathBuf)> {
+pub(crate) fn session_folder(sessions: &Path, cwd: &Path) -> Result<PathBuf> {
     let cwd_text = cwd.to_str().context("the project path isn't UTF-8")?;
     let encoded = cwd_text
         .strip_prefix('/')
         .unwrap_or(cwd_text)
         .replace(['/', '\\', ':'], "-");
-    let folder = sessions.join(format!("--{encoded}--"));
+    Ok(sessions.join(format!("--{encoded}--")))
+}
+
+pub fn relocate(
+    path: &Path,
+    sessions: &Path,
+    cwd: &Path,
+) -> Result<(tempfile::NamedTempFile, PathBuf)> {
+    let folder = session_folder(sessions, cwd)?;
     std::fs::create_dir_all(&folder)?;
     let target = folder.join(path.file_name().context("the session has no filename")?);
     let mut reader = BufReader::new(File::open(path)?);

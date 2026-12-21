@@ -101,7 +101,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 url = "2"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 walkdir = "3"
 web-push-native = { version = "0.6", default-features = false }
 webauthn-rs = "0.6"

@@ -1019,11 +1019,21 @@ struct Arguments {
     #[serde(default, deserialize_with = "string_argument")]
     path: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
+    file_path: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
     command: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
+    cmd: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
     code: Option<String>,
     #[serde(default, deserialize_with = "string_argument")]
     pattern: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
+    description: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
+    url: Option<String>,
+    #[serde(default, deserialize_with = "string_argument")]
+    query: Option<String>,
 }
 
 // Extension tools can use the same keys as built-ins with unrelated JSON types.
@@ -1417,11 +1427,17 @@ fn tool_part(call: Block) -> Part {
 
 fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
     let args = args?;
-    let path = args.path.as_deref();
+    let path = args.path.as_deref().or(args.file_path.as_deref());
     let subject = match name {
         // File subjects are also open targets; only presentation may shorten them.
-        "read" | "write" | "edit" => return path.filter(|p| !p.is_empty()).map(str::to_owned),
-        "bash" => args.command.as_deref()?,
+        "read" | "write" | "edit" | "Read" | "Write" | "Edit" | "read_file" => {
+            return path.filter(|p| !p.is_empty()).map(str::to_owned);
+        }
+        "bash" | "Bash" | "shell" | "shell_command" => {
+            args.command.as_deref().or(args.cmd.as_deref())?
+        }
+        "exec_command" => args.cmd.as_deref().or(args.command.as_deref())?,
+        "exec" => args.code.as_deref()?,
         "background_job" => match args.action.as_deref() {
             Some(action @ ("status" | "update" | "cancel")) => {
                 &format!("{action} {}", args.id.as_deref()?)
@@ -1430,8 +1446,13 @@ fn tool_subject(name: &str, args: Option<&Arguments>) -> Option<String> {
             _ => args.command.as_deref()?,
         },
         "ls" => path?,
-        "grep" if let Some(path) = path => &format!("{} in {path}", args.pattern.as_deref()?),
-        "grep" | "find" => args.pattern.as_deref()?,
+        "grep" | "Grep" if let Some(path) = path => {
+            &format!("{} in {path}", args.pattern.as_deref()?)
+        }
+        "grep" | "Grep" | "find" | "Glob" => args.pattern.as_deref()?,
+        "Agent" => args.description.as_deref()?,
+        "WebFetch" => args.url.as_deref()?,
+        "WebSearch" => args.query.as_deref()?,
         _ => return None,
     };
     clipped(subject, TOOL_CHARS)

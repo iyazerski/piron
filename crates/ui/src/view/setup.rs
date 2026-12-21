@@ -38,11 +38,12 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
         TourStep::Pi => pi_stage(s, k),
         TourStep::Accounts => accounts_stage(s, tour, theme, layer),
         TourStep::AgentTools => agent_tools_stage(s, tour, theme),
+        TourStep::Import => import_stage(s, tour, k),
     };
 
     let back = match tour.step {
         TourStep::Pi => el(),
-        TourStep::Accounts | TourStep::AgentTools => Button::new("Back")
+        TourStep::Accounts | TourStep::AgentTools | TourStep::Import => Button::new("Back")
             .variant(ButtonVariant::Ghost)
             .on_press(State::tour_back)
             .build(k),
@@ -50,13 +51,13 @@ fn tour_view(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>)
 
     let next = match tour.step {
         TourStep::Pi if !pi_ready => None,
-        TourStep::Pi | TourStep::Accounts => Some(
+        TourStep::Pi | TourStep::Accounts | TourStep::AgentTools => Some(
             Button::new("Continue")
                 .variant(ButtonVariant::Contrast)
                 .on_press(State::tour_next)
                 .build(k),
         ),
-        TourStep::AgentTools => Some(
+        TourStep::Import => Some(
             Button::new("Start chatting")
                 .variant(ButtonVariant::Contrast)
                 .on_press(State::finish_setup)
@@ -384,6 +385,36 @@ fn agent_tools_stage(s: &State, tour: &Tour, theme: &'static Theme) -> El {
             "Choose which extra tools Piron loads into your chats. You can change these anytime in Settings.",
             k,
         ))
+        .child(body)
+}
+
+fn import_stage(s: &State, tour: &Tour, k: &Kit) -> El {
+    let subtitle = match &tour.settings.import.status {
+        None => "Checking for unsynced chats from Claude Code and Codex.",
+        Some(Ok(_)) if tour.settings.import.unsynced_total() > 0 => {
+            "Unsynced chats were found from other harnesses. Import them into Piron so you can continue where you left off."
+        }
+        Some(Ok(_)) => {
+            "No unsynced chats found from Claude Code or Codex. You can import chats anytime in Settings."
+        }
+        Some(Err(_)) => "You can try checking again or import chats later from Settings.",
+    };
+    let body = if !s.engine_up {
+        busy_card(k, "Connecting to Piron…")
+    } else {
+        card(
+            k,
+            col()
+                .w_full()
+                .px(18.0)
+                .py(10.0)
+                .child(settings::import_section(&tour.settings, k)),
+        )
+    };
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(hero(&icons::IMPORT, None, "Import your chats", subtitle, k))
         .child(body)
 }
 

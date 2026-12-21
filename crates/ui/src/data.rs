@@ -843,3 +843,58 @@ pub enum LinkStatus {
     Connected,
     Rejected,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Harness {
+    Claude,
+    Codex,
+}
+
+impl Harness {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HarnessImport {
+    pub harness: Harness,
+    pub detected: bool,
+    pub total: usize,
+    pub imported: usize,
+    pub unsynced: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportStatus {
+    pub harnesses: Vec<HarnessImport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    pub harness: Harness,
+    pub imported: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportResponse {
+    pub report: ImportReport,
+    pub harnesses: Vec<HarnessImport>,
+}

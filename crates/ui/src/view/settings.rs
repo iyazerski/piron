@@ -2,6 +2,7 @@ mod about;
 mod accounts;
 mod agent_tools;
 mod general;
+mod import;
 mod mcp;
 mod models;
 mod phone;
@@ -20,6 +21,8 @@ use about::about;
 pub(super) use accounts::accounts_section;
 use agent_tools::agent_tools;
 use general::{appearance, general};
+use import::import;
+pub(super) use import::import_section;
 use mcp::mcp;
 use models::models;
 use phone::phone;
@@ -46,6 +49,11 @@ pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>
         Section::Resources => resources(page, k),
         Section::Mcp => {
             let (body, refresh) = mcp(page, k);
+            header_action = refresh;
+            body
+        }
+        Section::Import => {
+            let (body, refresh) = import(page, k);
             header_action = refresh;
             body
         }
@@ -128,6 +136,7 @@ pub fn sidebar(s: &State, page: &SettingsPage, k: &Kit) -> El {
             SidebarSection::new("Application")
                 .row(item(Section::General))
                 .row(item(Section::Appearance))
+                .row(item(Section::Import))
                 .row(item(Section::Phone))
                 .row(item(Section::About)),
         )
@@ -176,6 +185,12 @@ fn section_meta(section: Section) -> (&'static str, &'static str, &'static str, 
             &icons::SKILL,
         ),
         Section::Mcp => ("MCP servers", "mcp", "settings-mcp-page", &icons::MCP),
+        Section::Import => (
+            "Import chats",
+            "import",
+            "settings-import-page",
+            &icons::IMPORT,
+        ),
         Section::Phone => ("Phone", "phone", "settings-phone-page", &icons::PHONE),
         Section::About => ("About", "about", "settings-about-page", &icons::INFO),
     }

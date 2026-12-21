@@ -21,16 +21,18 @@ pub enum TourStep {
     Pi,
     Accounts,
     AgentTools,
+    Import,
 }
 
 impl TourStep {
-    pub const ALL: [Self; 3] = [Self::Pi, Self::Accounts, Self::AgentTools];
+    pub const ALL: [Self; 4] = [Self::Pi, Self::Accounts, Self::AgentTools, Self::Import];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Pi => "1. Install pi",
             Self::Accounts => "2. Accounts",
             Self::AgentTools => "3. Agent tools",
+            Self::Import => "4. Import chats",
         }
     }
 }
@@ -356,6 +358,13 @@ impl State {
             }
         } else {
             self.load_tour_data();
+            if step == TourStep::Import
+                && self
+                    .settings_state()
+                    .is_some_and(|p| p.import.status.is_none() && !p.import.loading)
+            {
+                self.load_import_status();
+            }
         }
     }
 
@@ -366,7 +375,8 @@ impl State {
         match step {
             TourStep::Pi => self.tour_step(TourStep::Accounts),
             TourStep::Accounts => self.tour_step(TourStep::AgentTools),
-            TourStep::AgentTools => self.finish_setup(),
+            TourStep::AgentTools => self.tour_step(TourStep::Import),
+            TourStep::Import => self.finish_setup(),
         }
     }
 
@@ -378,6 +388,7 @@ impl State {
             TourStep::Pi => {}
             TourStep::Accounts => self.tour_step(TourStep::Pi),
             TourStep::AgentTools => self.tour_step(TourStep::Accounts),
+            TourStep::Import => self.tour_step(TourStep::AgentTools),
         }
     }
 
@@ -467,6 +478,22 @@ impl State {
         }
         if accounts {
             self.load_accounts();
+        }
+        // Only check external harnesses when the user is actively on the Import page/step.
+        let on_import = self
+            .settings_page()
+            .is_some_and(|p| p.section == super::Section::Import)
+            || self
+                .setup
+                .tour
+                .as_ref()
+                .is_some_and(|t| t.step == TourStep::Import);
+        if on_import
+            && self
+                .settings_state()
+                .is_some_and(|p| p.import.status.is_none() && !p.import.loading)
+        {
+            self.load_import_status();
         }
     }
 

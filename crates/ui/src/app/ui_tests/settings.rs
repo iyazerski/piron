@@ -202,3 +202,96 @@ fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {
         &format!("Downloading Ribbon… 42% of {size}")
     ));
 }
+
+#[test]
+fn import_settings_checks_only_when_opened_and_imports_per_harness() {
+    use crate::client::EngineState;
+    use crate::data::{Harness, HarnessImport, ImportReport};
+
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.engine_changed(EngineState::Up);
+        s.open_settings();
+    });
+    settle(&mut ui);
+    assert!(
+        !ui.state.settings_page().unwrap().import.loading
+            && ui.state.settings_page().unwrap().import.status.is_none(),
+        "opening Settings on General must not scan external harnesses"
+    );
+
+    ui.update(|s, _| s.show_settings_section(Section::Import));
+    settle(&mut ui);
+    assert!(
+        ui.state.settings_page().unwrap().import.loading,
+        "opening Import section starts scanning"
+    );
+
+    ui.update(|s, _| {
+        let import = &mut s.settings_page_mut().unwrap().import;
+        import.loading = false;
+        import.status = Some(Ok(vec![
+            HarnessImport {
+                harness: Harness::Claude,
+                detected: true,
+                total: 4,
+                imported: 0,
+                unsynced: 4,
+            },
+            HarnessImport {
+                harness: Harness::Codex,
+                detected: true,
+                total: 2,
+                imported: 2,
+                unsynced: 0,
+            },
+        ]));
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(has_text(&elements, "Claude Code"));
+    assert!(has_text(&elements, "4 chats ready to import."));
+    assert!(has_text(&elements, "Codex"));
+    assert!(has_text(&elements, "All 2 chats imported."));
+
+    let import_btn = elements
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("import-claude"))
+        .expect("Claude import button");
+    click(&mut ui, &import_btn);
+    assert_eq!(
+        ui.state.settings_page().unwrap().import.importing,
+        Some(Harness::Claude)
+    );
+
+    ui.update(|s, _| {
+        let import = &mut s.settings_page_mut().unwrap().import;
+        import.importing = None;
+        import.last_report = Some(ImportReport {
+            harness: Harness::Claude,
+            imported: 4,
+            skipped: 0,
+            failed: 0,
+            errors: Vec::new(),
+        });
+        import.status = Some(Ok(vec![
+            HarnessImport {
+                harness: Harness::Claude,
+                detected: true,
+                total: 4,
+                imported: 4,
+                unsynced: 0,
+            },
+            HarnessImport {
+                harness: Harness::Codex,
+                detected: true,
+                total: 2,
+                imported: 2,
+                unsynced: 0,
+            },
+        ]));
+    });
+    settle(&mut ui);
+    let elements = ui.elements();
+    assert!(has_text(&elements, "Imported 4 chats from Claude Code."));
+}

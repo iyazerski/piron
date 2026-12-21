@@ -53,8 +53,8 @@ fn import_body(page: &SettingsPage, k: &Kit, in_tour: bool) -> El {
         out = out.child(error_line(k, error));
     }
 
-    if let Some(report) = &state.last_report {
-        out = out.child(report_banner(report, k));
+    if let Some(report) = state.last_report.as_ref().filter(|r| r.failed > 0) {
+        out = out.child(failure_banner(report, k));
     }
 
     let rows: Vec<El> = harnesses
@@ -173,34 +173,18 @@ fn harness_detail(item: &HarnessImport) -> String {
     format!("{} ready to import.", plural_chats(item.unsynced))
 }
 
-fn report_banner(report: &ImportReport, k: &Kit) -> El {
-    let mut rows = Vec::new();
-    let summary = if report.imported > 0 {
+fn failure_banner(report: &ImportReport, k: &Kit) -> El {
+    let mut rows = vec![row().w_full().child(line(
+        k,
         format!(
-            "Imported {} from {}.",
-            plural_chats(report.imported),
+            "{} from {} failed to import.",
+            plural_chats(report.failed),
             report.harness.label()
-        )
-    } else if report.failed > 0 {
-        format!("Couldn't import chats from {}.", report.harness.label())
-    } else {
-        format!("No new chats to import from {}.", report.harness.label())
-    };
-    let color = if report.failed > 0 && report.imported == 0 {
-        k.c.danger.fg
-    } else {
-        k.c.text_base
-    };
-    rows.push(row().w_full().child(line(k, summary, color)));
-    if report.failed > 0 {
-        rows.push(row().w_full().child(line(
-            k,
-            format!("{} failed to convert.", plural_chats(report.failed)),
-            k.c.danger.fg,
-        )));
-        for err in &report.errors {
-            rows.push(row().w_full().child(line(k, err.clone(), k.c.text_muted)));
-        }
+        ),
+        k.c.danger.fg,
+    ))];
+    for err in &report.errors {
+        rows.push(row().w_full().child(line(k, err.clone(), k.c.text_muted)));
     }
     inset(k, rows).key("import-report")
 }

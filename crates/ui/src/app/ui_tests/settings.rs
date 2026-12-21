@@ -293,5 +293,6 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
     });
     settle(&mut ui);
     let elements = ui.elements();
-    assert!(has_text(&elements, "Imported 4 chats from Claude Code."));
+    assert!(has_text(&elements, "All 4 chats imported."));
+    assert!(!has_text(&elements, "Imported 4 chats from Claude Code."));
 }

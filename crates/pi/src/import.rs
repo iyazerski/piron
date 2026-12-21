@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
@@ -266,6 +266,10 @@ pub fn prepare_import_in(
     existing_ids: &FxHashSet<String>,
 ) -> PreparedImport {
     let (_, candidates) = discover_harness(roots, harness);
+    let codex_titles = match (harness, &roots.codex_dir) {
+        (Harness::Codex, Some(dir)) => codex::load_titles(dir),
+        _ => FxHashMap::default(),
+    };
     let mut staged = Vec::new();
     let mut skipped = 0;
     let mut failed = 0;
@@ -280,7 +284,9 @@ pub fn prepare_import_in(
         }
         let parsed = match harness {
             Harness::Claude => claude::parse(&candidate.path, roots.home_dir.as_deref()),
-            Harness::Codex => codex::parse(&candidate.path, roots.home_dir.as_deref()),
+            Harness::Codex => {
+                codex::parse(&candidate.path, roots.home_dir.as_deref(), &codex_titles)
+            }
         };
         match parsed {
             Ok(Some(mut session)) => {

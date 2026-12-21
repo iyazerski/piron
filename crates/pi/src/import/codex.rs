@@ -15,6 +15,43 @@ use super::{
 const PROVIDER: &str = "openai-codex";
 const API: &str = "openai-responses";
 
+/// Read thread titles from `<codex_dir>/session_index.jsonl` (append-only; last non-empty name wins).
+pub(super) fn load_titles(codex_dir: &Path) -> FxHashMap<String, String> {
+    let mut titles = FxHashMap::default();
+    let Ok(file) = File::open(codex_dir.join("session_index.jsonl")) else {
+        return titles;
+    };
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(obj) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        if let Some(id) = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            && let Some(name) = obj
+                .get("thread_name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            titles.insert(id.to_owned(), name.to_owned());
+        }
+    }
+    titles
+}
+
 /// Discover Codex CLI rollout files recursively under `<codex_dir>/sessions/`.
 pub(super) fn discover(codex_dir: &Path) -> Vec<SourceSession> {
     let sessions_root = codex_dir.join("sessions");
@@ -183,7 +220,11 @@ struct PendingAssistant {
     blocks: Vec<AssistantBlock>,
 }
 
-pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<ImportedSession>> {
+pub(super) fn parse(
+    path: &Path,
+    home_dir: Option<&Path>,
+    titles: &FxHashMap<String, String>,
+) -> Result<Option<ImportedSession>> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -195,6 +236,7 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
     let mut session_id: Option<String> = None;
     let mut cwd: Option<PathBuf> = None;
     let mut created: Option<DateTime<Utc>> = None;
+    let mut event_title: Option<String> = None;
     let mut current_model: Option<String> = None;
     let mut emitted_model: Option<String> = None;
     let mut emitted_effort: Option<String> = None;
@@ -490,6 +532,16 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
                         pa.stop_reason = "aborted";
                     }
                 }
+                Some("thread_name_updated") => {
+                    if let Some(name) = payload
+                        .get("thread_name")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        event_title = Some(name.to_owned());
+                    }
+                }
                 _ => {}
             },
             _ => {}
@@ -515,12 +567,14 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
         .or_else(|| home_dir.map(Path::to_owned))
         .unwrap_or_else(|| PathBuf::from("/"));
 
+    let title = titles.get(&source_id).cloned().or(event_title);
+
     Ok(Some(ImportedSession {
         harness: Harness::Codex,
         source_id,
         cwd,
         created: created.unwrap_or(last_time),
-        title: None,
+        title,
         items,
     }))
 }

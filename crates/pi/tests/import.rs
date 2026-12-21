@@ -550,6 +550,14 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
         ],
     );
 
+    write_jsonl(
+        &codex_dir.join("session_index.jsonl"),
+        &[
+            json!({"id": "01a29891-75e4-73b0-a997-08fec3187b87", "thread_name": "Initial name", "updated_at": "2026-12-21T12:00:00Z"}),
+            json!({"id": "01a29891-75e4-73b0-a997-08fec3187b87", "thread_name": "Inspect image and files", "updated_at": "2026-12-21T12:05:00Z"}),
+        ],
+    );
+
     let roots = Roots {
         claude_dir: None,
         codex_dir: Some(codex_dir),
@@ -573,6 +581,7 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
 
     let summary = Summary::read(&staged.target).unwrap().unwrap();
     assert_eq!(summary.cwd, Path::new("/tmp/codex-demo"));
+    assert_eq!(summary.title.as_deref(), Some("Inspect image and files"));
     assert_eq!(
         summary.first_prompt.as_deref(),
         Some("Check this image and run ls")

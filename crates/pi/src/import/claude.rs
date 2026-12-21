@@ -122,7 +122,9 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
     let mut cwd: Option<PathBuf> = None;
     let mut created: Option<DateTime<Utc>> = None;
     let mut custom_title: Option<String> = None;
+    let mut ai_title: Option<String> = None;
     let mut summary_title: Option<String> = None;
+    let mut agent_name: Option<String> = None;
 
     let mut nodes: Vec<Node> = Vec::new();
     let mut by_uuid: FxHashMap<String, usize> = FxHashMap::default();
@@ -181,6 +183,17 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
                 }
                 continue;
             }
+            Some("ai-title") => {
+                if let Some(t) = obj
+                    .get("aiTitle")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    ai_title = Some(t.to_owned());
+                }
+                continue;
+            }
             Some("summary") => {
                 if let Some(t) = obj
                     .get("summary")
@@ -189,6 +202,17 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
                     .filter(|s| !s.is_empty())
                 {
                     summary_title = Some(t.to_owned());
+                }
+                continue;
+            }
+            Some("agent-name") => {
+                if let Some(t) = obj
+                    .get("agentName")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    agent_name = Some(t.to_owned());
                 }
                 continue;
             }
@@ -384,7 +408,7 @@ pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<Impor
         source_id,
         cwd,
         created: created.unwrap_or(fallback_time),
-        title: custom_title.or(summary_title),
+        title: custom_title.or(ai_title).or(summary_title).or(agent_name),
         items,
     }))
 }

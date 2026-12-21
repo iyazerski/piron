@@ -31,7 +31,7 @@ jobs:
           git diff --no-renames --name-only -z HEAD^ HEAD > "$RUNNER_TEMP/paths"
           while IFS= read -r -d '' path; do
             case "$path" in
-              site/icon.svg) exit 0 ;; # Embedded in the desktop app.
+              site/icon.svg|site/install.sh) exit 0 ;; # Embedded in the app or shipped as the Linux installer.
               site/*|assets/captures/*|README.md|docs/*) ;;
               scripts/social-preview.html|scripts/readme-hero.html|scripts/resources-chart.html) ;;
               *) exit 0 ;;
@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libasound2-dev desktop-file-utils
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -110,6 +110,10 @@ jobs:
       - run: make extensions
       - name: Test
         run: cargo test --workspace --locked
+      - name: Test Linux packages and installer
+        run: |
+          cargo build --locked -p piron
+          scripts/test-linux-install.sh target/debug/piron
       - name: Test offline WSL engine setup
         run: |
           cargo build --no-default-features --locked -p piron

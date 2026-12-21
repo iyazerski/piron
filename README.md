@@ -47,6 +47,7 @@ Download from the [website](https://iyazerski.github.io/piron/) or install direc
 
 - **macOS (Apple silicon):** [Piron.dmg](https://github.com/iyazerski/piron/releases/latest/download/Piron.dmg) · `brew install --cask iyazerski/tap/piron`
 - **Windows (WSL):** [Microsoft Store](https://apps.microsoft.com/detail/9NR0NNKBHHTC)
+- **Linux (x64 & arm64):** `curl -fsSL https://iyazerski.github.io/piron/install.sh | sh` · `.deb` ([amd64](https://github.com/iyazerski/piron/releases/latest/download/piron-linux-amd64.deb), [arm64](https://github.com/iyazerski/piron/releases/latest/download/piron-linux-arm64.deb)) · `.rpm` ([x86_64](https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.rpm), [aarch64](https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.rpm))
 
 Every release is built by GitHub Actions ([verify a download](SECURITY.md#check-a-download)).
 
@@ -76,8 +77,9 @@ Computer use and Open at login are only available on macOS. On Windows, the engi
 <details>
 <summary><b>How do I update or uninstall?</b></summary>
 
-- **Update:** Click **Update** in Settings on Mac and Windows.
+- **Update:** Click **Update** in Settings on Mac. Windows updates through the Microsoft Store. On Linux, re-run the install script or install the new `.deb` / `.rpm` package.
 - **Uninstall (Mac):** Run `/Applications/Piron.app/Contents/MacOS/piron uninstall`, then delete `Piron.app`. Piron's files live in `~/Library/Application Support/Piron`; your pi chats stay untouched.
+- **Uninstall (Linux):** Run `sudo apt remove piron` or `sudo dnf remove piron` for package installs, or `curl -fsSL https://iyazerski.github.io/piron/install.sh | sh -s -- --uninstall` for script installs. Piron's files live in `~/.local/state/piron`; your pi chats stay untouched.
 
 </details>
 

@@ -43,11 +43,18 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     std::fs::create_dir_all(&config.state_dir)
         .with_context(|| format!("creating {}", config.state_dir.display()))?;
     // launchd runs one engine on macOS. Elsewhere each `piron connect` may start one.
+    // Record PID and version after acquiring the lock so `piron connect` restarts an older engine.
     #[cfg(not(target_os = "macos"))]
     let _lock = {
+        use std::io::Write;
         let path = config.state_dir.join("engine.lock");
-        let lock =
-            std::fs::File::create(&path).with_context(|| format!("opening {}", path.display()))?;
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("opening {}", path.display()))?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!("an engine is already running"),
@@ -55,6 +62,10 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
                 return Err(e).with_context(|| format!("locking {}", path.display()));
             }
         }
+        lock.set_len(0)
+            .with_context(|| format!("truncating {}", path.display()))?;
+        writeln!(&lock, "{}\n{}", std::process::id(), piron_engine::VERSION)
+            .with_context(|| format!("writing {}", path.display()))?;
         lock
     };
     let socket = config.state_dir.join("engine.sock");

@@ -136,6 +136,16 @@ pub fn run(opts: Opts) -> Result<()> {
     };
     // After the instance check, so a forwarded launch doesn't rotate the running app's log.
     log::start(&opts.state_dir);
+    #[cfg(target_os = "linux")]
+    {
+        rune::set_app_id("dev.iyazerski.piron");
+        if let Err(error) = rune_notify::register(
+            &rune_notify::Identity::new("dev.iyazerski.piron", "Piron")
+                .icon_name("dev.iyazerski.piron"),
+        ) {
+            eprintln!("registering notifications: {error}");
+        }
+    }
     #[cfg(windows)]
     {
         rune::set_app_icon_resource(1);

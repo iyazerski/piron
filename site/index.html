@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Piron - Fast, light, built for agents</title>
-  <meta name="description" content="A native ADE powered by pi. Code from your desktop or phone. Free and open source for macOS, Linux, and Windows.">
+  <title>Piron - A lightweight workspace for coding agents</title>
+  <meta name="description" content="A fast, native ADE powered by pi, for desktop and phone. Free and open source for macOS, Linux, and Windows.">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
 
@@ -13,13 +13,13 @@
   <link rel="canonical" href="https://iyazerski.github.io/piron/">
 
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Piron - Fast, light, built for agents">
-  <meta property="og:description" content="A native ADE powered by pi. Code from your desktop or phone. Free and open source for macOS, Linux, and Windows.">
+  <meta property="og:title" content="Piron - A lightweight workspace for coding agents">
+  <meta property="og:description" content="A fast, native ADE powered by pi, for desktop and phone. Free and open source for macOS, Linux, and Windows.">
   <meta property="og:url" content="https://iyazerski.github.io/piron/">
   <meta property="og:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Piron - Fast, light, built for agents">
-  <meta name="twitter:description" content="A native ADE powered by pi. Code from your desktop or phone. Free and open source for macOS, Linux, and Windows.">
+  <meta name="twitter:title" content="Piron - A lightweight workspace for coding agents">
+  <meta name="twitter:description" content="A fast, native ADE powered by pi, for desktop and phone. Free and open source for macOS, Linux, and Windows.">
   <meta name="twitter:image" content="https://iyazerski.github.io/piron/assets/social-preview.png">
 
   <link rel="stylesheet" href="base.css">
@@ -388,12 +388,33 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      flex-wrap: wrap;
       flex-shrink: 0;
     }
-    .dl-btn.compact {
-      min-width: 0;
-      padding: 6px 12px;
+    .arch-toggle {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--code-bg);
+    }
+    .arch-opt {
+      border: 0;
+      border-radius: 4px;
+      padding: 5px 9px;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      line-height: 1.4;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .arch-opt:hover { color: var(--text); }
+    .arch-opt[aria-pressed="true"] {
+      background: var(--dl-btn-bg);
+      color: var(--text);
     }
 
     /* Inline command rows */
@@ -591,8 +612,8 @@
 
   <main>
     <div class="hero wrap">
-      <h1>Fast, light, built for agents</h1>
-      <p class="lead">A native ADE powered by pi. Code from your desktop or phone.</p>
+      <h1>A lightweight workspace for coding agents</h1>
+      <p class="lead">A fast, native ADE powered by pi, for desktop and phone.</p>
 
       <p id="mobile-note" class="note" hidden></p>
       <div id="hero-actions" class="cta-row">
@@ -743,7 +764,7 @@
         </div>
 
         <div class="install-group">
-          <div class="install-group-label">Desktop</div>
+          <div class="install-group-label">Downloads</div>
           <div class="dl-table">
             <div id="install-mac" class="dl-row">
               <div class="dl-info">
@@ -757,39 +778,49 @@
               <div class="dl-info">
                 <svg class="dl-icon" width="16" height="16" aria-hidden="true"><use href="#os-win"/></svg>
                 <span class="dl-os">Windows</span>
-                <span class="dl-meta">x64 · Microsoft Store · requires WSL</span>
+                <span class="dl-meta">Windows 10/11 · 64-bit · Microsoft Store</span>
               </div>
-              <a class="dl-btn" href="https://apps.microsoft.com/detail/9NR0NNKBHHTC">Microsoft Store</a>
+              <a class="dl-btn" href="https://apps.microsoft.com/detail/9NR0NNKBHHTC">Download</a>
             </div>
-            <div id="install-linux" class="dl-row">
+            <div id="install-linux" class="dl-row" data-arch-row>
               <div class="dl-info">
                 <svg class="dl-icon" width="17" height="17" aria-hidden="true"><use href="#os-linux"/></svg>
-                <span class="dl-os">Linux</span>
-                <span class="dl-meta">x64 · Debian/Ubuntu, Fedora/RPM, tarball</span>
+                <span class="dl-os">Debian / Ubuntu</span>
+                <span class="dl-meta">deb</span>
               </div>
               <div class="dl-actions">
-                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-amd64.deb">.deb</a>
-                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.rpm">.rpm</a>
-                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.tar.gz">.tar.gz</a>
+                <div class="arch-toggle" role="group" aria-label="Architecture for Debian / Ubuntu">
+                  <button class="arch-opt" type="button" data-arch="x64" aria-pressed="true">x64</button>
+                  <button class="arch-opt" type="button" data-arch="arm64" aria-pressed="false">arm64</button>
+                </div>
+                <a class="dl-btn"
+                  data-x64="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-amd64.deb"
+                  data-arm64="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-arm64.deb"
+                  href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-amd64.deb">Download</a>
               </div>
             </div>
-            <div class="dl-row">
+            <div class="dl-row" data-arch-row>
               <div class="dl-info">
                 <svg class="dl-icon" width="17" height="17" aria-hidden="true"><use href="#os-linux"/></svg>
-                <span class="dl-os">Linux</span>
-                <span class="dl-meta">arm64 · Debian/Ubuntu, Fedora/RPM, tarball</span>
+                <span class="dl-os">Fedora / RHEL</span>
+                <span class="dl-meta">rpm</span>
               </div>
               <div class="dl-actions">
-                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-arm64.deb">.deb</a>
-                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.rpm">.rpm</a>
-                <a class="dl-btn compact" href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.tar.gz">.tar.gz</a>
+                <div class="arch-toggle" role="group" aria-label="Architecture for Fedora / RHEL">
+                  <button class="arch-opt" type="button" data-arch="x64" aria-pressed="true">x64</button>
+                  <button class="arch-opt" type="button" data-arch="arm64" aria-pressed="false">arm64</button>
+                </div>
+                <a class="dl-btn"
+                  data-x64="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.rpm"
+                  data-arm64="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-aarch64.rpm"
+                  href="https://github.com/iyazerski/piron/releases/latest/download/piron-linux-x86_64.rpm">Download</a>
               </div>
             </div>
           </div>
         </div>
 
         <div class="install-group">
-          <div class="install-group-label">Linux script</div>
+          <div class="install-group-label">Linux</div>
           <div class="cmd-stack">
             <div class="cmd-line">
               <div class="cmd-code">
@@ -910,8 +941,13 @@
         dl.href = href;
         dl.querySelector('use').setAttribute('href', icon);
         dl.querySelector('span').textContent = name;
-        dlNote.innerHTML = note;
-        dlNote.hidden = false;
+        if (note) {
+          dlNote.innerHTML = note;
+          dlNote.hidden = false;
+        } else {
+          dlNote.textContent = '';
+          dlNote.hidden = true;
+        }
       }
 
       if (mobile) {
@@ -920,10 +956,10 @@
         note.hidden = false;
         document.getElementById('hero-actions').hidden = true;
       } else if (/Windows/i.test(ua)) {
-        showDownload('Get for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
-          'Windows 10/11 with WSL · Microsoft Store.');
+        showDownload('Download for Windows', document.querySelector('#install-win .dl-btn').href, '#os-win',
+          'Windows 10/11 · Microsoft Store.');
       } else if (/Linux/i.test(ua)) {
-        showDownload('Install on Linux', '#install-linux', '#os-linux', 'x64 &amp; arm64 · .deb, .rpm, or install script.');
+        showDownload('Download for Linux', '#install-linux', '#os-linux', '');
       } else if (mac) {
         onIntelMac(function () {
           document.getElementById('hero-actions').hidden = true;
@@ -950,6 +986,37 @@
           var gpu = gl ? gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : '';
           if (/Intel|AMD|Radeon|NVIDIA/i.test(gpu) && !/Apple M\d/i.test(gpu)) then();
         } catch (e) {}
+      }
+
+      function setRowArch(row, arch) {
+        var btn = row.querySelector('.dl-btn');
+        var href = btn.getAttribute('data-' + arch);
+        if (!href) return;
+        btn.href = href;
+        row.querySelectorAll('.arch-opt').forEach(function (opt) {
+          opt.setAttribute('aria-pressed', opt.dataset.arch === arch ? 'true' : 'false');
+        });
+      }
+
+      var archRows = document.querySelectorAll('[data-arch-row]');
+      archRows.forEach(function (row) {
+        row.querySelectorAll('.arch-opt').forEach(function (opt) {
+          opt.addEventListener('click', function () {
+            setRowArch(row, opt.dataset.arch);
+          });
+        });
+      });
+
+      if (/Linux/i.test(ua)) {
+        if (/aarch64|arm64/i.test(ua)) {
+          archRows.forEach(function (row) { setRowArch(row, 'arm64'); });
+        } else if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+          navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (v) {
+            if (v.architecture === 'arm') {
+              archRows.forEach(function (row) { setRowArch(row, 'arm64'); });
+            }
+          }).catch(function () {});
+        }
       }
 
       document.querySelectorAll('.copy').forEach(function (btn) {

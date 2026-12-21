@@ -9118,7 +9118,7 @@ THE SOFTWARE.
 ## MIT License
 
 Used by:
-- plist 1.10.5
+- plist 1.11.0
 
 ```text
 Copyright (c) 2015 Edward Barnard
@@ -9865,7 +9865,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
-- tokio 1.54.2
+- tokio 1.55.0
 
 ```text
 MIT License

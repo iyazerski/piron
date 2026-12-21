@@ -34,8 +34,10 @@ impl Engine {
         let roots = self.import_roots();
         let sessions_dir = self.0.config.sessions_dir.clone();
         let ids = self.indexed_session_ids();
+        let mut known_cwds = self.projects();
+        known_cwds.push(self.0.config.home.clone());
         let prepared = tokio::task::spawn_blocking(move || {
-            piron_pi::import::prepare_import_in(&roots, harness, &sessions_dir, &ids)
+            piron_pi::import::prepare_import_in(&roots, harness, &sessions_dir, &ids, &known_cwds)
         })
         .await
         .context("importing chats")?;

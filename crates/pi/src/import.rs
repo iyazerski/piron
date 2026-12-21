@@ -255,8 +255,15 @@ pub fn prepare_import(
     harness: Harness,
     sessions_dir: &Path,
     existing_ids: &FxHashSet<String>,
+    known_cwds: &[PathBuf],
 ) -> PreparedImport {
-    prepare_import_in(&Roots::discover(), harness, sessions_dir, existing_ids)
+    prepare_import_in(
+        &Roots::discover(),
+        harness,
+        sessions_dir,
+        existing_ids,
+        known_cwds,
+    )
 }
 
 pub fn prepare_import_in(
@@ -264,12 +271,14 @@ pub fn prepare_import_in(
     harness: Harness,
     sessions_dir: &Path,
     existing_ids: &FxHashSet<String>,
+    known_cwds: &[PathBuf],
 ) -> PreparedImport {
     let (_, candidates) = discover_harness(roots, harness);
     let codex_titles = match (harness, &roots.codex_dir) {
         (Harness::Codex, Some(dir)) => codex::load_titles(dir),
         _ => FxHashMap::default(),
     };
+    let canonical_known = build_known_cwds(known_cwds);
     let mut staged = Vec::new();
     let mut skipped = 0;
     let mut failed = 0;
@@ -290,6 +299,8 @@ pub fn prepare_import_in(
         };
         match parsed {
             Ok(Some(mut session)) => {
+                session.cwd =
+                    normalize_cwd(&session.cwd, roots.codex_dir.as_deref(), &canonical_known);
                 repair_dangling_tool_calls(&mut session.items);
                 match stage_pi_session(sessions_dir, &target_id, &session) {
                     Ok(item) => {
@@ -343,6 +354,113 @@ fn is_importable(harness: Harness, path: &Path) -> bool {
         Harness::Claude => claude::has_messages(path),
         Harness::Codex => codex::has_messages(path),
     }
+}
+
+fn build_known_cwds(known_cwds: &[PathBuf]) -> FxHashMap<PathBuf, PathBuf> {
+    let mut map = FxHashMap::default();
+    for path in known_cwds {
+        let cleaned = clean_path(path);
+        map.entry(cleaned.clone()).or_insert_with(|| path.clone());
+        if let Ok(canonical) = std::fs::canonicalize(path) {
+            map.entry(canonical).or_insert_with(|| path.clone());
+        }
+    }
+    map
+}
+
+/// Normalize an imported session's working directory so chats from Claude Code, Codex, and Piron
+/// for the same folder land under one project in Piron.
+fn normalize_cwd(
+    raw: &Path,
+    codex_dir: Option<&Path>,
+    known: &FxHashMap<PathBuf, PathBuf>,
+) -> PathBuf {
+    let cleaned = clean_path(raw);
+    let candidate = unwrap_harness_worktree(&cleaned, codex_dir).unwrap_or(cleaned);
+    let canonical = std::fs::canonicalize(&candidate).ok();
+    if let Some(canon) = &canonical
+        && let Some(existing) = known.get(canon)
+    {
+        return existing.clone();
+    }
+    if let Some(existing) = known.get(&candidate) {
+        return existing.clone();
+    }
+    canonical.unwrap_or(candidate)
+}
+
+/// Strip trailing separators and redundant `.` segments without touching symlinks.
+fn clean_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir if !out.as_os_str().is_empty() => {}
+            other => out.push(other),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        path.to_path_buf()
+    } else {
+        out
+    }
+}
+
+/// Map harness-managed ephemeral worktrees back to their main repository root:
+/// - Claude Code: `<repo>/.claude/worktrees/<name>` -> `<repo>`
+/// - Codex: `<codex_dir>/worktrees/<id>/<repo>` -> main repo from `.git` file's `gitdir:`
+fn unwrap_harness_worktree(path: &Path, codex_dir: Option<&Path>) -> Option<PathBuf> {
+    // Claude Code: <repo>/.claude/worktrees/<name>
+    if let Some(worktrees_dir) = path.parent()
+        && worktrees_dir.file_name().and_then(|n| n.to_str()) == Some("worktrees")
+        && let Some(claude_meta) = worktrees_dir.parent()
+        && claude_meta.file_name().and_then(|n| n.to_str()) == Some(".claude")
+        && let Some(repo) = claude_meta.parent()
+        && !repo.as_os_str().is_empty()
+    {
+        return Some(repo.to_path_buf());
+    }
+
+    // Codex: <codex_dir>/worktrees/<id>/<repo>
+    let in_codex_worktrees = codex_dir.is_some_and(|dir| {
+        let wt_root = dir.join("worktrees");
+        path.starts_with(&wt_root)
+            || std::fs::canonicalize(&wt_root)
+                .ok()
+                .is_some_and(|canon| path.starts_with(canon))
+    });
+    if in_codex_worktrees {
+        return main_repo_from_git_file(path);
+    }
+
+    None
+}
+
+/// Read a git worktree's `.git` file (`gitdir: <repo>/.git/worktrees/<name>`) and return `<repo>`.
+fn main_repo_from_git_file(worktree: &Path) -> Option<PathBuf> {
+    let dot_git = worktree.join(".git");
+    if !dot_git.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(dot_git).ok()?;
+    let gitdir_raw = text.lines().next()?.strip_prefix("gitdir:")?.trim();
+    let gitdir = {
+        let p = Path::new(gitdir_raw);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            worktree.join(p)
+        }
+    };
+    let worktrees_dir = gitdir.parent()?;
+    if worktrees_dir.file_name().and_then(|n| n.to_str()) != Some("worktrees") {
+        return None;
+    }
+    let common_git = worktrees_dir.parent()?;
+    if common_git.file_name().and_then(|n| n.to_str()) != Some(".git") {
+        return None;
+    }
+    common_git.parent().map(Path::to_path_buf)
 }
 
 /// Ensure every assistant toolCall has a matching toolResult before the next turn or end of file.

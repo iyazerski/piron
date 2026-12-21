@@ -282,7 +282,7 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     assert_eq!(before[0].unsynced, 1);
     assert!(!before[1].detected);
 
-    let prepared = prepare_import_in(&roots, Harness::Claude, &sessions_dir, &existing);
+    let prepared = prepare_import_in(&roots, Harness::Claude, &sessions_dir, &existing, &[]);
     assert_eq!(prepared.staged.len(), 1);
     assert_eq!(prepared.failed, 0);
 
@@ -571,7 +571,7 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
     assert_eq!(before[1].total, 1);
     assert_eq!(before[1].unsynced, 1);
 
-    let prepared = prepare_import_in(&roots, Harness::Codex, &sessions_dir, &existing);
+    let prepared = prepare_import_in(&roots, Harness::Codex, &sessions_dir, &existing, &[]);
     assert_eq!(prepared.staged.len(), 1);
     assert_eq!(prepared.failed, 0);
 
@@ -624,4 +624,121 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
     }));
     let out = transcript.tool(&staged.target, "call_1").unwrap().unwrap();
     assert!(out.text.contains("hello.txt"));
+}
+
+#[cfg(unix)]
+#[test]
+fn same_project_across_claude_codex_and_piron_unifies_cwd() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let real_repo = dir.path().join("real-repo");
+    let link_repo = dir.path().join("link-repo");
+    fs::create_dir_all(real_repo.join(".git/worktrees/wt1")).unwrap();
+    symlink(&real_repo, &link_repo).unwrap();
+
+    let claude_dir = dir.path().join(".claude");
+    let codex_dir = dir.path().join(".codex");
+    let sessions_dir = dir.path().join("pi-sessions");
+
+    // Claude session using canonical real_repo with a trailing slash.
+    let claude_proj = claude_dir.join("projects/-repo");
+    let claude_cwd = format!("{}/", real_repo.display());
+    write_jsonl(
+        &claude_proj.join("c1.jsonl"),
+        &[
+            json!({
+                "type": "user",
+                "uuid": "u1",
+                "parentUuid": null,
+                "sessionId": "c1",
+                "cwd": claude_cwd,
+                "timestamp": "2026-12-21T12:00:00Z",
+                "message": {"role": "user", "content": "Hello from Claude"}
+            }),
+            json!({
+                "type": "assistant",
+                "uuid": "a1",
+                "parentUuid": "u1",
+                "sessionId": "c1",
+                "cwd": claude_cwd,
+                "timestamp": "2026-12-21T12:00:01Z",
+                "message": {"id": "m1", "role": "assistant", "model": "claude-haiku-5-5", "stop_reason": "end_turn", "content": [{"type": "text", "text": "Hi"}]}
+            }),
+        ],
+    );
+
+    // Claude session inside a Claude-managed worktree: <repo>/.claude/worktrees/feat
+    let claude_wt = real_repo.join(".claude/worktrees/feat");
+    write_jsonl(
+        &claude_proj.join("c2.jsonl"),
+        &[
+            json!({
+                "type": "user",
+                "uuid": "u1",
+                "parentUuid": null,
+                "sessionId": "c2",
+                "cwd": claude_wt.to_string_lossy(),
+                "timestamp": "2026-12-21T12:01:00Z",
+                "message": {"role": "user", "content": "From Claude worktree"}
+            }),
+            json!({
+                "type": "assistant",
+                "uuid": "a1",
+                "parentUuid": "u1",
+                "sessionId": "c2",
+                "cwd": claude_wt.to_string_lossy(),
+                "timestamp": "2026-12-21T12:01:01Z",
+                "message": {"id": "m2", "role": "assistant", "model": "claude-haiku-5-5", "stop_reason": "end_turn", "content": [{"type": "text", "text": "Done"}]}
+            }),
+        ],
+    );
+
+    // Codex session using the symlink path.
+    let codex_day = codex_dir.join("sessions/2026/12/21");
+    write_jsonl(
+        &codex_day.join("rollout-2026-12-21T12-02-00-01a29891-75e4-73b0-a997-08fec3187b01.jsonl"),
+        &[
+            json!({"timestamp": "2026-12-21T12:02:00Z", "type": "session_meta", "payload": {"id": "01a29891-75e4-73b0-a997-08fec3187b01", "cwd": link_repo.to_string_lossy()}}),
+            json!({"timestamp": "2026-12-21T12:02:01Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hello from Codex"}]}}),
+            json!({"timestamp": "2026-12-21T12:02:02Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hi"}]}}),
+        ],
+    );
+
+    // Codex session inside a Codex-managed worktree pointing back to real_repo.
+    let codex_wt = codex_dir.join("worktrees/abc/real-repo");
+    fs::create_dir_all(&codex_wt).unwrap();
+    fs::write(
+        codex_wt.join(".git"),
+        format!("gitdir: {}/.git/worktrees/wt1\n", real_repo.display()),
+    )
+    .unwrap();
+    write_jsonl(
+        &codex_day.join("rollout-2026-12-21T12-03-00-01a29891-75e4-73b0-a997-08fec3187b02.jsonl"),
+        &[
+            json!({"timestamp": "2026-12-21T12:03:00Z", "type": "session_meta", "payload": {"id": "01a29891-75e4-73b0-a997-08fec3187b02", "cwd": codex_wt.to_string_lossy()}}),
+            json!({"timestamp": "2026-12-21T12:03:01Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "From Codex worktree"}]}}),
+            json!({"timestamp": "2026-12-21T12:03:02Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Done"}]}}),
+        ],
+    );
+
+    let roots = Roots {
+        claude_dir: Some(claude_dir),
+        codex_dir: Some(codex_dir),
+        home_dir: Some(dir.path().to_owned()),
+    };
+
+    // Piron already has this project open via the symlink path: all 4 imported chats must adopt it.
+    let known = vec![link_repo.clone()];
+    let existing = FxHashSet::default();
+    let claude = prepare_import_in(&roots, Harness::Claude, &sessions_dir, &existing, &known);
+    let codex = prepare_import_in(&roots, Harness::Codex, &sessions_dir, &existing, &known);
+    assert_eq!(claude.staged.len(), 2);
+    assert_eq!(codex.staged.len(), 2);
+
+    for staged in claude.staged.into_iter().chain(codex.staged) {
+        staged.temp.persist_noclobber(&staged.target).unwrap();
+        let summary = Summary::read(&staged.target).unwrap().unwrap();
+        assert_eq!(summary.cwd, link_repo);
+    }
 }

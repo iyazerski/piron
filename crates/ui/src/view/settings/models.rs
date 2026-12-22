@@ -1,9 +1,11 @@
 use rune::{El, col};
 use rune_kit::{Kit, NumberField, Placement};
 
-use super::{DEFAULT_MODEL, accounts, missing_model, section, setting_row, wide_row};
+use super::{
+    DEFAULT_MODEL, accounts, default_model_option, missing_model, section, setting_row, wide_row,
+};
 use crate::app::{SettingsPage, State};
-use crate::view::model_selector::{ModelOption, ModelSelector, model_options};
+use crate::view::model_selector::{ModelSelector, model_options};
 
 pub(super) fn models(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let defaults = col()
@@ -51,11 +53,7 @@ fn background_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>
         .as_ref()
         .and_then(|v| v.sidecar_model.as_deref());
     let default_id = s.catalog.default_model();
-    let default_label = default_id
-        .map(|id| format!("{} (default)", s.catalog.label(id)))
-        .unwrap_or_else(|| "Default model".to_owned());
-    let mut options =
-        vec![ModelOption::new(DEFAULT_MODEL, default_label).mark(default_id.map(str::to_owned))];
+    let mut options = vec![default_model_option(s)];
     if let Some(models) = s.catalog.ready() {
         options.extend(model_options(models, false));
     }

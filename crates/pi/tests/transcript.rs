@@ -431,7 +431,7 @@ fn codemode_truncated_args_keep_file_paths_and_hide_raw_params() {
             Some("C:\\src\\lib.rs"),
             None,
             None,
-            Some("git diff --stat | tail -n 5 printf 'done'..."),
+            Some("git diff --stat | tail -n 5\nprintf 'done'..."),
             Some("gh pr checks --watch"),
             None,
             Some("status a"),
@@ -675,8 +675,12 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("s1.jsonl");
     std::fs::write(&path, format!("{HEADER}\n")).unwrap();
-    let content =
+    let result_text =
         "Piron background job: Check release\nStatus: Failed (exit code 1)\nJob ID: job-1";
+    let content = json!([
+        {"type": "text", "text": result_text},
+        {"type": "image", "mimeType": "image/png", "data": "aGk="},
+    ]);
     let result = json!({"role": "custom", "customType": "piron-job-result", "display": true,
         "content": content, "timestamp": 1777629600000_i64});
     let first = json!({"role": "assistant", "stopReason": "toolUse", "timestamp": 1777629600002_i64,
@@ -691,7 +695,10 @@ fn a_job_result_appears_once_before_and_after_it_is_written() {
         .page(Some(&path), tail, &Window::Latest(40))
         .unwrap();
     assert_eq!(before.messages.len(), 2);
-    assert_eq!(before.messages[0].parts, [text(content)]);
+    assert_eq!(
+        before.messages[0].parts,
+        [text(result_text), Part::Image { index: 0 }]
+    );
 
     append(
         &path,

@@ -34,7 +34,7 @@ pub use self::draft::{Catalog, Config, Draft, Load, Pick};
 pub use self::open_in::ProjectApp;
 pub use self::page::{
     ChangeTarget, Changes, ChatPage, DiffPage, Existing, FileLinks, Overlay, Pending, PreparedText,
-    QuestionForm, SkillList, Target, Top, Voice,
+    QuestionForm, SkillList, Target, Top, Voice, reveal_key,
 };
 pub use self::review::{CommentDraft, ReviewComment};
 pub use self::settings::{

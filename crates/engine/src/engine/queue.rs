@@ -149,18 +149,10 @@ impl Engine {
                 let Some(chat) = state.chats.get(id).filter(|chat| chat.stops == stops) else {
                     return Ok(());
                 };
-                if chat
-                    .process
-                    .as_ref()
-                    .is_some_and(|running| running.live.working())
-                {
+                if chat.working() {
                     bail!("the agent is still working");
                 }
-                if chat
-                    .process
-                    .as_ref()
-                    .is_some_and(|running| !running.questions.is_empty())
-                {
+                if chat.busy() {
                     return Ok(());
                 }
                 chat.waiting.front().cloned()
@@ -232,11 +224,7 @@ impl Engine {
     /// Run outside the event reader, under the chat's `ops` lock.
     pub(super) fn queue_soon(&self, id: &str) {
         if !self.state().chats.get(id).is_some_and(|chat| {
-            (!chat.waiting.is_empty() || !chat.job_results.is_empty())
-                && chat
-                    .process
-                    .as_ref()
-                    .is_none_or(|running| !running.live.working() && running.questions.is_empty())
+            !chat.busy() && !(chat.waiting.is_empty() && chat.job_results.is_empty())
         }) {
             return;
         }

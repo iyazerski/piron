@@ -149,43 +149,28 @@ pub fn save(agent_dir: &Path, spec: &SaveProvider) -> Result<SavedProvider> {
         .collect();
 
     set_opt(&mut entry, "name", name);
-    if spec.auth_header {
-        entry.insert("authHeader".to_owned(), Value::Bool(true));
-    } else {
-        entry.remove("authHeader");
-    }
+    set_opt(&mut entry, "authHeader", spec.auth_header.then_some(true));
 
     // Single-endpoint providers set `api`/`baseUrl` once at provider level; multi-endpoint ones
     // store them on each model.
-    let single = endpoints.len() == 1;
-    if single {
-        entry.insert("api".to_owned(), Value::String(endpoints[0].api.clone()));
-        entry.insert(
-            "baseUrl".to_owned(),
-            Value::String(endpoints[0].base_url.clone()),
-        );
-    } else {
-        entry.remove("api");
-        entry.remove("baseUrl");
-    }
+    let single = match endpoints.as_slice() {
+        [endpoint] => Some(endpoint),
+        _ => None,
+    };
+    set_opt(&mut entry, "api", single.map(|e| e.api.as_str()));
+    set_opt(&mut entry, "baseUrl", single.map(|e| e.base_url.as_str()));
+    let shared = single.is_some();
 
     let mut models_out = Vec::new();
     for endpoint in &endpoints {
         for model in &endpoint.models {
             let mut obj = existing_models.remove(&model.id).unwrap_or_default();
-            obj.insert("id".to_owned(), Value::String(model.id.clone()));
-            if single {
-                obj.remove("api");
-                obj.remove("baseUrl");
-            } else {
-                obj.insert("api".to_owned(), Value::String(endpoint.api.clone()));
-                obj.insert(
-                    "baseUrl".to_owned(),
-                    Value::String(endpoint.base_url.clone()),
-                );
-            }
+            obj.insert("id".to_owned(), model.id.as_str().into());
+            let own = (!shared).then_some(endpoint);
+            set_opt(&mut obj, "api", own.map(|e| e.api.as_str()));
+            set_opt(&mut obj, "baseUrl", own.map(|e| e.base_url.as_str()));
             if let Some(model_name) = &model.name {
-                obj.insert("name".to_owned(), Value::String(model_name.clone()));
+                obj.insert("name".to_owned(), model_name.as_str().into());
             }
             models_out.push(Value::Object(obj));
         }
@@ -248,39 +233,27 @@ fn parse_provider(id: &str, entry: &Map<String, Value>) -> Option<CustomProvider
     if models.is_empty() {
         return None;
     }
-    let provider_api = entry.get("api").and_then(Value::as_str);
-    let provider_base_url = entry.get("baseUrl").and_then(Value::as_str);
     let mut endpoints: Vec<Endpoint> = Vec::new();
-    let mut index: HashMap<(String, String), usize> = HashMap::new();
-
     for item in models {
         let obj = item.as_object()?;
         let model_id = trimmed_str(obj, "id")?;
-        let api = trimmed_str(obj, "api").or_else(|| {
-            provider_api
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        })?;
-        let base_url = trimmed_str(obj, "baseUrl").or_else(|| {
-            provider_base_url
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        })?;
-        let key = (api, base_url);
-        let slot = *index.entry(key.clone()).or_insert_with(|| {
-            endpoints.push(Endpoint {
-                api: key.0,
-                base_url: key.1,
-                models: Vec::new(),
-            });
-            endpoints.len() - 1
-        });
-        endpoints[slot].models.push(ModelSpec {
+        let api = trimmed_str(obj, "api").or_else(|| trimmed_str(entry, "api"))?;
+        let base_url = trimmed_str(obj, "baseUrl").or_else(|| trimmed_str(entry, "baseUrl"))?;
+        let model = ModelSpec {
             id: model_id,
             name: trimmed_str(obj, "name"),
-        });
+        };
+        match endpoints
+            .iter_mut()
+            .find(|e| e.api == api && e.base_url == base_url)
+        {
+            Some(endpoint) => endpoint.models.push(model),
+            None => endpoints.push(Endpoint {
+                api,
+                base_url,
+                models: vec![model],
+            }),
+        }
     }
 
     Some(CustomProvider {
@@ -303,15 +276,11 @@ fn trimmed_str(map: &Map<String, Value>, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn set_opt(map: &mut Map<String, Value>, key: &str, value: Option<String>) {
+fn set_opt(map: &mut Map<String, Value>, key: &str, value: Option<impl Into<Value>>) {
     match value {
-        Some(v) => {
-            map.insert(key.to_owned(), Value::String(v));
-        }
-        None => {
-            map.remove(key);
-        }
-    }
+        Some(value) => map.insert(key.to_owned(), value.into()),
+        None => map.remove(key),
+    };
 }
 
 fn clean_optional(value: Option<&str>, label: &str) -> Result<Option<String>> {

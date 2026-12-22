@@ -4,16 +4,14 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::fd::AsFd;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-const MARK: &str = "_PIRON_ENV_";
 const SKIP: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 /// Add the login shell's environment to the engine's from now on, or keep
@@ -90,26 +88,18 @@ fn augmented_path(
 }
 
 fn login_env() -> Result<Vec<(OsString, OsString)>> {
-    let shell = piron_process::login_shell();
-    // Interactive and login, so both `.zprofile` and `.zshrc` edits count.
-    // `env` prints the same in every shell, fish's list `PATH` included.
-    let mut child = Command::new(&shell)
-        .args([
-            "-i",
-            "-l",
-            "-c",
-            &format!("printf '{MARK}'; /usr/bin/env -0; printf '{MARK}'"),
-        ])
-        .stdin(Stdio::null())
+    let mut command = piron_process::login_env_command();
+    let shell = PathBuf::from(command.get_program());
+    let mut child = command
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .with_context(|| format!("running {}", shell.display()))?;
     let out = read_shell(&mut child, &shell).inspect_err(|_| {
         drop(child.kill());
         drop(child.wait());
     })?;
-    let vars = parse_env_block(&out);
+    let mut vars = piron_process::parse_login_env(&out).unwrap_or_default();
+    vars.retain(|(name, _)| !SKIP.iter().any(|skip| name == skip));
     if !vars.iter().any(|(name, _)| name == "PATH") {
         bail!("{} printed no environment", shell.display());
     }
@@ -152,31 +142,6 @@ fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
         std::thread::sleep(remaining()?.min(Duration::from_millis(20)));
     }
     Ok(out)
-}
-
-fn parse_env_block(out: &[u8]) -> Vec<(OsString, OsString)> {
-    let mark = MARK.as_bytes();
-    let Some(start) = out.windows(mark.len()).position(|w| w == mark) else {
-        return Vec::new();
-    };
-    let rest = &out[start + mark.len()..];
-    let Some(end) = rest.windows(mark.len()).position(|w| w == mark) else {
-        return Vec::new();
-    };
-    rest[..end]
-        .split(|&b| b == 0)
-        .filter_map(|var| {
-            let eq = var.iter().position(|&b| b == b'=')?;
-            let (name, value) = (&var[..eq], &var[eq + 1..]);
-            if name.is_empty() || SKIP.iter().any(|s| s.as_bytes() == name) {
-                return None;
-            }
-            Some((
-                OsStr::from_bytes(name).to_os_string(),
-                OsStr::from_bytes(value).to_os_string(),
-            ))
-        })
-        .collect()
 }
 
 #[cfg(test)]

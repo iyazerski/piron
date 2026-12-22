@@ -1,12 +1,12 @@
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
+/// Unknown fields are ignored, so settings another version saved don't stop the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     /// None leaves each model's configured context window unchanged.
     pub context_window_limit: Option<NonZeroU32>,
@@ -77,13 +77,7 @@ impl Settings {
     }
 
     pub fn load(state_dir: &Path) -> Result<Self> {
-        let path = Self::path(state_dir);
-        let Some(mut stored) = piron_json_file::load::<Map<String, Value>>(&path)? else {
-            return Ok(Self::default());
-        };
-        // Piron 0.4.16 and earlier kept a reviewer list: the agent now picks the reviewer.
-        stored.remove("secondOpinionReviewers");
-        serde_json::from_value(stored.into()).with_context(|| format!("parsing {}", path.display()))
+        Ok(piron_json_file::load(&Self::path(state_dir))?.unwrap_or_default())
     }
 
     pub fn save(&self, state_dir: &Path) -> Result<()> {

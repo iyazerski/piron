@@ -2326,6 +2326,7 @@ dependencies = [
  "dispatch2",
  "futures-util",
  "libc",
+ "nix",
  "notify",
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -2382,8 +2383,8 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
- "libc",
  "memchr",
+ "nix",
  "piron-json-file",
  "piron-prompt",
  "pulldown-cmark",
@@ -2394,6 +2395,7 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -2448,7 +2450,6 @@ dependencies = [
  "piron-json-file",
  "piron-relay-proto",
  "ring",
- "rustc-hash",
  "rustls",
  "security-framework",
  "serde",

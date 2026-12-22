@@ -55,7 +55,6 @@ impl Engine {
         let (pi, saved) = {
             let state = self.state();
             known(&state, id)?;
-            let running = state.chats.get(id).and_then(|chat| chat.process.as_ref());
             let saved = state.index.find(id).map(|(_, summary)| Composer {
                 model: summary.model.clone(),
                 thinking: summary.thinking.clone(),
@@ -63,7 +62,7 @@ impl Engine {
                 context_window: None,
                 spent: summary.spent,
             });
-            (running.map(|running| running.pi.clone()), saved)
+            (state.pi_of(id), saved)
         };
         let mut composer = saved.unwrap_or_default();
         if let Some(pi) = pi {
@@ -98,11 +97,7 @@ impl Engine {
         let (pi, cwd) = {
             let state = self.state();
             known(&state, id)?;
-            let running = state.chats.get(id).and_then(|chat| chat.process.as_ref());
-            (
-                running.map(|running| running.pi.clone()),
-                cwd_of(&state, id),
-            )
+            (state.pi_of(id), cwd_of(&state, id))
         };
         if let Some(pi) = pi {
             match pi.skills().await {

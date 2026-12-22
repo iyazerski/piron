@@ -438,7 +438,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
     }
 }
 
-fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
+pub(crate) fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
     let args = if args.is_null() { json!({}) } else { args };
     serde_json::from_value(args).context("invalid arguments")
 }
@@ -473,9 +473,9 @@ struct SignInArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SignInTargetArgs {
+pub(crate) struct SignInTargetArgs {
     #[serde(default)]
-    target: piron_pi::sign_in::Target,
+    pub target: piron_pi::sign_in::Target,
 }
 
 #[derive(Deserialize)]
@@ -605,25 +605,13 @@ fn list_chat_groups(engine: &Engine, args: ListChatGroupsArgs) -> Result<Value> 
         .unwrap_or(DEFAULT_GROUP_CHATS)
         .clamp(1, MAX_CHATS);
     let mut groups: Vec<(Option<PathBuf>, Vec<ChatInfo>)> = Vec::new();
-    let mut by_project: FxHashMap<PathBuf, usize> = FxHashMap::default();
-    let mut ungrouped: Option<usize> = None;
+    let mut positions: FxHashMap<Option<PathBuf>, usize> = FxHashMap::default();
     for chat in engine.chats() {
-        let at = if config.is_project(&chat.cwd) {
-            if let Some(&at) = by_project.get(chat.cwd.as_path()) {
-                at
-            } else {
-                let at = groups.len();
-                by_project.insert(chat.cwd.clone(), at);
-                groups.push((Some(chat.cwd.clone()), Vec::new()));
-                at
-            }
-        } else {
-            *ungrouped.get_or_insert_with(|| {
-                let at = groups.len();
-                groups.push((None, Vec::new()));
-                at
-            })
-        };
+        let project = config.is_project(&chat.cwd).then(|| chat.cwd.clone());
+        let at = *positions.entry(project).or_insert_with_key(|project| {
+            groups.push((project.clone(), Vec::new()));
+            groups.len() - 1
+        });
         groups[at].1.push(chat);
     }
     let groups: Vec<Value> = groups

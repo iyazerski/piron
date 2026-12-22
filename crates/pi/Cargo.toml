@@ -13,8 +13,8 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
-libc.workspace = true
 memchr.workspace = true
+nix = { workspace = true, features = ["signal"] }
 piron-json-file.workspace = true
 piron-prompt.workspace = true
 pulldown-cmark.workspace = true
@@ -25,3 +25,4 @@ tempfile.workspace = true
 tokio.workspace = true
 url.workspace = true
 uuid.workspace = true
+walkdir.workspace = true

@@ -1,7 +1,7 @@
 use rune::{Color, Cursor, El, col, el, row};
 use rune_kit::{Kit, SegmentedControl, ShortcutRecorder, Switch, shortcut_error_message};
 
-use super::{CONTROL, section, setting_row, wide_row};
+use super::{CONTROL, section, setting_row, switch_setting, wide_row};
 use crate::app::{SettingsPage, State};
 use crate::data::SendBehavior;
 use crate::prefs::{Accent, TextSize};
@@ -83,7 +83,6 @@ fn text_size(s: &State, k: &Kit) -> El {
 }
 
 pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
-    let at_login = page.settings.as_ref().is_some_and(|s| s.open_at_login);
     let expanded = s.expand_tools.get();
     let conflict = shortcut_conflict(s, page);
     let shortcut = wide_row(
@@ -107,19 +106,12 @@ pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
         .build(k),
     );
     let login = LOGIN_ITEM.then(|| {
-        setting_row(
+        switch_setting(
             k,
             "Open at login",
-            Some(
-                "Starts Piron in the background so your phone can connect without opening the app.",
-            ),
-            Switch::new(at_login)
-                .hide_label()
-                .label("Open at login")
-                .on_toggle(|s: &mut State| {
-                    s.change_settings(|v| v.open_at_login = !v.open_at_login)
-                })
-                .build(k),
+            "Starts Piron in the background so your phone can connect without opening the app.",
+            page.settings.as_ref().is_some_and(|v| v.open_at_login),
+            |v| v.open_at_login = !v.open_at_login,
         )
     });
     let tools = wide_row(

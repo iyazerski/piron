@@ -2,7 +2,7 @@ import { icon } from "../ui/icons.js";
 import { h, haptic, sheet } from "../ui/components.js";
 import { call, poller } from "../data/transport.js";
 import { store } from "../data/store.js";
-import { fileIcon, plural } from "./messages.js";
+import { changesLink, fileIcon, plural } from "./messages.js";
 import { chatHash, go, offlineBanner } from "../navigation.js";
 
 function prIcon(url) {
@@ -36,7 +36,7 @@ function parsePatch(patch) {
       hunk = { head: line, lines: [] };
       file.hunks.push(hunk);
     } else if (!hunk) {
-      if (line.startsWith("+++ ") && line !== "+++ /dev/null") file.path = line.slice(4).replace(/^b\//, "");
+      if (line.startsWith("+++ ") && line !== "+++ /dev/null") file.path = line.slice(4).replace(/^b\/|\t$/g, ""); // Git ends a path with spaces with a tab.
       else if (line.startsWith("Binary files")) file.note = "Binary file";
     } else if (line[0] === "+") {
       hunk.lines.push(["add", null, newNo++, line.slice(1)]);
@@ -139,13 +139,17 @@ function quotaLimit({ label, used, resetsAt, spent, limit }) {
     reset && h("p", {}, reset));
 }
 
-export function detailsView(machine, id, fromChat, chatFromList) {
+function pageBar(machine, id, fromChat, title, ...buttons) {
   const cached = store.chats?.find(c => c.id === id && c.machine === machine);
   const back = () => { haptic(5); fromChat ? history.back() : go(chatHash(machine, id)); };
-  const bar = h("div", { class: "bar floating" }, h("div", { class: "bar-card glass" },
+  return h("div", { class: "bar floating" }, h("div", { class: "bar-card glass" },
     h("button", { class: "circle", "aria-label": "Back", onclick: back }, icon("back")),
-    h("div", { class: "grow" }, h("div", { class: "t" }, "Chat details"), h("div", { class: "s" }, cached?.title || " ")),
-    h("div", { class: "circle" })));
+    h("div", { class: "grow" }, h("div", { class: "t" }, title), h("div", { class: "s" }, cached?.title || " ")),
+    buttons));
+}
+
+export function detailsView(machine, id, fromChat, chatFromList) {
+  const bar = pageBar(machine, id, fromChat, "Chat details", h("div", { class: "circle" }));
   const body = h("div", { class: "chat-details" }, h("div", { class: "skeleton", style: { height: "120px" } }));
   const offline = offlineBanner();
   const el = h("div", { class: "view" }, h("div", { class: "scroll" }, body), bar, offline.el);
@@ -158,17 +162,14 @@ export function detailsView(machine, id, fromChat, chatFromList) {
       body.replaceChildren(
         h("section", {},
           h("h2", {}, "Chat changes"),
-          d.changes?.files ? h("a", { class: "turn-changes", href: `${chatHash(machine, id)}/changes/chat` }, icon("diff"),
-            plural(d.changes.files, "file", "files"),
-            h("span", { class: "plus" }, `+${d.changes.additions}`),
-            h("span", { class: "minus" }, `−${d.changes.deletions}`), icon("chevRight", "chev"))
+          d.changes?.files ? changesLink(`${chatHash(machine, id)}/changes/chat`, d.changes)
             : h("p", {}, d.changesError || "No changes yet")),
         h("section", {}, h("h2", {}, "Pull requests"), d.pullRequests.length
           ? d.pullRequests.map(pr => h("a", { class: "pr-link", href: pr.url, target: "_blank", rel: "noopener noreferrer" }, icon(prIcon(pr.url)), pr.state ? icon(`pr-${pr.state}`, `pr-state ${pr.state}`) : "", pr.label))
           : h("p", {}, "No PR links yet")),
         d.quota?.length ? h("section", {}, h("h2", {}, "Usage limits"), d.quota.map(quotaLimit)) : "",
         h("section", {}, h("h2", {}, "Current session"),
-          h("p", {}, [plural(d.compactions, "compaction", "compactions"),
+          h("p", {}, [plural(d.compactions, "compaction"),
             d.contextUsage?.window > 0 && `${contextReadout(d.contextUsage)} context`, cost].filter(Boolean).join(" · "))));
     } catch (e) {
       if (!gone) body.replaceChildren(h("div", { class: "dempty" }, `Couldn't load details: ${e.message}`));
@@ -180,8 +181,6 @@ export function detailsView(machine, id, fromChat, chatFromList) {
 
 export function changesView(machine, id, turn, fromChat, chatFromList) {
   const whole = turn === "chat";
-  const cached = store.chats?.find(c => c.id === id && c.machine === machine);
-  const back = () => { haptic(5); fromChat ? history.back() : go(chatHash(machine, id)); };
   let gone = false;
   let loading = false;
   let files = [];
@@ -194,30 +193,27 @@ export function changesView(machine, id, turn, fromChat, chatFromList) {
     filesBtn.style.visibility = files.length < 2 ? "hidden" : "";
   }
   const refreshBtn = whole ? h("button", { class: "circle", "aria-label": "Refresh changes", onclick: () => { haptic(5); load(); } }, icon("refresh")) : null;
-  const bar = h("div", { class: "bar floating" }, h("div", { class: "bar-card glass" },
-    h("button", { class: "circle", "aria-label": "Back", onclick: back }, icon("back")),
-    h("div", { class: "grow" }, h("div", { class: "t" }, whole ? "Chat changes" : "Turn changes"), h("div", { class: "s" }, cached?.title || " ")),
-    filesBtn, refreshBtn));
+  const bar = pageBar(machine, id, fromChat, whole ? "Chat changes" : "Turn changes", filesBtn, refreshBtn);
   const body = h("div", { class: "diff" }, h("div", { class: "skeleton", style: { height: "120px" } }));
   const offline = offlineBanner();
   const el = h("div", { class: "view" }, h("div", { class: "scroll" }, body), bar, offline.el);
-  function load() {
+  async function load() {
     if (loading) return;
     loading = true;
     setFiles([]);
     if (refreshBtn) refreshBtn.disabled = true;
-    call(machine, whole ? "chat_changes" : "turn_changes", whole ? { chat: id } : { chat: id, turn }).then(d => {
-      loading = false;
-      if (refreshBtn) refreshBtn.disabled = false;
+    try {
+      const d = await call(machine, whole ? "chat_changes" : "turn_changes", whole ? { chat: id } : { chat: id, turn });
       if (gone) return;
       setFiles(parsePatch(d.patch || "").map(diffFile));
       const notes = [!files.length && (whole ? "No changes in this chat" : "No changes this turn"), d.truncated && "The diff is too large to show whole."];
       body.replaceChildren(...notes.filter(Boolean).map(n => h("div", { class: "dempty" }, n)), ...files.map(file => file.el));
-    }, e => {
+    } catch (e) {
+      if (!gone) body.replaceChildren(h("div", { class: "dempty" }, `Couldn't load the changes: ${e.message}`));
+    } finally {
       loading = false;
       if (refreshBtn) refreshBtn.disabled = false;
-      if (!gone) body.replaceChildren(h("div", { class: "dempty" }, `Couldn't load the changes: ${e.message}`));
-    });
+    }
   }
   load();
   return { kind: "changes", chatFromList: fromChat && chatFromList, el, destroy() { gone = true; offline.stop(); } };

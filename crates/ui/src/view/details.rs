@@ -6,7 +6,7 @@ use super::icons;
 use super::widgets::{busy, diff_stats, head, head_titles, hide_button};
 use crate::app::{Existing, State, Window};
 use crate::data::{ChatDetails, PrState, QuotaWindow};
-use crate::labels::{context_readout, quota_reset, quota_used};
+use crate::labels::{context_readout, dollars, plural, quota_reset, quota_used};
 
 pub fn toggle(s: &State, k: &Kit) -> El {
     let shown = s.window == Window::Main && s.prefs.borrow().show_details;
@@ -116,8 +116,8 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
             line.radius(6.0)
                 .hover_group()
                 .label(format!(
-                    "Show this chat's changes in {} files",
-                    counts.files
+                    "Show this chat's changes in {}",
+                    plural(counts.files, "file", "files")
                 ))
                 .on_press(State::open_chat_changes),
         );
@@ -180,21 +180,13 @@ fn content(mut body: El, details: &ChatDetails, k: &Kit) -> El {
                     .map(|window| limit(window, now, k, k.c.text_accent)),
             );
     }
-    let compactions = format!(
-        "{} {}",
-        details.compactions,
-        if details.compactions == 1 {
-            "compaction"
-        } else {
-            "compactions"
-        }
-    );
+    let compactions = plural(details.compactions, "compaction", "compactions");
     let usage = details.context_usage;
     let context = usage
         .window
         .filter(|w| *w > 0)
         .map(|window| format!("{} context", context_readout(usage.tokens, window)));
-    let cost = crate::labels::dollars(details.spent.cost);
+    let cost = dollars(details.spent.cost);
     let totals = [Some(compactions), context, Some(cost)]
         .into_iter()
         .flatten()

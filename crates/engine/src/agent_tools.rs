@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use semver::Version;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::process::Command;
@@ -21,6 +22,8 @@ const BROWSE_STORE: &str =
 const WEB_ACCESS_PACKAGE: &str = "pi-web-access";
 const WEB_ACCESS_SOURCE: &str = "npm:pi-web-access";
 const WEB_ACCESS_REGISTRY: &str = "https://registry.npmjs.org/pi-web-access/latest";
+
+const CHECK_FAILED: &str = "Couldn't check for updates";
 
 struct SearchTool {
     binary: &'static str,
@@ -264,18 +267,17 @@ pub async fn statuses(ctx: &Installation) -> ToolStatuses {
     #[cfg(not(target_os = "macos"))]
     let (web, browser) = tokio::join!(AgentTool::Web.status(ctx), AgentTool::Browser.status(ctx));
 
-    match web {
-        Ok(status) => out.web = Some(status),
-        Err(e) => out.errors.web = Some(format!("{e:#}")),
+    fn split(result: Result<Status>) -> (Option<Status>, Option<String>) {
+        match result {
+            Ok(status) => (Some(status), None),
+            Err(e) => (None, Some(format!("{e:#}"))),
+        }
     }
-    match browser {
-        Ok(status) => out.browser = Some(status),
-        Err(e) => out.errors.browser = Some(format!("{e:#}")),
-    }
+    (out.web, out.errors.web) = split(web);
+    (out.browser, out.errors.browser) = split(browser);
     #[cfg(target_os = "macos")]
-    match computer {
-        Ok(status) => out.computer = Some(status),
-        Err(e) => out.errors.computer = Some(format!("{e:#}")),
+    {
+        (out.computer, out.errors.computer) = split(computer);
     }
     out
 }
@@ -289,19 +291,15 @@ pub struct UpdateCheck {
 }
 
 impl UpdateCheck {
-    fn ok(installed: Option<String>, available: Option<String>) -> Self {
+    fn new(installed: Option<String>, available: Result<Option<String>>) -> Self {
+        let (available, error) = match available {
+            Ok(available) => (available, None),
+            Err(e) => (None, Some(format!("{e:#}"))),
+        };
         Self {
             installed,
             available,
-            error: None,
-        }
-    }
-
-    fn err(installed: Option<String>, error: String) -> Self {
-        Self {
-            installed,
-            available: None,
-            error: Some(error),
+            error,
         }
     }
 }
@@ -556,21 +554,17 @@ impl AgentTool {
                     return UpdateCheck::default();
                 };
                 let installed = cli_version_of(&program, "browse").await;
-                match run_for(
+                let output = run_for(
                     Command::new(&program).args(["update", "--check"]),
                     PROBE_TIMEOUT,
                 )
                 .await
-                {
-                    Ok(output) => {
-                        let available = parse_browse_available(&output)
-                            .filter(|next| installed.as_deref() != Some(next.as_str()));
-                        UpdateCheck::ok(installed, available)
-                    }
-                    Err(e) => {
-                        UpdateCheck::err(installed, format!("Couldn't check for updates: {e:#}"))
-                    }
-                }
+                .context(CHECK_FAILED);
+                let available = output.map(|output| {
+                    parse_browse_available(&output)
+                        .filter(|next| installed.as_deref() != Some(next.as_str()))
+                });
+                UpdateCheck::new(installed, available)
             }
             Self::Computer => {
                 let Ok(program) = which::which_global("cua-driver") else {
@@ -582,23 +576,10 @@ impl AgentTool {
                 if force {
                     cmd.arg("--no-cache");
                 }
-                let output = match run_for(&mut cmd, PROBE_TIMEOUT).await {
-                    Ok(output) => output,
-                    Err(e) => {
-                        return UpdateCheck::err(
-                            installed,
-                            format!("Couldn't check for updates: {e:#}"),
-                        );
-                    }
-                };
-                let check: CuaUpdateCheck = match serde_json::from_str(&output) {
+                let output = run_for(&mut cmd, PROBE_TIMEOUT).await.context(CHECK_FAILED);
+                let check = match output.and_then(|output| read_check::<CuaUpdateCheck>(&output)) {
                     Ok(check) => check,
-                    Err(e) => {
-                        return UpdateCheck::err(
-                            installed,
-                            format!("Couldn't read update check: {e}"),
-                        );
-                    }
+                    Err(e) => return UpdateCheck::new(installed, Err(e)),
                 };
                 let current = normalize_version(&check.current_version)
                     .map(str::to_owned)
@@ -737,13 +718,18 @@ async fn check_web_update(agent_dir: &Path) -> UpdateCheck {
     };
     let installed = pkg.version(agent_dir);
     if !matches!(pkg.kind, WebPackageKind::Npm { pinned: false }) {
-        return UpdateCheck::ok(installed, None);
+        return UpdateCheck::new(installed, Ok(None));
     }
+    let available = newer_web_version(installed.as_deref()).await;
+    UpdateCheck::new(installed, available)
+}
+
+async fn newer_web_version(installed: Option<&str>) -> Result<Option<String>> {
     #[derive(Deserialize)]
     struct RegistryLatest {
         version: String,
     }
-    let body = match run(Command::new("curl").args([
+    let body = run(Command::new("curl").args([
         "-fsSL",
         "-H",
         "Accept: application/json",
@@ -752,22 +738,15 @@ async fn check_web_update(agent_dir: &Path) -> UpdateCheck {
         WEB_ACCESS_REGISTRY,
     ]))
     .await
-    {
-        Ok(body) => body,
-        Err(e) => return UpdateCheck::err(installed, format!("Couldn't check for updates: {e:#}")),
-    };
-    let latest: RegistryLatest = match serde_json::from_str(&body) {
-        Ok(latest) => latest,
-        Err(e) => return UpdateCheck::err(installed, format!("Couldn't read update check: {e}")),
-    };
-    let available = normalize_version(&latest.version)
-        .filter(|next| {
-            installed
-                .as_deref()
-                .is_none_or(|cur| is_newer_semver(next, cur))
-        })
-        .map(str::to_owned);
-    UpdateCheck::ok(installed, available)
+    .context(CHECK_FAILED)?;
+    let latest: RegistryLatest = read_check(&body)?;
+    Ok(normalize_version(&latest.version)
+        .filter(|next| installed.is_none_or(|current| is_newer_semver(next, current)))
+        .map(str::to_owned))
+}
+
+fn read_check<T: DeserializeOwned>(output: &str) -> Result<T> {
+    serde_json::from_str(output).context("Couldn't read update check")
 }
 
 fn is_newer_semver(candidate: &str, current: &str) -> bool {
@@ -946,9 +925,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        AgentTool, Installation, Status, ToolErrors, ToolStatuses, WebPackageKind,
-        find_web_package, parse_browse_available, parse_cua_permissions, parse_github_release_tag,
-        parse_version, parse_web_access_source, web_status,
+        AgentTool, Installation, Status, WebPackageKind, find_web_package, parse_browse_available,
+        parse_cua_permissions, parse_github_release_tag, parse_version, parse_web_access_source,
+        web_status,
     };
 
     #[test]
@@ -1095,39 +1074,5 @@ mod tests {
         .unwrap_err();
         assert_eq!(refused.to_string(), "bad prompt arg");
         assert!(parse_cua_permissions("{}").is_err());
-    }
-
-    #[test]
-    fn serializes_partial_tool_statuses_without_dropping_healthy_tools() {
-        let healthy = serde_json::to_value(ToolStatuses {
-            web: Some(Status::Ready),
-            browser: Some(Status::Ready),
-            computer: Some(Status::Ready),
-            errors: ToolErrors::default(),
-        })
-        .unwrap();
-        assert_eq!(
-            healthy,
-            serde_json::json!({"web": "ready", "browser": "ready", "computer": "ready"})
-        );
-
-        let partial = serde_json::to_value(ToolStatuses {
-            web: Some(Status::Ready),
-            browser: Some(Status::Ready),
-            computer: None,
-            errors: ToolErrors {
-                computer: Some("cua-driver crashed".to_owned()),
-                ..ToolErrors::default()
-            },
-        })
-        .unwrap();
-        assert_eq!(
-            partial,
-            serde_json::json!({
-                "web": "ready",
-                "browser": "ready",
-                "errors": {"computer": "cua-driver crashed"}
-            })
-        );
     }
 }

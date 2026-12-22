@@ -210,17 +210,12 @@ if [ -f "$new/share/applications/dev.iyazerski.piron.desktop" ]; then
     >"$prefix/share/applications/dev.iyazerski.piron.desktop"
 fi
 
-if [ -f "$new/share/icons/hicolor/scalable/apps/dev.iyazerski.piron.svg" ]; then
-  mkdir -p "$prefix/share/icons/hicolor/scalable/apps"
-  cp "$new/share/icons/hicolor/scalable/apps/dev.iyazerski.piron.svg" \
-    "$prefix/share/icons/hicolor/scalable/apps/dev.iyazerski.piron.svg"
-fi
-
-if [ -f "$new/share/icons/hicolor/512x512/apps/dev.iyazerski.piron.png" ]; then
-  mkdir -p "$prefix/share/icons/hicolor/512x512/apps"
-  cp "$new/share/icons/hicolor/512x512/apps/dev.iyazerski.piron.png" \
-    "$prefix/share/icons/hicolor/512x512/apps/dev.iyazerski.piron.png"
-fi
+for icon in scalable/apps/dev.iyazerski.piron.svg 512x512/apps/dev.iyazerski.piron.png; do
+  if [ -f "$new/share/icons/hicolor/$icon" ]; then
+    mkdir -p "$prefix/share/icons/hicolor/${icon%/*}"
+    cp "$new/share/icons/hicolor/$icon" "$prefix/share/icons/hicolor/$icon"
+  fi
+done
 
 refresh_desktop_caches
 

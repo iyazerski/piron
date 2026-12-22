@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
@@ -125,24 +125,32 @@ enum AuthEvent {
 }
 
 #[derive(Debug, Default)]
-pub struct SignIn {
-    inner: Arc<Mutex<Inner>>,
+pub struct SignIn(Arc<Shared>);
+
+#[derive(Debug, Default)]
+struct Shared {
+    inner: Mutex<Inner>,
     revision: watch::Sender<u64>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().expect("lock poisoned")
+    }
+
+    /// Called with the lock held, so subscribers see revisions in order.
+    fn publish(&self, inner: &mut Inner) {
+        self.revision.send_modify(|revision| {
+            *revision += 1;
+            inner.state.revision = *revision;
+        });
+    }
 }
 
 #[derive(Debug, Default)]
 struct Inner {
-    revision: u64,
     state: State,
     running: Option<Running>,
-}
-
-impl Inner {
-    fn advance(&mut self) -> u64 {
-        self.revision += 1;
-        self.state.revision = self.revision;
-        self.revision
-    }
 }
 
 #[derive(Debug)]
@@ -151,19 +159,20 @@ struct Running {
     _stop: oneshot::Sender<()>,
 }
 
+/// Ends a running attempt, whose task keeps the shared state alive.
 impl Drop for SignIn {
     fn drop(&mut self) {
-        self.lock().running.take();
+        self.0.lock().running.take();
     }
 }
 
 impl SignIn {
     pub fn subscribe(&self) -> watch::Receiver<u64> {
-        self.revision.subscribe()
+        self.0.revision.subscribe()
     }
 
     pub fn state(&self) -> State {
-        self.lock().state.clone()
+        self.0.lock().state.clone()
     }
 
     pub fn start(
@@ -206,7 +215,7 @@ impl SignIn {
         let (pi, events) = setup::start(program, extensions)?;
         let pi = Arc::new(pi);
         let (state, stopped) = {
-            let mut inner = self.lock();
+            let mut inner = self.0.lock();
             let attempt = inner.state.attempt + 1;
             let (stop, stopped) = oneshot::channel();
             inner.state = State {
@@ -218,13 +227,11 @@ impl SignIn {
                 pi: Arc::clone(&pi),
                 _stop: stop,
             });
-            inner.advance();
+            self.0.publish(&mut inner);
             (inner.state.clone(), stopped)
         };
-        publish(&self.revision, state.revision);
         let relay = Relay {
-            inner: Arc::clone(&self.inner),
-            revision: self.revision.clone(),
+            shared: Arc::clone(&self.0),
             attempt: state.attempt,
         };
         tokio::spawn(relay.run(pi, events, request, stopped));
@@ -232,8 +239,8 @@ impl SignIn {
     }
 
     pub async fn answer(&self, prompt: &str, value: &str) -> Result<State> {
-        let (pi, answer, rev) = {
-            let mut inner = self.lock();
+        let (pi, answer) = {
+            let mut inner = self.0.lock();
             let (Some(running), Some(asked)) =
                 (inner.running.as_ref(), inner.state.prompt.as_ref())
             else {
@@ -251,17 +258,16 @@ impl SignIn {
             };
             let pi = Arc::clone(&running.pi);
             inner.state.prompt = None;
-            let rev = inner.advance();
-            (pi, answer, rev)
+            self.0.publish(&mut inner);
+            (pi, answer)
         };
-        publish(&self.revision, rev);
         pi.respond(prompt, Some(Reply::Value(answer.to_owned())))
             .await?;
         Ok(self.state())
     }
 
     pub fn cancel(&self, attempt: u64) {
-        let mut inner = self.lock();
+        let mut inner = self.0.lock();
         if inner.state.attempt != attempt {
             return;
         }
@@ -270,34 +276,12 @@ impl SignIn {
             attempt,
             ..State::default()
         };
-        let rev = inner.advance();
-        drop(inner);
-        publish(&self.revision, rev);
+        self.0.publish(&mut inner);
     }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        lock(&self.inner)
-    }
-}
-
-fn lock(inner: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
-    inner.lock().expect("lock poisoned")
-}
-
-// Updates can reach the watch channel out of order after releasing the state lock.
-fn publish(revision: &watch::Sender<u64>, rev: u64) {
-    revision.send_if_modified(|latest| {
-        if rev <= *latest {
-            return false;
-        }
-        *latest = rev;
-        true
-    });
 }
 
 struct Relay {
-    inner: Arc<Mutex<Inner>>,
-    revision: watch::Sender<u64>,
+    shared: Arc<Shared>,
     attempt: u64,
 }
 
@@ -417,7 +401,7 @@ impl Relay {
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
-        let mut inner = lock(&self.inner);
+        let mut inner = self.shared.lock();
         if inner.state.attempt != self.attempt || inner.running.is_none() {
             return;
         }
@@ -425,8 +409,6 @@ impl Relay {
         if inner.state.result.is_some() {
             inner.running.take();
         }
-        let rev = inner.advance();
-        drop(inner);
-        publish(&self.revision, rev);
+        self.shared.publish(&mut inner);
     }
 }

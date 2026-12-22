@@ -3,41 +3,38 @@ import { h, haptic, isIOS, isStandalone, sheet, toast } from "../ui/components.j
 import { b64, loadLinks, post, refreshPush } from "../data/transport.js";
 import { route } from "../navigation.js";
 
+const withIds = list => (list || []).map(c => ({ ...c, id: b64.decode(c.id) }));
+const credential = (cred, response) => ({
+  id: cred.id, rawId: b64.encode(cred.rawId), type: cred.type, response, extensions: cred.getClientExtensionResults(),
+});
+
 async function createPasskey(pair) {
   const { flow, options } = await post("/auth/register/start", { pair });
   const o = options.publicKey;
   o.challenge = b64.decode(o.challenge);
   o.user.id = b64.decode(o.user.id);
-  o.excludeCredentials = (o.excludeCredentials || []).map(c => ({ ...c, id: b64.decode(c.id) }));
+  o.excludeCredentials = withIds(o.excludeCredentials);
   const cred = await navigator.credentials.create({ publicKey: o });
-  await post("/auth/register/finish", { flow, credential: {
-    id: cred.id, rawId: b64.encode(cred.rawId), type: cred.type,
-    response: {
-      clientDataJSON: b64.encode(cred.response.clientDataJSON),
-      attestationObject: b64.encode(cred.response.attestationObject),
-      transports: cred.response.getTransports?.() || [],
-    },
-    extensions: cred.getClientExtensionResults(),
-  } });
+  await post("/auth/register/finish", { flow, credential: credential(cred, {
+    clientDataJSON: b64.encode(cred.response.clientDataJSON),
+    attestationObject: b64.encode(cred.response.attestationObject),
+    transports: cred.response.getTransports?.() || [],
+  }) });
 }
 
 async function signInWithPasskey() {
   const { flow, options } = await post("/auth/login/start");
   const o = options.publicKey;
   o.challenge = b64.decode(o.challenge);
-  o.allowCredentials = (o.allowCredentials || []).map(c => ({ ...c, id: b64.decode(c.id) }));
+  o.allowCredentials = withIds(o.allowCredentials);
   const cred = await navigator.credentials.get({ publicKey: o });
   const r = cred.response;
-  await post("/auth/login/finish", { flow, credential: {
-    id: cred.id, rawId: b64.encode(cred.rawId), type: cred.type,
-    response: {
-      clientDataJSON: b64.encode(r.clientDataJSON),
-      authenticatorData: b64.encode(r.authenticatorData),
-      signature: b64.encode(r.signature),
-      userHandle: r.userHandle ? b64.encode(r.userHandle) : null,
-    },
-    extensions: cred.getClientExtensionResults(),
-  } });
+  await post("/auth/login/finish", { flow, credential: credential(cred, {
+    clientDataJSON: b64.encode(r.clientDataJSON),
+    authenticatorData: b64.encode(r.authenticatorData),
+    signature: b64.encode(r.signature),
+    userHandle: r.userHandle ? b64.encode(r.userHandle) : null,
+  }) });
 }
 
 function parsePairLink(raw) {
@@ -167,7 +164,7 @@ export function pairView(code, secret) {
     }
     let info;
     try { info = await post("/auth/pair", { code }); }
-    catch (e) {
+    catch {
       text.textContent = `This code doesn't work anymore. ${LINK_HINT}`;
       return;
     }

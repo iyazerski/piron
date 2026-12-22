@@ -10,16 +10,14 @@ use super::icons;
 use super::widgets::{busy, diff_stats, head, head_titles, hide_button};
 use crate::app::{ChangeTarget, Changes, CommentDraft, Existing, ReviewComment, State, Window};
 use crate::data::TurnChanges;
+use crate::labels::{plural, single_line};
 
 pub fn button(k: &Kit, counts: &TurnChanges) -> El {
     let small = TextStyle {
         size: 12.0,
         ..k.ty.ui
     };
-    let files = match counts.files {
-        1 => "1 file".to_owned(),
-        n => format!("{n} files"),
-    };
+    let files = plural(counts.files, "file", "files");
     let turn = counts.turn.clone();
     let face = row()
         .key("turn-changes")
@@ -63,7 +61,7 @@ pub fn page(s: &State, chat: &Existing, changes: &Changes, k: &Kit, width: f32) 
         ChangeTarget::Turn(turn) => turn.parse::<i64>().ok().and_then(|at| {
             chat.messages()
                 .find(|m| m.created_at == at)
-                .map(|m| m.text().split_whitespace().collect::<Vec<_>>().join(" "))
+                .map(|m| single_line(&m.text()))
                 .filter(|t| !t.is_empty())
         }),
         ChangeTarget::Chat => None,

@@ -10,6 +10,7 @@ use super::{
 };
 use crate::app::{AddMcpForm, AddMcpKind, SettingsPage, State};
 use crate::data::{McpServer, McpState};
+use crate::labels::plural;
 use crate::view::icons;
 use crate::view::widgets::{busy, dot};
 
@@ -390,11 +391,7 @@ fn mcp_status(server: &McpServer, k: &Kit) -> El {
     }
     match server.state {
         McpState::Connected => {
-            let count = if server.tools.len() == 1 {
-                "1 tool".to_owned()
-            } else {
-                format!("{} tools", server.tools.len())
-            };
+            let count = plural(server.tools.len(), "tool", "tools");
             badge = badge
                 .child(dot(k.c.success.icon))
                 .child(text(count).font(k.ty.text_xsmall).color(k.c.text_muted));

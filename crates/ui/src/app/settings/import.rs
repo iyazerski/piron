@@ -43,26 +43,19 @@ impl State {
             "import_chats",
             json!({ "harness": harness }),
             move |s, res, _| {
-                let imported = match res {
-                    Ok(response) => {
-                        let count = response.report.imported;
-                        if let Some(page) = s.settings_state_mut() {
-                            page.import.importing = None;
-                            page.import.status = Some(Ok(response.harnesses));
-                            page.import.last_report = Some(response.report);
-                        }
-                        count
-                    }
-                    Err(e) => {
-                        if let Some(page) = s.settings_state_mut() {
-                            page.import.importing = None;
-                            page.import.error = Some(e);
-                        }
-                        0
-                    }
-                };
-                if imported > 0 {
+                if res.as_ref().is_ok_and(|res| res.report.imported > 0) {
                     s.load_chats();
+                }
+                let Some(page) = s.settings_state_mut() else {
+                    return;
+                };
+                page.import.importing = None;
+                match res {
+                    Ok(res) => {
+                        page.import.status = Some(Ok(res.harnesses));
+                        page.import.last_report = Some(res.report);
+                    }
+                    Err(e) => page.import.error = Some(e),
                 }
             },
         );

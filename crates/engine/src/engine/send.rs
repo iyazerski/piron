@@ -25,9 +25,10 @@ impl Engine {
         let text = attachments::resolve(&self.0.config.attachments_dir(), id, text, &images)?;
         let hold = self.settings().send_behavior == SendBehavior::Queue && {
             let state = self.state();
-            state.chats.get(id).is_some_and(|chat| {
-                !chat.waiting.is_empty() || chat.process.as_ref().is_some_and(|r| r.live.working())
-            })
+            state
+                .chats
+                .get(id)
+                .is_some_and(|chat| !chat.waiting.is_empty() || chat.working())
         };
         if hold {
             self.enqueue(id, &text, images, stops)?;
@@ -54,8 +55,7 @@ impl Engine {
                 .chats
                 .get(id)
                 .with_context(|| format!("no chat {id}"))?;
-            let working = chat.process.as_ref().is_some_and(|r| r.live.working());
-            (working, cwd_of(&state, id))
+            (chat.working(), cwd_of(&state, id))
         };
         let before = match cwd.filter(|_| !working) {
             Some(cwd) => self.0.turns.before(&cwd).await.unwrap_or_else(|e| {

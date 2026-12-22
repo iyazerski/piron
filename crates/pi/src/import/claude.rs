@@ -1,733 +1,350 @@
-use std::fs::File;
-use std::io::{BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use anyhow::Result;
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 
 use super::{
-    AssistantBlock, Harness, ImportedSession, Item, SourceSession, Usage, UserBlock, file_modified,
-    parse_timestamp,
+    Block, Item, ItemKind, Reply, Session, SourceSession, Usage, file_modified, records, text_at,
+    timestamp_of,
 };
 use crate::Image;
 
-const PROVIDER: &str = "anthropic";
-const API: &str = "anthropic-messages";
-
-/// Discover top-level Claude Code session files under `<claude_dir>/projects/<project>/<id>.jsonl`.
-/// Direct children of each project directory are main sessions; deeper files are subagents.
+/// Find main sessions at `<claude_dir>/projects/<project>/<id>.jsonl`. Deeper files are subagents.
 pub(super) fn discover(claude_dir: &Path) -> Vec<SourceSession> {
-    let projects = claude_dir.join("projects");
-    let Ok(dirs) = std::fs::read_dir(&projects) else {
+    let Ok(projects) = std::fs::read_dir(claude_dir.join("projects")) else {
         return Vec::new();
     };
-    let mut sessions = Vec::new();
-    for dir in dirs.flatten() {
-        if !dir.file_type().is_ok_and(|ft| ft.is_dir()) {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(dir.path()) else {
-            continue;
-        };
-        for entry in entries.flatten() {
+    let mut sessions: Vec<_> = projects
+        .flatten()
+        .filter_map(|project| std::fs::read_dir(project.path()).ok())
+        .flat_map(|entries| entries.flatten())
+        .filter_map(|entry| {
             let path = entry.path();
-            if path.extension().is_some_and(|ext| ext == "jsonl")
-                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-                && !stem.is_empty()
-                && !stem.starts_with("agent-")
-            {
-                sessions.push(SourceSession {
-                    source_id: stem.to_owned(),
-                    path,
-                });
-            }
-        }
-    }
+            let source_id = path.file_stem()?.to_str()?.to_owned();
+            (path.extension()? == "jsonl" && !source_id.starts_with("agent-"))
+                .then_some(SourceSession { source_id, path })
+        })
+        .collect();
     sessions.sort_by(|a, b| a.path.cmp(&b.path));
     sessions
 }
 
-/// Fast streaming probe to check whether a Claude Code JSONL file contains real conversation turns.
-pub(super) fn has_messages(path: &Path) -> bool {
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => return false,
-            Ok(_) => {}
+/// Whether a record is a visible user prompt or reply.
+pub(super) fn is_message(record: &Value) -> bool {
+    let hidden = ["isSidechain", "isMeta", "isCompactSummary"]
+        .iter()
+        .any(|flag| record[flag] == true);
+    let content = &record["message"]["content"];
+    !hidden
+        && match record["type"].as_str() {
+            Some("user") => !content_blocks(content, clean_user_text).is_empty(),
+            Some("assistant") => !reply_blocks(content).is_empty(),
+            _ => false,
         }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        // Quick byte filter before JSON parsing.
-        if !trimmed.contains("\"type\":\"user\"")
-            && !trimmed.contains("\"type\": \"user\"")
-            && !trimmed.contains("\"type\":\"assistant\"")
-            && !trimmed.contains("\"type\": \"assistant\"")
-        {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
-        };
-        if obj.get("isSidechain").and_then(Value::as_bool) == Some(true)
-            || obj.get("isMeta").and_then(Value::as_bool) == Some(true)
-            || obj.get("isCompactSummary").and_then(Value::as_bool) == Some(true)
-        {
-            continue;
-        }
-        match obj.get("type").and_then(Value::as_str) {
-            Some("user") => {
-                if let Some(content) = obj.pointer("/message/content")
-                    && !parse_user_content(content).is_empty()
-                {
-                    return true;
-                }
-            }
-            Some("assistant") => {
-                if let Some(content) = obj.pointer("/message/content")
-                    && !parse_assistant_blocks(content, &mut FxHashMap::default()).is_empty()
-                {
-                    return true;
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
-struct Node {
-    parent: Option<String>,
-    logical_parent: Option<String>,
-    value: Value,
-}
-
-pub(super) fn parse(path: &Path, home_dir: Option<&Path>) -> Result<Option<ImportedSession>> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("opening {}", path.display())),
-    };
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-
-    let mut session_id: Option<String> = None;
-    let mut cwd: Option<PathBuf> = None;
-    let mut created: Option<DateTime<Utc>> = None;
-    let mut custom_title: Option<String> = None;
-    let mut ai_title: Option<String> = None;
-    let mut summary_title: Option<String> = None;
-    let mut agent_name: Option<String> = None;
-
-    let mut nodes: Vec<Node> = Vec::new();
+pub(super) fn parse(path: &Path) -> Result<Session> {
+    let mut cwd = None;
+    let mut created = None;
+    // Custom, generated, summary and agent titles, best first.
+    let mut titles = [const { None }; 4];
+    let mut nodes: Vec<Value> = Vec::new();
     let mut by_uuid: FxHashMap<String, usize> = FxHashMap::default();
-    let mut last_leaf: Option<String> = None;
+    let mut leaf = None;
 
-    loop {
-        line.clear();
-        if reader
-            .read_line(&mut line)
-            .with_context(|| format!("reading {}", path.display()))?
-            == 0
-        {
-            break;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+    for record in records(path)? {
+        let record = record?;
+        if record["isSidechain"] == true {
             continue;
         }
-        let Ok(obj) = serde_json::from_str::<Value>(trimmed) else {
-            continue;
+        if cwd.is_none() {
+            cwd = text_at(&record, "cwd").map(PathBuf::from);
+        }
+        if let Some(timestamp) = timestamp_of(&record) {
+            created = Some(created.map_or(timestamp, |created| timestamp.min(created)));
+        }
+
+        let title = match record["type"].as_str() {
+            Some("custom-title") => Some((0, "customTitle")),
+            Some("ai-title") => Some((1, "aiTitle")),
+            Some("summary") => Some((2, "summary")),
+            Some("agent-name") => Some((3, "agentName")),
+            _ => None,
         };
-
-        if obj.get("isSidechain").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-
-        if session_id.is_none()
-            && let Some(id) = obj
-                .get("sessionId")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
+        if let Some((rank, key)) = title
+            && let Some(title) = text_at(&record, key)
         {
-            session_id = Some(id.to_owned());
-        }
-        if cwd.is_none()
-            && let Some(dir) = obj
-                .get("cwd")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-        {
-            cwd = Some(PathBuf::from(dir));
-        }
-        if let Some(ts) = parse_timestamp(obj.get("timestamp")) {
-            created = Some(created.map_or(ts, |prev| prev.min(ts)));
+            titles[rank] = Some(title.to_owned());
         }
 
-        match obj.get("type").and_then(Value::as_str) {
-            Some("custom-title") => {
-                if let Some(t) = obj
-                    .get("customTitle")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    custom_title = Some(t.to_owned());
-                }
-                continue;
+        if let Some(uuid) = text_at(&record, "uuid") {
+            let index = *by_uuid.entry(uuid.to_owned()).or_insert(nodes.len());
+            if index == nodes.len() {
+                nodes.push(record);
             }
-            Some("ai-title") => {
-                if let Some(t) = obj
-                    .get("aiTitle")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    ai_title = Some(t.to_owned());
-                }
-                continue;
-            }
-            Some("summary") => {
-                if let Some(t) = obj
-                    .get("summary")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    summary_title = Some(t.to_owned());
-                }
-                continue;
-            }
-            Some("agent-name") => {
-                if let Some(t) = obj
-                    .get("agentName")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    agent_name = Some(t.to_owned());
-                }
-                continue;
-            }
-            _ => {}
-        }
-
-        if let Some(uuid) = obj
-            .get("uuid")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            let parent = obj
-                .get("parentUuid")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let logical_parent = obj
-                .get("logicalParentUuid")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let uuid = uuid.to_owned();
-            last_leaf = Some(uuid.clone());
-            let idx = nodes.len();
-            by_uuid.insert(uuid, idx);
-            nodes.push(Node {
-                parent,
-                logical_parent,
-                value: obj,
-            });
+            leaf = Some(index);
         }
     }
 
-    let Some(leaf) = last_leaf else {
-        return Ok(None);
-    };
-
-    // Walk active branch backwards via parentUuid (falling back to logicalParentUuid across
-    // compact boundaries), then reverse to restore chronological order.
-    let mut branch_indices = Vec::new();
-    let mut visited = FxHashSet::default();
-    let mut cursor = Some(leaf);
-    while let Some(id) = cursor {
-        if !visited.insert(id.clone()) {
-            break;
-        }
-        let Some(&idx) = by_uuid.get(&id) else {
-            break;
-        };
-        branch_indices.push(idx);
-        let node = &nodes[idx];
-        cursor = node.parent.clone().or_else(|| node.logical_parent.clone());
-    }
-    branch_indices.reverse();
-
-    let fallback_time = created.unwrap_or_else(|| file_modified(path));
+    let created = created.unwrap_or_else(|| file_modified(path));
+    let on_branch = active_branch(&nodes, &by_uuid, leaf);
     let mut items: Vec<Item> = Vec::new();
-    let mut tool_names: FxHashMap<String, String> = FxHashMap::default();
-    let mut current_model: Option<String> = None;
-    let mut pending_compact: Option<(DateTime<Utc>, u64)> = None;
-    let mut last_time = fallback_time;
+    let mut model: Option<&str> = None;
+    // The API message the last reply came from, and the reply's place in `items`.
+    let mut last_reply: Option<(&str, usize)> = None;
+    let mut tokens_before = 0;
+    let mut timestamp = created;
 
-    for idx in branch_indices {
-        let obj = &nodes[idx].value;
-        let ts = parse_timestamp(obj.get("timestamp")).unwrap_or(last_time);
-        last_time = ts;
-
-        match obj.get("type").and_then(Value::as_str) {
-            Some("system")
-                if obj.get("subtype").and_then(Value::as_str) == Some("compact_boundary") =>
-            {
-                let pre_tokens = obj
-                    .pointer("/compactMetadata/preTokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-                pending_compact = Some((ts, pre_tokens));
+    for (record, _) in nodes.iter().zip(on_branch).filter(|(_, active)| *active) {
+        timestamp = timestamp_of(record).unwrap_or(timestamp);
+        let message = &record["message"];
+        let content = &message["content"];
+        match record["type"].as_str() {
+            Some("system") if record["subtype"] == "compact_boundary" => {
+                tokens_before = record["compactMetadata"]["preTokens"].as_u64().unwrap_or(0);
             }
-            Some("user") => {
-                if obj.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
-                    if let Some(content) = obj.pointer("/message/content")
-                        && let Some(summary) = extract_compact_summary(content)
-                    {
-                        let (cts, tokens_before) = pending_compact.take().unwrap_or((ts, 0));
-                        items.push(Item::Compaction {
-                            timestamp: cts,
+            Some("user") if record["isCompactSummary"] == true => {
+                if let Some(summary) = compact_summary(content) {
+                    items.push(Item {
+                        timestamp,
+                        kind: ItemKind::Compaction {
                             summary,
-                            tokens_before,
-                        });
-                    }
-                    continue;
+                            tokens_before: std::mem::take(&mut tokens_before),
+                        },
+                    });
                 }
-                if obj.get("isMeta").and_then(Value::as_bool) == Some(true) {
-                    continue;
+            }
+            Some("user") if record["isMeta"] != true => {
+                // Results must directly follow their calls, so they go before any text.
+                items.extend(tool_results(content).map(|kind| Item { timestamp, kind }));
+                let blocks = content_blocks(content, clean_user_text);
+                if !blocks.is_empty() {
+                    items.push(Item {
+                        timestamp,
+                        kind: ItemKind::User(blocks),
+                    });
                 }
-                let Some(content) = obj.pointer("/message/content") else {
-                    continue;
-                };
-                emit_user_entry(content, ts, &tool_names, &mut items);
             }
             Some("assistant") => {
-                let Some(message) = obj.get("message") else {
-                    continue;
-                };
-                let Some(content) = message.get("content") else {
-                    continue;
-                };
-                let blocks = parse_assistant_blocks(content, &mut tool_names);
+                let blocks = reply_blocks(content);
                 if blocks.is_empty() {
                     continue;
                 }
-                let model = message
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty() && *s != "<synthetic>")
-                    .unwrap_or("claude")
-                    .to_owned();
-                let stop_reason =
-                    map_stop_reason(message.get("stop_reason").and_then(Value::as_str), &blocks);
-                let usage = parse_usage(message.get("usage"));
-                let msg_id = message
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned);
+                let has_calls = blocks.iter().any(|b| matches!(b, Block::ToolCall { .. }));
+                let stop_reason = match message["stop_reason"].as_str() {
+                    _ if has_calls => "toolUse",
+                    Some("tool_use") => "toolUse",
+                    Some("max_tokens") => "length",
+                    _ => "stop",
+                };
+                let usage = parse_usage(&message["usage"]);
 
-                // Merge consecutive chunks from the same Claude API message into one pi entry.
-                if let Some(id) = msg_id.as_deref()
-                    && let Some(Item::Assistant {
-                        timestamp: prev_ts,
-                        stop_reason: prev_stop,
-                        usage: prev_usage,
-                        content: prev_blocks,
-                        source_message_id: Some(prev_id),
-                        ..
-                    }) = items.last_mut()
-                    && prev_id == id
+                // Claude Code writes a reply one block per line, with tool results in between.
+                let id = text_at(message, "id");
+                if let Some((last_id, index)) = last_reply
+                    && id == Some(last_id)
+                    && let ItemKind::Assistant(reply) = &mut items[index].kind
                 {
-                    *prev_ts = ts;
-                    *prev_stop = stop_reason;
-                    if usage.output > prev_usage.output || usage.input > prev_usage.input {
-                        *prev_usage = usage;
+                    reply.content.extend(blocks);
+                    if stop_reason != "stop" {
+                        reply.stop_reason = stop_reason;
                     }
-                    prev_blocks.extend(blocks);
+                    if usage.output >= reply.usage.output {
+                        reply.usage = usage;
+                    }
                     continue;
                 }
 
-                if current_model.as_deref() != Some(model.as_str()) {
-                    items.push(Item::ModelChange {
-                        timestamp: ts,
-                        provider: PROVIDER.to_owned(),
-                        model_id: model.clone(),
+                // Claude Code's own notices, such as API errors, name no real model.
+                let named = text_at(message, "model").filter(|name| *name != "<synthetic>");
+                if let Some(name) = named
+                    && model != named
+                {
+                    items.push(Item {
+                        timestamp,
+                        kind: ItemKind::Model(name.to_owned()),
                     });
-                    current_model = Some(model.clone());
+                    model = named;
                 }
-
-                items.push(Item::Assistant {
-                    timestamp: ts,
-                    provider: PROVIDER.to_owned(),
-                    api: API.to_owned(),
-                    model,
-                    stop_reason,
-                    usage,
-                    content: blocks,
-                    source_message_id: msg_id,
+                last_reply = id.map(|id| (id, items.len()));
+                items.push(Item {
+                    timestamp,
+                    kind: ItemKind::Assistant(Reply {
+                        model: model.unwrap_or("claude").to_owned(),
+                        stop_reason,
+                        usage,
+                        content: blocks,
+                    }),
                 });
             }
             _ => {}
         }
     }
 
-    let has_chat = items.iter().any(|item| {
-        matches!(
-            item,
-            Item::User { .. } | Item::Assistant { .. } | Item::Compaction { .. }
-        )
-    });
-    if !has_chat {
-        return Ok(None);
-    }
-
-    let source_id = session_id.unwrap_or_else(|| {
-        path.file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("claude-session")
-            .to_owned()
-    });
-    let cwd = cwd
-        .or_else(|| home_dir.map(Path::to_owned))
-        .unwrap_or_else(|| PathBuf::from("/"));
-
-    Ok(Some(ImportedSession {
-        harness: Harness::Claude,
-        source_id,
+    Ok(Session {
         cwd,
-        created: created.unwrap_or(fallback_time),
-        title: custom_title.or(ai_title).or(summary_title).or(agent_name),
+        created,
+        title: titles.into_iter().flatten().next(),
         items,
-    }))
-}
-
-fn emit_user_entry(
-    content: &Value,
-    timestamp: DateTime<Utc>,
-    tool_names: &FxHashMap<String, String>,
-    items: &mut Vec<Item>,
-) {
-    if let Some(arr) = content.as_array() {
-        let mut user_blocks = Vec::new();
-        for block in arr {
-            match block.get("type").and_then(Value::as_str) {
-                Some("tool_result") => {
-                    if !user_blocks.is_empty() {
-                        items.push(Item::User {
-                            timestamp,
-                            content: std::mem::take(&mut user_blocks),
-                        });
-                    }
-                    let tool_call_id = block
-                        .get("tool_use_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned();
-                    let tool_name = tool_names
-                        .get(&tool_call_id)
-                        .cloned()
-                        .unwrap_or_else(|| "tool".to_owned());
-                    let is_error = block
-                        .get("is_error")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    let mut result_blocks = parse_tool_result_content(block.get("content"));
-                    if result_blocks.is_empty() {
-                        result_blocks.push(UserBlock::Text(String::new()));
-                    }
-                    items.push(Item::ToolResult {
-                        timestamp,
-                        tool_call_id,
-                        tool_name,
-                        content: result_blocks,
-                        is_error,
-                    });
-                }
-                Some("text") => {
-                    if let Some(raw) = block.get("text").and_then(Value::as_str)
-                        && let Some(cleaned) = clean_user_text(raw)
-                    {
-                        user_blocks.push(UserBlock::Text(cleaned));
-                    }
-                }
-                Some("image") => {
-                    if let Some(img) = parse_claude_image(block) {
-                        user_blocks.push(UserBlock::Image(img));
-                    }
-                }
-                _ => {}
-            }
-        }
-        if !user_blocks.is_empty() {
-            items.push(Item::User {
-                timestamp,
-                content: user_blocks,
-            });
-        }
-    } else {
-        let blocks = parse_user_content(content);
-        if !blocks.is_empty() {
-            items.push(Item::User {
-                timestamp,
-                content: blocks,
-            });
-        }
-    }
-}
-
-fn parse_user_content(content: &Value) -> Vec<UserBlock> {
-    match content {
-        Value::String(raw) => clean_user_text(raw)
-            .map(UserBlock::Text)
-            .into_iter()
-            .collect(),
-        Value::Array(arr) => {
-            let mut blocks = Vec::new();
-            for block in arr {
-                match block.get("type").and_then(Value::as_str) {
-                    Some("text") => {
-                        if let Some(raw) = block.get("text").and_then(Value::as_str)
-                            && let Some(cleaned) = clean_user_text(raw)
-                        {
-                            blocks.push(UserBlock::Text(cleaned));
-                        }
-                    }
-                    Some("image") => {
-                        if let Some(img) = parse_claude_image(block) {
-                            blocks.push(UserBlock::Image(img));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            blocks
-        }
-        _ => Vec::new(),
-    }
-}
-
-fn parse_tool_result_content(content: Option<&Value>) -> Vec<UserBlock> {
-    match content {
-        Some(Value::String(text)) => vec![UserBlock::Text(text.clone())],
-        Some(Value::Array(arr)) => {
-            let mut blocks = Vec::new();
-            for block in arr {
-                match block.get("type").and_then(Value::as_str) {
-                    Some("text") => {
-                        if let Some(text) = block.get("text").and_then(Value::as_str) {
-                            blocks.push(UserBlock::Text(text.to_owned()));
-                        }
-                    }
-                    Some("image") => {
-                        if let Some(img) = parse_claude_image(block) {
-                            blocks.push(UserBlock::Image(img));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            blocks
-        }
-        Some(other) if !other.is_null() => vec![UserBlock::Text(other.to_string())],
-        _ => Vec::new(),
-    }
-}
-
-fn parse_claude_image(block: &Value) -> Option<Image> {
-    let source = block.get("source")?;
-    if source.get("type").and_then(Value::as_str) != Some("base64") {
-        return None;
-    }
-    let mime_type = source
-        .get("media_type")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?;
-    let data = source
-        .get("data")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?;
-    Some(Image {
-        mime_type: mime_type.to_owned(),
-        data: data.to_owned(),
     })
 }
 
-fn parse_assistant_blocks(
-    content: &Value,
-    tool_names: &mut FxHashMap<String, String>,
-) -> Vec<AssistantBlock> {
-    let Some(arr) = content.as_array() else {
-        if let Some(text) = content.as_str().filter(|s| !s.trim().is_empty()) {
-            return vec![AssistantBlock::Text(text.to_owned())];
-        }
-        return Vec::new();
+/// Mark the records that lead to `leaf`, following logical parents across compactions.
+fn active_branch(
+    nodes: &[Value],
+    by_uuid: &FxHashMap<String, usize>,
+    leaf: Option<usize>,
+) -> Vec<bool> {
+    let parent = |node: &Value| {
+        let uuid = text_at(node, "parentUuid").or_else(|| text_at(node, "logicalParentUuid"))?;
+        by_uuid.get(uuid).copied()
     };
-    let mut blocks = Vec::new();
-    for block in arr {
-        match block.get("type").and_then(Value::as_str) {
-            Some("text") => {
-                if let Some(text) = block.get("text").and_then(Value::as_str)
-                    && !text.is_empty()
-                {
-                    blocks.push(AssistantBlock::Text(text.to_owned()));
-                }
-            }
-            Some("thinking") => {
-                // Keep readable thinking text; drop omitted empty blocks and opaque signatures.
-                if let Some(thinking) = block.get("thinking").and_then(Value::as_str)
-                    && !thinking.trim().is_empty()
-                {
-                    blocks.push(AssistantBlock::Thinking(thinking.to_owned()));
-                }
-            }
-            Some("tool_use") => {
-                let id = block
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let name = block
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("tool")
-                    .to_owned();
-                let arguments = match block.get("input") {
-                    Some(Value::Object(map)) => Value::Object(map.clone()),
-                    Some(other) if !other.is_null() => {
-                        let mut map = Map::new();
-                        map.insert("input".to_owned(), other.clone());
-                        Value::Object(map)
-                    }
-                    _ => Value::Object(Map::new()),
-                };
-                if !id.is_empty() {
-                    tool_names.insert(id.clone(), name.clone());
-                }
-                blocks.push(AssistantBlock::ToolCall {
-                    id,
-                    name,
-                    arguments,
-                });
-            }
-            _ => {}
+    let mut active = vec![false; nodes.len()];
+    let mut replies = FxHashSet::default();
+    let mut cursor = leaf;
+    while let Some(index) = cursor
+        && !active[index]
+    {
+        active[index] = true;
+        let node = &nodes[index];
+        if node["type"] == "assistant" {
+            replies.extend(text_at(&node["message"], "id"));
         }
+        cursor = parent(node);
     }
-    blocks
+
+    // Each parallel tool result hangs off its own call's line, so the walk above reaches only
+    // one of them. Add the other lines of those replies, then the results below them.
+    for (index, node) in nodes.iter().enumerate() {
+        active[index] |= match node["type"].as_str() {
+            Some("assistant") => {
+                text_at(&node["message"], "id").is_some_and(|id| replies.contains(id))
+            }
+            Some("user") => {
+                parent(node)
+                    .is_some_and(|parent| active[parent] && nodes[parent]["type"] == "assistant")
+                    && tool_results(&node["message"]["content"]).next().is_some()
+            }
+            _ => false,
+        };
+    }
+    active
 }
 
+fn tool_results(content: &Value) -> impl Iterator<Item = ItemKind> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "tool_result")
+        .map(|block| ItemKind::ToolResult {
+            call_id: text_at(block, "tool_use_id").unwrap_or_default().to_owned(),
+            content: content_blocks(&block["content"], |text| Some(text.to_owned())),
+            is_error: block["is_error"] == true,
+        })
+}
+
+/// Read text and images, passing each text through `clean`.
+fn content_blocks(content: &Value, clean: impl Fn(&str) -> Option<String>) -> Vec<Block> {
+    match content {
+        Value::String(text) => clean(text).map(Block::text).into_iter().collect(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|block| match block["type"].as_str()? {
+                "text" => clean(block["text"].as_str()?).map(Block::text),
+                "image" => {
+                    let source = &block["source"];
+                    Some(Block::Image(Image {
+                        mime_type: text_at(source, "media_type")?.to_owned(),
+                        data: text_at(source, "data")?.to_owned(),
+                    }))
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn reply_blocks(content: &Value) -> Vec<Block> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| match block["type"].as_str()? {
+            "text" => text_at(block, "text").map(Block::text),
+            // Signatures only work in the original session, so keep just the readable text.
+            "thinking" => Some(Block::Thinking {
+                thinking: text_at(block, "thinking")?.to_owned(),
+            }),
+            "tool_use" => Some(Block::ToolCall {
+                id: text_at(block, "id")?.to_owned(),
+                name: text_at(block, "name")?.to_owned(),
+                arguments: block.get("input").cloned().unwrap_or_else(|| json!({})),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Turn slash commands back into what the user typed, and drop local command output.
 fn clean_user_text(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    let text = raw.trim();
+    if text.is_empty() || text.starts_with("<local-command-") {
         return None;
     }
-    if trimmed.starts_with("<local-command-stdout>")
-        || trimmed.starts_with("<local-command-stderr>")
-        || trimmed.starts_with("<local-command-caveat>")
+    if text.starts_with("<command-")
+        && let Some(command) = extract_tag(text, "command-name")
     {
-        return None;
-    }
-    // Format Claude slash command / skill invocations cleanly as "/name args".
-    if let Some(cmd) = extract_tag(trimmed, "command-name") {
-        let cmd = cmd.trim();
-        if cmd.is_empty() || matches!(cmd, "/compact" | "/clear") {
+        if matches!(command, "" | "/compact" | "/clear") {
             return None;
         }
-        let args = extract_tag(trimmed, "command-args")
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        return Some(match args {
-            Some(args) => format!("{cmd} {args}"),
-            None => cmd.to_owned(),
-        });
+        let args = extract_tag(text, "command-args").unwrap_or_default();
+        return Some(format!("{command} {args}").trim_end().to_owned());
     }
     Some(raw.to_owned())
 }
 
 fn extract_tag<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let start = text.find(&open)? + open.len();
-    let end = text[start..].find(&close)? + start;
-    Some(&text[start..end])
+    let (_, rest) = text.split_once(&format!("<{tag}>"))?;
+    let (value, _) = rest.split_once(&format!("</{tag}>"))?;
+    Some(value.trim())
 }
 
-fn extract_compact_summary(content: &Value) -> Option<String> {
-    let raw = match content {
-        Value::String(s) => s.clone(),
-        Value::Array(arr) => arr
-            .iter()
-            .filter_map(|b| b.get("text").and_then(Value::as_str))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        _ => return None,
-    };
-    let cleaned = strip_system_reminders(&raw);
-    let trimmed = cleaned.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-}
-
-fn strip_system_reminders(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("<system-reminder>") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start..];
-        if let Some(end) = after.find("</system-reminder>") {
-            rest = &after[end + "</system-reminder>".len()..];
-        } else {
-            return out;
+fn compact_summary(content: &Value) -> Option<String> {
+    let mut summary = String::new();
+    for block in content_blocks(content, |text| Some(text.to_owned())) {
+        if let Block::Text { text } = block {
+            summary.push_str(&text);
+            summary.push('\n');
         }
     }
-    out.push_str(rest);
-    out
+
+    // Reminders were meant for the model at that moment, not for the summary.
+    while let Some(start) = summary.find("<system-reminder>") {
+        let end = summary[start..]
+            .find("</system-reminder>")
+            .map_or(summary.len(), |end| {
+                start + end + "</system-reminder>".len()
+            });
+        summary.replace_range(start..end, "");
+    }
+    let summary = summary.trim();
+    (!summary.is_empty()).then(|| summary.to_owned())
 }
 
-fn map_stop_reason(reason: Option<&str>, blocks: &[AssistantBlock]) -> &'static str {
-    if blocks
-        .iter()
-        .any(|b| matches!(b, AssistantBlock::ToolCall { .. }))
-    {
-        return "toolUse";
-    }
-    match reason {
-        Some("tool_use") => "toolUse",
-        Some("max_tokens") => "length",
-        Some("end_turn" | "stop_sequence") | None => "stop",
-        _ => "stop",
-    }
-}
-
-fn parse_usage(usage: Option<&Value>) -> Usage {
-    let Some(u) = usage else {
-        return Usage::default();
-    };
-    let input = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let output = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let cache_read = u
-        .get("cache_read_input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let cache_write = u
-        .get("cache_creation_input_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
+fn parse_usage(usage: &Value) -> Usage {
+    let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+    let input = count("input_tokens");
+    let output = count("output_tokens");
+    let cache_read = count("cache_read_input_tokens");
+    let cache_write = count("cache_creation_input_tokens");
     Usage {
         input,
         output,
         cache_read,
         cache_write,
-        total_tokens: input + output + cache_read + cache_write,
+        total: input + output + cache_read + cache_write,
     }
 }

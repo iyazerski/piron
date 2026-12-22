@@ -1,10 +1,13 @@
-use piron_pi::kill_group;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
+
+use piron_pi::kill_group;
 
 const POLL: Duration = Duration::from_millis(50);
 
@@ -26,6 +29,13 @@ impl Process {
     fn is_alive(&self) -> bool {
         start_time(self.pid) == Some(self.started)
     }
+
+    fn terminate(&self) {
+        if let Ok(pid) = i32::try_from(self.pid) {
+            // It may have just exited.
+            let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+        }
+    }
 }
 
 impl Runtime {
@@ -39,7 +49,7 @@ impl Runtime {
                 interrupted.push(session);
             }
             if process.is_alive() {
-                signal(process.pid, libc::SIGTERM);
+                process.terminate();
                 alive.push(process);
             }
         }
@@ -143,13 +153,4 @@ fn start_time(pid: u32) -> Option<u64> {
     // The command name in field 2 may hold spaces and parentheses, so count after its end.
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(19)?.parse().ok()
-}
-
-fn signal(pid: u32, signal: libc::c_int) {
-    if let Ok(pid) = libc::pid_t::try_from(pid)
-        && pid > 0
-    {
-        // SAFETY: kill only takes plain integers; pid > 0 targets one process.
-        unsafe { libc::kill(pid, signal) };
-    }
 }

@@ -11,6 +11,7 @@ use super::model_selector::{ModelSelector, model_options};
 use super::widgets::{busy, input_box, markdown_spans};
 use crate::app::{Catalog, ChatPage, Config, Pick, Prep, Section, SkillList, State, Voice};
 use crate::data::{Skill, levels_of};
+use crate::labels::{plural, single_line};
 use crate::{markup, mentions};
 
 pub fn view(s: &State, page: &ChatPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -309,10 +310,7 @@ fn recorder(page: &ChatPage, k: &Kit) -> Option<El> {
 
 fn review_comments(page: &ChatPage, k: &Kit) -> El {
     let count = page.review_comments.len();
-    let title = match count {
-        1 => "1 review comment".to_owned(),
-        n => format!("{n} review comments"),
-    };
+    let title = plural(count, "review comment", "review comments");
     let header = row()
         .w_full()
         .px(6.0)
@@ -332,11 +330,7 @@ fn review_comments(page: &ChatPage, k: &Kit) -> El {
         );
     let rows = page.review_comments.iter().map(|comment| {
         let id = comment.id;
-        let preview = comment
-            .body
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let preview = single_line(&comment.body);
         row()
             .key(format!("composer-comment-{id}"))
             .w_full()

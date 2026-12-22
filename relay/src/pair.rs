@@ -160,14 +160,12 @@ impl Pairings {
         let (linked, wait) = oneshot::channel();
         let mut codes = self.lock();
         codes.retain(|_, w| w.live());
-        while codes.len() >= MAX_CODES {
-            let Some(oldest) = codes
+        if codes.len() >= MAX_CODES
+            && let Some(oldest) = codes
                 .iter()
                 .min_by_key(|(_, w)| w.at)
                 .map(|(code, _)| code.clone())
-            else {
-                break;
-            };
+        {
             codes.remove(&oldest);
         }
         let waiting = Claim {

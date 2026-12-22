@@ -233,18 +233,8 @@ impl State {
         let to_check: Vec<AgentTool> = [AgentTool::Web, AgentTool::Browser, AgentTool::Computer]
             .into_iter()
             .filter(|&tool| {
-                let enabled = match tool {
-                    AgentTool::Web => page
-                        .tools
-                        .status
-                        .as_ref()
-                        .is_some_and(|s| s.web == Some(ToolStatus::Ready)),
-                    AgentTool::Browser => page.settings.as_ref().is_some_and(|s| s.browser_use),
-                    AgentTool::Computer => {
-                        cfg!(target_os = "macos")
-                            && page.settings.as_ref().is_some_and(|s| s.computer_use)
-                    }
-                };
+                let available = tool != AgentTool::Computer || cfg!(target_os = "macos");
+                let enabled = available && page.tool_enabled(tool);
                 let entry = page.tools.update(tool);
                 enabled && (force || (entry.state.is_none() && !entry.missing))
             })

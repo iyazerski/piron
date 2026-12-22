@@ -46,25 +46,19 @@ impl Engine {
         }
         let _one = self.0.resources.lock().await;
         let setup = tool.set_up(&ctx).await;
-        if matches!(
+        if !matches!(
             setup,
             agent_tools::Setup::Done(agent_tools::Status::Disabled)
         ) {
-            return match async {
-                self.pi_setup(Request::SetWebAccess { enabled: true })
-                    .await?;
-                tool.status(&ctx).await
-            }
-            .await
-            {
-                Ok(status) => agent_tools::Setup::Done(status),
-                Err(e) => agent_tools::Setup::Failed {
-                    error: format!("{e:#}"),
-                    log: None,
-                },
-            };
+            return setup;
         }
-        setup
+        match self.change_web_access(true).await {
+            Ok(status) => agent_tools::Setup::Done(status),
+            Err(e) => agent_tools::Setup::Failed {
+                error: format!("{e:#}"),
+                log: None,
+            },
+        }
     }
 
     pub async fn update_agent_tool(
@@ -81,6 +75,11 @@ impl Engine {
 
     pub async fn set_web_access(&self, enabled: bool) -> Result<agent_tools::Status> {
         let _one = self.0.resources.lock().await;
+        self.change_web_access(enabled).await
+    }
+
+    /// Callers hold `resources`.
+    async fn change_web_access(&self, enabled: bool) -> Result<agent_tools::Status> {
         self.pi_setup(Request::SetWebAccess { enabled }).await?;
         agent_tools::AgentTool::Web
             .status(&self.agent_tool_context())
@@ -223,21 +222,17 @@ impl Engine {
         let _one = self.0.custom_providers.lock().await;
         let id = provider.to_owned();
         let dir = self.0.config.agent_dir();
-        tokio::task::spawn_blocking({
-            let dir = dir.clone();
-            let id = id.clone();
-            move || providers::remove(&dir, &id)
-        })
-        .await
-        .context("removing custom provider")??;
+        tokio::task::spawn_blocking(move || providers::remove(&dir, &id))
+            .await
+            .context("removing custom provider")??;
         if let Err(err) = self
             .pi_setup(Request::SetProviderKey {
-                provider: &id,
+                provider,
                 key: None,
             })
             .await
         {
-            eprintln!("clearing stored key for {id}: {err:#}");
+            eprintln!("clearing stored key for {provider}: {err:#}");
         }
         let _ = self.0.catalog.sources();
         self.custom_providers().await

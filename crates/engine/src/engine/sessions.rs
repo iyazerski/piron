@@ -150,7 +150,7 @@ impl Engine {
             };
             chat.elsewhere = true;
             chat.changed();
-            chat.process.as_ref().map(|running| running.pi.clone())
+            chat.pi()
         };
         self.changed();
         let Some(pi) = pi else { return };

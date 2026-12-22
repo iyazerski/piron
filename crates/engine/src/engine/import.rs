@@ -4,7 +4,9 @@ use anyhow::{Context, Result};
 use rustc_hash::FxHashSet;
 
 use super::Engine;
-use piron_pi::import::{Harness, HarnessStatus, ImportReport, Roots};
+use piron_pi::import::{
+    Harness, HarnessStatus, ImportReport, PreparedImport, Roots, StagedSession, prepare_import,
+};
 
 impl Engine {
     fn import_roots(&self) -> Roots {
@@ -22,7 +24,7 @@ impl Engine {
     pub async fn import_status(&self) -> Result<Vec<HarnessStatus>> {
         let roots = self.import_roots();
         let ids = self.indexed_session_ids();
-        tokio::task::spawn_blocking(move || piron_pi::import::status_in(&roots, &ids))
+        tokio::task::spawn_blocking(move || piron_pi::import::status(&roots, &ids))
             .await
             .context("checking external harnesses")
     }
@@ -31,67 +33,53 @@ impl Engine {
         &self,
         harness: Harness,
     ) -> Result<(ImportReport, Vec<HarnessStatus>)> {
-        let roots = self.import_roots();
-        let sessions_dir = self.0.config.sessions_dir.clone();
-        let ids = self.indexed_session_ids();
         let mut known_cwds = self.projects();
         known_cwds.push(self.0.config.home.clone());
-        let prepared = tokio::task::spawn_blocking(move || {
-            piron_pi::import::prepare_import_in(&roots, harness, &sessions_dir, &ids, &known_cwds)
+        let engine = self.clone();
+        let report = tokio::task::spawn_blocking(move || {
+            let PreparedImport { staged, mut report } = prepare_import(
+                &engine.import_roots(),
+                harness,
+                &engine.0.config.sessions_dir,
+                engine.indexed_session_ids(),
+                &known_cwds,
+            );
+            for session in staged {
+                engine.publish_import(session, &mut report);
+            }
+            report
         })
         .await
         .context("importing chats")?;
 
-        let mut imported = 0usize;
-        let mut skipped = prepared.skipped;
-        let mut failed = prepared.failed;
-        let mut errors = prepared.errors;
-
-        {
-            let mut state = self.state();
-            for staged in prepared.staged {
-                if state.index.find(&staged.id).is_some() {
-                    skipped += 1;
-                    continue;
-                }
-                // Publish and index under the state lock so the watcher won't mark it open elsewhere.
-                match staged.temp.persist_noclobber(&staged.target) {
-                    Ok(_) => match state.index.refresh_file(&staged.target) {
-                        Ok(_) => imported += 1,
-                        Err(e) => {
-                            failed += 1;
-                            if errors.len() < 5 {
-                                errors.push(format!("{}: {e:#}", staged.target.display()));
-                            }
-                        }
-                    },
-                    Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {
-                        let _ = state.index.refresh_file(&staged.target);
-                        skipped += 1;
-                    }
-                    Err(e) => {
-                        failed += 1;
-                        if errors.len() < 5 {
-                            errors.push(format!("{}: {}", staged.target.display(), e.error));
-                        }
-                    }
-                }
-            }
-        }
-
-        if imported > 0 {
+        if report.imported > 0 {
             self.save_index().await?;
             self.changed();
         }
-
-        let report = ImportReport {
-            harness,
-            imported,
-            skipped,
-            failed,
-            errors,
-        };
         let harnesses = self.import_status().await?;
         Ok((report, harnesses))
+    }
+
+    /// Publish and index under one lock, so the watcher won't mark the chat open elsewhere.
+    /// Each chat takes the lock on its own, so a large import doesn't stall other chats.
+    fn publish_import(&self, session: StagedSession, report: &mut ImportReport) {
+        let StagedSession { id, temp, target } = session;
+        let mut state = self.state();
+        if state.index.find(&id).is_some() {
+            report.skipped += 1;
+            return;
+        }
+        let published = temp.persist_noclobber(&target);
+        if let Err(e) = &published
+            && e.error.kind() != ErrorKind::AlreadyExists
+        {
+            report.fail(&target, &e.error);
+            return;
+        }
+        match state.index.refresh_file(&target) {
+            Ok(_) if published.is_ok() => report.imported += 1,
+            Ok(_) => report.skipped += 1,
+            Err(e) => report.fail(&target, e),
+        }
     }
 }

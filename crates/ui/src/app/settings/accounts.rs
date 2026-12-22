@@ -78,19 +78,9 @@ impl State {
         let mut name = TextEdit::default();
         name.focused = true;
         page.accounts.custom_form = Some(CustomProviderForm {
-            editing: false,
             name,
-            id: TextEdit::default(),
-            id_edited: false,
-            api_key: TextEdit::default(),
-            has_models_json_key: false,
-            auth_header: false,
             endpoints: vec![EndpointForm::default()],
-            error: None,
-            saving: false,
-            confirm_remove: false,
-            removing: false,
-            model_names: HashMap::new(),
+            ..CustomProviderForm::default()
         });
     }
 
@@ -133,11 +123,8 @@ impl State {
             has_models_json_key,
             auth_header: provider.auth_header,
             endpoints,
-            error: None,
-            saving: false,
-            confirm_remove: false,
-            removing: false,
             model_names,
+            ..CustomProviderForm::default()
         });
     }
 
@@ -214,38 +201,29 @@ impl State {
     }
 
     pub fn fetch_custom_endpoint_models(&mut self, index: usize) {
-        let args = {
-            let Some(form) = self.custom_form_mut() else {
-                return;
-            };
-            if form.is_busy() {
-                return;
-            }
-            let editing = form.editing;
-            let auth_header = form.auth_header;
-            let api_key = form.api_key.text.trim().to_owned();
-            let provider = form.id.text.trim().to_owned();
-            let Some(endpoint) = form.endpoints.get_mut(index) else {
-                return;
-            };
-            if endpoint.fetching {
-                return;
-            }
-            let base_url = endpoint.base_url.text.trim().to_owned();
-            if base_url.is_empty() {
-                endpoint.error = Some("Enter a base URL first.".to_owned());
-                return;
-            }
-            endpoint.fetching = true;
-            endpoint.error = None;
-            json!({
-                "api": endpoint.api,
-                "baseUrl": base_url,
-                "apiKey": (!api_key.is_empty()).then_some(api_key),
-                "authHeader": auth_header,
-                "provider": (editing && !provider.is_empty()).then_some(provider),
-            })
+        let Some(form) = self.custom_form_mut().filter(|f| !f.is_busy()) else {
+            return;
         };
+        let Some(endpoint) = form.endpoints.get_mut(index).filter(|e| !e.fetching) else {
+            return;
+        };
+        let api = endpoint.api.clone();
+        let base_url = endpoint.base_url.text.trim().to_owned();
+        if base_url.is_empty() {
+            endpoint.error = Some("Enter a base URL first.".to_owned());
+            return;
+        }
+        endpoint.fetching = true;
+        endpoint.error = None;
+        let api_key = form.api_key.text.trim();
+        let provider = form.id.text.trim();
+        let args = json!({
+            "api": api,
+            "baseUrl": base_url,
+            "apiKey": (!api_key.is_empty()).then_some(api_key),
+            "authHeader": form.auth_header,
+            "provider": (form.editing && !provider.is_empty()).then_some(provider),
+        });
         self.api.call(
             "fetch_provider_models",
             args,
@@ -253,7 +231,12 @@ impl State {
                 let Some(form) = s.custom_form_mut() else {
                     return;
                 };
-                let Some(endpoint) = form.endpoints.get_mut(index) else {
+                // Removing another endpoint moves this one, but its fields can't change meanwhile.
+                let Some(endpoint) = form
+                    .endpoints
+                    .iter_mut()
+                    .find(|e| e.fetching && e.api == api && e.base_url.text.trim() == base_url)
+                else {
                     return;
                 };
                 endpoint.fetching = false;

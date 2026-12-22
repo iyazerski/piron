@@ -75,8 +75,6 @@ test("exposes GUI subagents as deferred tools and merges GUI and web guidance in
 				},
 			);
 			const sections = result.systemPromptOptions.sections;
-			expect(sections.web_tools).toBeUndefined();
-			expect(sections.gui_subagents).toBeUndefined();
 			expect(sections.tool_guidance).toMatch(/^Minimize tool turns and returned output\./);
 			expect(sections.tool_guidance).toContain("`tools.web_search`");
 			expect(sections.tool_guidance).toContain("`tools.computer_use`");

@@ -270,49 +270,29 @@ fn parse_nodes(shown: &str) -> Option<Vec<Node>> {
     }];
     for (event, range) in Parser::new_ext(shown, MARKDOWN).into_offset_iter() {
         match event {
-            Event::Start(Tag::Paragraph) => {
-                flush_item_inline(stack.last_mut());
-                stack.push(ParseFrame {
-                    range,
-                    children: Vec::new(),
-                    kind: FrameKind::Leaf { para: true },
-                });
-            }
             Event::Start(
-                Tag::Heading { .. }
+                tag @ (Tag::Paragraph
+                | Tag::Heading { .. }
                 | Tag::CodeBlock(_)
                 | Tag::Table(_)
                 | Tag::HtmlBlock
-                | Tag::FootnoteDefinition(_),
+                | Tag::FootnoteDefinition(_)
+                | Tag::List(_)
+                | Tag::Item
+                | Tag::BlockQuote(_)),
             ) => {
                 flush_item_inline(stack.last_mut());
                 stack.push(ParseFrame {
                     range,
                     children: Vec::new(),
-                    kind: FrameKind::Leaf { para: false },
-                });
-            }
-            Event::Start(Tag::List(_)) => {
-                flush_item_inline(stack.last_mut());
-                stack.push(ParseFrame {
-                    range,
-                    children: Vec::new(),
-                    kind: FrameKind::List,
-                });
-            }
-            Event::Start(Tag::Item) => {
-                stack.push(ParseFrame {
-                    range,
-                    children: Vec::new(),
-                    kind: FrameKind::Item { inline: None },
-                });
-            }
-            Event::Start(Tag::BlockQuote(_)) => {
-                flush_item_inline(stack.last_mut());
-                stack.push(ParseFrame {
-                    range,
-                    children: Vec::new(),
-                    kind: FrameKind::Quote,
+                    kind: match tag {
+                        Tag::List(_) => FrameKind::List,
+                        Tag::Item => FrameKind::Item { inline: None },
+                        Tag::BlockQuote(_) => FrameKind::Quote,
+                        tag => FrameKind::Leaf {
+                            para: matches!(tag, Tag::Paragraph),
+                        },
+                    },
                 });
             }
             Event::End(

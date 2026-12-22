@@ -129,17 +129,15 @@ impl Auth {
     }
 
     fn keep(&self, flow: Flow) -> String {
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = Uuid::new_v4().to_string();
         let mut flows = self.lock();
         flows.retain(|_, pending| pending.at.elapsed() < FLOW_TTL);
-        while flows.len() >= MAX_FLOWS {
-            let Some(oldest) = flows
+        if flows.len() >= MAX_FLOWS
+            && let Some(oldest) = flows
                 .iter()
                 .min_by_key(|(_, pending)| pending.at)
                 .map(|(id, _)| id.clone())
-            else {
-                break;
-            };
+        {
             flows.remove(&oldest);
         }
         let pending = Pending {

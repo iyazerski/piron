@@ -1,9 +1,17 @@
 #[cfg(unix)]
+use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
+
+/// Sets the environment apart from whatever the shell's startup files print.
+#[cfg(unix)]
+const ENV_MARK: &str = "_PIRON_ENV_";
 
 /// launchd may not set SHELL. Read the login shell from the user database.
 #[cfg(unix)]
-pub fn login_shell() -> PathBuf {
+fn login_shell() -> PathBuf {
     use nix::unistd::{Uid, User};
 
     User::from_uid(Uid::current())
@@ -12,6 +20,43 @@ pub fn login_shell() -> PathBuf {
         .map(|user| user.shell)
         .filter(|shell| !shell.as_os_str().is_empty())
         .unwrap_or_else(|| "/bin/zsh".into())
+}
+
+/// Prints the login shell's environment, for `parse_login_env` to read.
+#[cfg(unix)]
+pub fn login_env_command() -> Command {
+    let mut command = Command::new(login_shell());
+    // Interactive and login, so both `.zprofile` and `.zshrc` edits count.
+    // `env` prints the same in every shell, fish's list `PATH` included.
+    command
+        .args(["-i", "-l", "-c"])
+        .arg(format!(
+            "printf '{ENV_MARK}'; /usr/bin/env -0; printf '{ENV_MARK}'"
+        ))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+/// The variables `login_env_command` printed. None if its output is cut short.
+#[cfg(unix)]
+pub fn parse_login_env(out: &[u8]) -> Option<Vec<(OsString, OsString)>> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mark = ENV_MARK.as_bytes();
+    let find = |bytes: &[u8]| bytes.windows(mark.len()).position(|w| w == mark);
+    let block = &out[find(out)? + mark.len()..];
+    let block = &block[..find(block)?];
+    let owned = |bytes| OsStr::from_bytes(bytes).to_owned();
+    Some(
+        block
+            .split(|&b| b == 0)
+            .filter_map(|var| {
+                let eq = var.iter().position(|&b| b == b'=').filter(|&eq| eq > 0)?;
+                Some((owned(&var[..eq]), owned(&var[eq + 1..])))
+            })
+            .collect(),
+    )
 }
 
 /// GUI sessions may not include Pi's installer directories on PATH.

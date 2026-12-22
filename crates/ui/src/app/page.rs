@@ -175,7 +175,7 @@ impl ReplyReveal {
         };
         let now = tx.clock();
         let part_index = reply.parts.len() - 1;
-        let same_part = matches_reveal_key(self.key.as_deref(), &reply.id, part_index)
+        let same_part = self.key == Some(reveal_key(&reply.id, part_index))
             && previous.is_some_and(|m| {
                 m.id == reply.id
                     && m.parts.len() == reply.parts.len()
@@ -190,7 +190,7 @@ impl ReplyReveal {
                 })
                 .min(text.len())
         } else {
-            self.key = Some(format!("{}#{part_index}", reply.id));
+            self.key = Some(reveal_key(&reply.id, part_index));
             self.shown_len = None;
             self.until = now;
             self.fade_until = now;
@@ -212,7 +212,7 @@ impl ReplyReveal {
         let Some(Part::Text { text }) = reply.parts.last() else {
             return self.reset(tx);
         };
-        if !matches_reveal_key(self.key.as_deref(), &reply.id, reply.parts.len() - 1) {
+        if self.key != Some(reveal_key(&reply.id, reply.parts.len() - 1)) {
             return self.reset(tx);
         }
         if now < self.fade_until {
@@ -304,14 +304,9 @@ impl ReplyReveal {
     }
 }
 
-fn matches_reveal_key(current: Option<&str>, id: &str, part_index: usize) -> bool {
-    let Some(current) = current else {
-        return false;
-    };
-    let Some((cur_id, cur_idx)) = current.rsplit_once('#') else {
-        return false;
-    };
-    cur_id == id && cur_idx.parse::<usize>().ok() == Some(part_index)
+/// The transcript's key for one part of a message.
+pub fn reveal_key(id: &str, part_index: usize) -> String {
+    format!("{id}#{part_index}")
 }
 
 fn word_stagger(pending: usize) -> f64 {

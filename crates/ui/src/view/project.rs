@@ -247,7 +247,7 @@ fn search_field(s: &mut State) -> &mut TextEdit {
         .search
 }
 
-fn close(s: &mut State) {
+pub fn close(s: &mut State) {
     if let Some(draft) = s.chat_mut().and_then(|p| p.draft_mut()) {
         draft.project_menu.open = false;
         draft.project_menu.search.focused = false;

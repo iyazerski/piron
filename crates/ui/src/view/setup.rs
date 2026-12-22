@@ -101,7 +101,7 @@ fn top_bar(standalone: Option<&Status>, k: &Kit) -> El {
         None | Some(Status::NeedsPi(_) | Status::Failed { .. }) => Button::new("Skip")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
-            .on_press(State::skip_setup)
+            .on_press(State::finish_setup)
             .build(k),
         Some(_) => Button::new("Settings")
             .variant(ButtonVariant::GhostMuted)

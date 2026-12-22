@@ -31,10 +31,8 @@ export interface Change {
 }
 
 export async function setPackageEnabled(agentDir: string, cwd: string, packageName: string, enabled: boolean): Promise<boolean> {
-	const settings = SettingsManager.create(cwd, agentDir);
-	const packages = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings, builtinExtensions: BUILTINS });
-	const resolved = await packages.resolve(async () => "skip");
-	const matches = resolved.extensions.filter(
+	const { settings, resolve } = open(agentDir, cwd);
+	const matches = (await resolve()).extensions.filter(
 		r => r.metadata.scope === "user" && r.metadata.origin === "package" && matchesPackageName(r.metadata.source, packageName),
 	);
 	if (matches.length === 0) return false;
@@ -42,9 +40,20 @@ export async function setPackageEnabled(agentDir: string, cwd: string, packageNa
 	for (const item of matches) {
 		switchResource(settings, agentDir, "extensions", item, enabled);
 	}
-	await settings.flush();
-	throwSettingsErrors(settings);
+	await save(settings);
 	return true;
+}
+
+function open(agentDir: string, cwd: string) {
+	const settings = SettingsManager.create(cwd, agentDir);
+	const packages = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings, builtinExtensions: BUILTINS });
+	return { settings, resolve: () => packages.resolve(async () => "skip") };
+}
+
+async function save(settings: SettingsManager) {
+	await settings.flush();
+	// flush() records a failed write instead of throwing it.
+	throwSettingsErrors(settings);
 }
 
 function matchesPackageName(source: string, packageName: string): boolean {
@@ -59,19 +68,16 @@ function matchesPackageName(source: string, packageName: string): boolean {
 }
 
 export async function resources(agentDir: string, cwd: string, change?: Change): Promise<Resource[]> {
-	const settings = SettingsManager.create(cwd, agentDir);
-	const packages = new DefaultPackageManager({ cwd, agentDir, settingsManager: settings, builtinExtensions: BUILTINS });
-	let resolved = await packages.resolve(async () => "skip");
+	const { settings, resolve } = open(agentDir, cwd);
+	let resolved = await resolve();
 	if (change) {
 		// A settings file pi couldn't read would be overwritten with only what it did read.
 		throwSettingsErrors(settings);
 		const found = resolved[change.kind].find(r => r.path === change.path && r.metadata.scope === "user");
 		if (!found) throw new Error(`${change.path} isn't one of your ${change.kind}`);
 		switchResource(settings, agentDir, change.kind, found, change.enabled);
-		await settings.flush();
-		// flush() records a failed write instead of throwing it.
-		throwSettingsErrors(settings);
-		resolved = await packages.resolve(async () => "skip");
+		await save(settings);
+		resolved = await resolve();
 	}
 	const kinds: Kind[] = ["extensions", "skills"];
 	return kinds.flatMap(kind =>
@@ -141,5 +147,5 @@ function group({ metadata }: ResolvedResource, agentDir: string): string {
 
 function home(path: string): string {
 	const root = process.env.HOME;
-	return root && path.startsWith(root) ? `~${path.slice(root.length)}` : path;
+	return root && (path === root || path.startsWith(`${root}/`)) ? `~${path.slice(root.length)}` : path;
 }

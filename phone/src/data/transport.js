@@ -147,8 +147,6 @@ export function eventStream(connect, onEvent, onDown) {
         onDown(data?.error || `HTTP ${res.status}`);
         return;
       }
-      onDown(null);
-      failures = 0;
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       for (;;) {
@@ -160,7 +158,12 @@ export function eventStream(connect, onEvent, onDown) {
         while ((end = buffer.indexOf("\n\n")) >= 0) {
           const data = buffer.slice(0, end).split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trimStart()).join("\n");
           buffer = buffer.slice(end + 2);
-          if (data) onEvent(await decode(JSON.parse(data)));
+          if (!data) continue;
+          const event = await decode(JSON.parse(data));
+          // An error ends the stream, so wait longer before asking again.
+          refused = Boolean(event.error);
+          if (!refused) { failures = 0; onDown(null); }
+          onEvent(event);
         }
       }
     } catch (e) {

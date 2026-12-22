@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use tokio::sync::{OwnedMutexGuard, mpsc};
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::{AlertKind, Draft, Engine, Running, State, file_of, jobs};
@@ -91,18 +91,14 @@ impl Engine {
         let sources = self.0.catalog.sources()?;
         let stale = {
             let state = self.state();
-            match state.chats.get(id).and_then(|chat| chat.process.as_ref()) {
-                Some(running)
-                    if running.sources != sources
-                        // Pi can create auth.json at startup. A draft exists only in this process.
-                        && state.index.find(id).is_some()
-                        && !running.live.working()
-                        && running.questions.is_empty() =>
-                {
-                    Some(running.pi.clone())
-                }
-                _ => None,
-            }
+            state
+                .chats
+                .get(id)
+                // Pi can create auth.json at startup. A draft exists only in this process.
+                .filter(|chat| !chat.busy() && state.index.find(id).is_some())
+                .and_then(|chat| chat.process.as_ref())
+                .filter(|running| running.sources != sources)
+                .map(|running| running.pi.clone())
         };
         if let Some(pi) = stale {
             pi.stop(self.0.config.grace).await?;
@@ -245,9 +241,7 @@ impl Engine {
             let matches = state
                 .index
                 .find(id)
-                .and_then(|(_, summary)| summary.model.as_deref())
-                .and_then(|model| model.split_once('/'))
-                .is_some_and(|(p, _)| p == provider);
+                .is_some_and(|(_, summary)| summary.provider() == Some(&provider));
             if matches {
                 chat.changed();
             }
@@ -441,25 +435,17 @@ impl Engine {
     }
 
     async fn stop_idle(&self, id: &str, pi: &Arc<Pi>) -> Result<bool> {
-        let Some(ops): Option<OwnedMutexGuard<()>> = self.state().chats.get(id).and_then(|chat| {
-            let ops = chat.ops.clone();
-            ops.try_lock_owned().ok()
-        }) else {
-            return Ok(false);
-        };
-        let working = {
+        let ops = {
             let state = self.state();
-            let running = state.chats.get(id).and_then(|chat| chat.process.as_ref());
-            // An open dialog keeps pi too: an extension command waits on it.
-            running.is_some_and(|r| r.live.working() || !r.questions.is_empty())
+            let chat = state.chats.get(id).filter(|chat| !chat.busy());
+            chat.and_then(|chat| chat.ops.clone().try_lock_owned().ok())
         };
-        if working {
+        let Some(_ops) = ops else {
             return Ok(false);
-        }
+        };
         pi.stop(self.0.config.grace).await?;
         // Detached while `ops` is held, so the next command starts a new pi.
         self.detach(id, pi)?;
-        drop(ops);
         Ok(true)
     }
 
@@ -486,12 +472,12 @@ impl Engine {
             index.set_interrupted(id);
         }
         // Keep interrupted drafts for retry; empty idle drafts have no history to resume.
-        let unwritten = |draft: &Draft| draft.path.as_deref().and_then(|p| index.get(p)).is_none();
-        let dropped = !running.live.working() && chat.draft.take_if(|d| unwritten(d)).is_some();
-        if dropped || running.live.working() || !running.questions.is_empty() {
+        let working = running.live.working();
+        let dropped = !working && chat.draft.take_if(|draft| draft.unwritten(index)).is_some();
+        if dropped || working || !running.questions.is_empty() {
             chat.changed();
         }
-        let interrupted = running.live.working() && !*stopping;
+        let interrupted = working && !*stopping;
         drop(state);
         if interrupted {
             self.alert(id, AlertKind::Interrupted);

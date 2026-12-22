@@ -51,8 +51,7 @@ pub fn files(sessions_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// Keep the source until the caller has indexed the destination and removed all copies.
-/// The copy is unpublished: the caller persists it to the returned path when it can index it at once.
+/// The folder pi keeps a project's sessions in.
 pub(crate) fn session_folder(sessions: &Path, cwd: &Path) -> Result<PathBuf> {
     let cwd_text = cwd.to_str().context("the project path isn't UTF-8")?;
     let encoded = cwd_text
@@ -62,6 +61,8 @@ pub(crate) fn session_folder(sessions: &Path, cwd: &Path) -> Result<PathBuf> {
     Ok(sessions.join(format!("--{encoded}--")))
 }
 
+/// Keep the source until the caller has indexed the destination and removed all copies.
+/// The copy is unpublished: the caller persists it to the returned path when it can index it at once.
 pub fn relocate(
     path: &Path,
     sessions: &Path,
@@ -152,6 +153,12 @@ impl Summary {
         self.last_turn_end.unwrap_or(self.created).max(self.created)
     }
 
+    /// The provider part of the model the chat last used.
+    pub fn provider(&self) -> Option<&str> {
+        let (provider, _) = self.model.as_deref()?.split_once('/')?;
+        Some(provider)
+    }
+
     pub fn modified(&self) -> SystemTime {
         self.progress.modified
     }
@@ -233,30 +240,12 @@ impl Summary {
     }
 
     fn set_model(&mut self, provider: &str, model: &str) {
-        let same = self.model.as_deref().is_some_and(|cur| {
-            cur.len() == provider.len() + 1 + model.len()
-                && cur.starts_with(provider)
-                && cur.as_bytes()[provider.len()] == b'/'
-                && cur.ends_with(model)
-        });
-        if !same {
-            let mut next = String::with_capacity(provider.len() + 1 + model.len());
-            next.push_str(provider);
-            next.push('/');
-            next.push_str(model);
-            self.model = Some(next);
-        }
+        self.model = Some(format!("{provider}/{model}"));
     }
 
     fn add(&mut self, entry: Entry<'_>) {
         if let Some(id) = entry.id {
-            match &mut self.leaf {
-                Some(leaf) => {
-                    leaf.clear();
-                    leaf.push_str(&id);
-                }
-                None => self.leaf = Some(id.into_owned()),
-            }
+            self.leaf = Some(id.into_owned());
         }
         match entry.kind {
             Kind::SessionInfo => {
@@ -276,9 +265,7 @@ impl Summary {
                 }
             }
             Kind::ThinkingLevelChange => {
-                if let Some(level) = entry.thinking_level
-                    && self.thinking.as_deref() != Some(level.as_ref())
-                {
+                if let Some(level) = entry.thinking_level {
                     self.thinking = Some(level.into_owned());
                 }
             }

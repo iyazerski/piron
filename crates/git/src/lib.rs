@@ -42,12 +42,14 @@ async fn git(cwd: &Path, args: &[&str]) -> Option<String> {
     String::from_utf8(out.stdout).ok()
 }
 
+/// Git in `cwd`, ignoring any repository the environment names.
 fn git_command(cwd: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C")
         .arg(cwd)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);

@@ -49,6 +49,7 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 }
 
 /// Atomically replace the file with mode 0600; callers may store secrets.
+/// A link stays a link: the file it points to is replaced.
 pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     save_with(path, |writer| {
         Ok(serde_json::to_writer_pretty(writer, value)?)
@@ -67,6 +68,8 @@ fn save_with(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<NamedTempFile>) -> Result<()>,
 ) -> Result<()> {
+    let target = path.canonicalize();
+    let path = target.as_deref().unwrap_or(path);
     let dir = path.parent().context("missing parent directory")?;
     let tmp = NamedTempFile::new_in(dir)
         .with_context(|| format!("creating a file in {}", dir.display()))?;
@@ -102,14 +105,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn replacing_a_public_file_keeps_secrets_private() -> Result<()> {
+    fn replacing_a_linked_public_file_keeps_the_link_and_secrets_private() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("key");
         std::fs::write(&path, b"public")?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
-        save_bytes(&path, b"secret")?;
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&path, &link)?;
+        save_bytes(&link, b"secret")?;
+        assert!(link.symlink_metadata()?.is_symlink());
         assert_eq!(std::fs::read(&path)?, b"secret");
         assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o600);
         Ok(())

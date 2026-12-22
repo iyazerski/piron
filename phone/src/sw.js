@@ -78,12 +78,10 @@ self.addEventListener("notificationclick", event => {
   const url = machine && chat ? `/#/m/${encodeURIComponent(machine)}/chat/${encodeURIComponent(chat)}` : "/";
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    for (const w of windows) {
-      await w.focus();
-      w.postMessage({ type: "open", url });
-      return;
-    }
-    await self.clients.openWindow(url);
+    const open = windows[0];
+    if (!open) return self.clients.openWindow(url);
+    await open.focus();
+    open.postMessage({ type: "open", url });
   })());
 });
 

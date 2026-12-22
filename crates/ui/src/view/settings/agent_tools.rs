@@ -2,12 +2,12 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, Placement, Switch};
 
 use super::{
-    ActionLink, COMPUTER_USE, DEFAULT_MODEL, copy_log_link, error_line, inline_row, inset,
-    missing_model, section, setting_row,
+    ActionLink, COMPUTER_USE, DEFAULT_MODEL, copy_log_link, default_model_option, error_line,
+    inline_row, inset, missing_model, section, setting_row, switch_setting,
 };
 use crate::app::{Outcome, SettingsPage, State};
 use crate::data::{AgentTool, ToolStatus, levels_of};
-use crate::view::model_selector::{ModelOption, ModelSelector, model_options};
+use crate::view::model_selector::{ModelSelector, model_options};
 use crate::view::widgets::busy;
 
 fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -16,14 +16,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     let default_id = s.catalog.default_model();
     let models = s.catalog.ready().unwrap_or_default();
     let default_has_reasoning = default_id.is_some_and(|id| levels_of(models, id).len() > 1);
-    let default_label = default_id
-        .map(|id| format!("{} (default)", s.catalog.label(id)))
-        .unwrap_or_else(|| "Default model".to_owned());
-    let mut options = vec![
-        ModelOption::new(DEFAULT_MODEL, default_label)
-            .mark(default_id.map(str::to_owned))
-            .has_reasoning(default_has_reasoning),
-    ];
+    let mut options = vec![default_model_option(s).has_reasoning(default_has_reasoning)];
     options.extend(model_options(models, true));
 
     let effective = current.or(default_id);
@@ -95,41 +88,26 @@ pub(super) fn agent_tools(
     mut pickers: Option<(&State, &mut Vec<El>)>,
 ) -> El {
     let on = |get: fn(&crate::data::Settings) -> bool| page.settings.as_ref().is_some_and(get);
-    let codemode_only = setting_row(
+    let codemode_only = switch_setting(
         k,
         "Codemode only",
-        Some(
-            "Routes all tool calls through Codemode, letting the agent combine operations, reuse functions, and recover from errors.",
-        ),
-        Switch::new(on(|v| v.codemode_only))
-            .hide_label()
-            .label("Codemode only")
-            .on_toggle(|s: &mut State| s.change_settings(|v| v.codemode_only = !v.codemode_only))
-            .build(k),
+        "Routes all tool calls through Codemode, letting the agent combine operations, reuse functions, and recover from errors.",
+        on(|v| v.codemode_only),
+        |v| v.codemode_only = !v.codemode_only,
     );
-    let background_jobs = setting_row(
+    let background_jobs = switch_setting(
         k,
         "Background jobs",
-        Some(
-            "Lets the agent run long commands in the background, notify you, or resume the chat when they finish.",
-        ),
-        Switch::new(on(|v| v.background_jobs))
-            .hide_label()
-            .label("Background jobs")
-            .on_toggle(|s: &mut State| {
-                s.change_settings(|v| v.background_jobs = !v.background_jobs)
-            })
-            .build(k),
+        "Lets the agent run long commands in the background, notify you, or resume the chat when they finish.",
+        on(|v| v.background_jobs),
+        |v| v.background_jobs = !v.background_jobs,
     );
-    let second_opinion = setting_row(
+    let second_opinion = switch_setting(
         k,
         "Second opinion",
-        Some("Lets the agent ask a model from another family to review its plans and changes."),
-        Switch::new(on(|v| v.second_opinion))
-            .hide_label()
-            .label("Second opinion")
-            .on_toggle(|s: &mut State| s.change_settings(|v| v.second_opinion = !v.second_opinion))
-            .build(k),
+        "Lets the agent ask a model from another family to review its plans and changes.",
+        on(|v| v.second_opinion),
+        |v| v.second_opinion = !v.second_opinion,
     );
     let workflow = col()
         .w_full()
@@ -196,12 +174,7 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
     let tools = &page.tools;
     let status = tools.status.as_ref().and_then(|all| all.get(tool));
     let check_error = tools.status.as_ref().and_then(|all| all.error(tool));
-    let on = match tool {
-        AgentTool::Web => status == Some(ToolStatus::Ready),
-        AgentTool::Browser | AgentTool::Computer => {
-            page.settings.as_ref().is_some_and(|v| v.gui_tool(tool))
-        }
-    };
+    let on = page.tool_enabled(tool);
     let hint = match status {
         Some(ToolStatus::NeedsPermissions) => "Needs Accessibility and Screen Recording.",
         Some(ToolStatus::Unpaired) => "Needs its browser extension.",

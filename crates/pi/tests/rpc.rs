@@ -47,6 +47,9 @@ async fn stop_can_terminate_a_suspended_pi_even_during_a_large_write() {
         .await
         .expect("stop hung on blocked stdin")
         .unwrap();
-    assert_eq!(status.signal(), Some(libc::SIGKILL));
+    assert_eq!(
+        status.signal(),
+        Some(nix::sys::signal::Signal::SIGKILL as i32)
+    );
     assert!(writer.await.unwrap().is_err());
 }

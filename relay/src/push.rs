@@ -178,7 +178,7 @@ impl Push {
         let body = web_push_native::encrypt(serde_json::to_vec(payload)?, &ua_public, &auth)?;
         let url = parse_endpoint(&sub.endpoint)?;
         let auth = self.vapid_header(&url.origin().ascii_serialization())?;
-        let response = self
+        let mut response = self
             .http
             .post(url)
             .header("Authorization", auth)
@@ -198,8 +198,10 @@ impl Push {
             self.remove_expired(&sub.endpoint).await?;
             bail!("subscription expired ({status}); removed it");
         }
-        let text = response.text().await.unwrap_or_default();
-        bail!("push service answered {status}: {}", text.trim())
+        // The first chunk holds the reason, and an endless answer can't fill memory.
+        let chunk = response.chunk().await.ok().flatten().unwrap_or_default();
+        let reason = String::from_utf8_lossy(&chunk);
+        bail!("push service answered {status}: {}", reason.trim())
     }
 
     fn vapid_header(&self, audience: &str) -> Result<String> {

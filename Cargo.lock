@@ -2450,7 +2450,6 @@ dependencies = [
  "piron-json-file",
  "piron-relay-proto",
  "ring",
- "rustc-hash",
  "rustls",
  "security-framework",
  "serde",

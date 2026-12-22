@@ -201,14 +201,11 @@ impl Client {
         let store = self.store();
         let mut tasks = self.tasks();
         let mut link = store.load()?.context("this Mac has no linked phones")?;
-        let mut found = None;
-        for (i, secret) in link.phones.iter().enumerate() {
-            if seal::Keys::derive(secret)?.phone == phone {
-                found = Some(i);
-                break;
-            }
-        }
-        let at = found.context("this phone isn't linked to this Mac")?;
+        let at = link
+            .phones
+            .iter()
+            .position(|secret| seal::Keys::derive(secret).is_ok_and(|keys| keys.phone == phone))
+            .context("this phone isn't linked to this Mac")?;
         link.phones.remove(at);
         if !link.phones.is_empty() {
             store.save(&link)?;

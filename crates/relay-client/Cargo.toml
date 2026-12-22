@@ -17,7 +17,6 @@ futures-util.workspace = true
 piron-json-file.workspace = true
 piron-relay-proto.workspace = true
 ring.workspace = true
-rustc-hash.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

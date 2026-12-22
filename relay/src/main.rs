@@ -8,6 +8,7 @@ mod store;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State, WebSocketUpgrade};
@@ -39,6 +40,7 @@ use store::{Machine, Store};
 const MAX_CALL: usize = 20 << 20;
 const MAX_WS_MESSAGE: usize = 24 << 20;
 const MAX_PAIR_MESSAGE: usize = 64 << 10;
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -128,6 +130,11 @@ fn shutdown() -> Result<impl std::future::Future<Output = ()>> {
             _ = term.recv() => {}
         }
         eprintln!("shutting down");
+        // An open chat streams without end, so waiting for it would only delay the restart.
+        tokio::spawn(async {
+            tokio::time::sleep(SHUTDOWN_GRACE).await;
+            std::process::exit(0);
+        });
     })
 }
 
@@ -415,7 +422,7 @@ async fn connect(
                 }
             };
             let notify = |machine: &Machine, notices: Vec<Sealed>| {
-                let several = store.machine_count_for(machine.user) > 1;
+                let several = store.machines_for(machine.user).len() > 1;
                 let machine = machine.clone();
                 let push = push.clone();
                 tokio::spawn(async move {

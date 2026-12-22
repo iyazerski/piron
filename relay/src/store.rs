@@ -170,14 +170,6 @@ impl Store {
             .collect()
     }
 
-    pub fn machine_count_for(&self, user: Uuid) -> usize {
-        self.lock()
-            .machines
-            .iter()
-            .filter(|m| m.user == user)
-            .count()
-    }
-
     pub fn add_machine(&self, user: Uuid, name: &str) -> Result<(Machine, String)> {
         let token = self.token()?;
         let machine = Machine {
@@ -201,18 +193,10 @@ impl Store {
     }
 
     pub fn remove_machine_for(&self, user: Uuid, id: &str) -> Result<bool> {
-        let mut data = self.lock();
-        let Some(at) = data
-            .machines
-            .iter()
-            .position(|m| m.id == id && m.user == user)
-        else {
+        if !self.machine_owned_by(user, id) {
             return Ok(false);
-        };
-        let mut next = data.clone();
-        next.machines.remove(at);
-        save(&self.path, &next)?;
-        *data = next;
+        }
+        self.remove_machine(id)?;
         Ok(true)
     }
 
@@ -249,13 +233,13 @@ impl Store {
     }
 
     /// Publish state changes only after saving their copy succeeds.
-    fn update<R>(&self, change: impl FnOnce(&mut Data) -> R) -> Result<R> {
+    fn update(&self, change: impl FnOnce(&mut Data)) -> Result<()> {
         let mut data = self.lock();
         let mut next = data.clone();
-        let result = change(&mut next);
+        change(&mut next);
         save(&self.path, &next)?;
         *data = next;
-        Ok(result)
+        Ok(())
     }
 }
 

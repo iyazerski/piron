@@ -29,6 +29,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// After a network change, such as a VPN coming up, the old link is often
 /// open but dead, so it gets a quick ping that must be answered.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// A network that accepts the connection but never answers must not block reconnecting.
+const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// Back off across short-lived connections too, such as protocol refusals after hello.
@@ -311,8 +313,10 @@ async fn dial(url: &str, token: Option<&str>) -> Result<Socket> {
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE))
         .max_frame_size(Some(MAX_MESSAGE));
-    let (socket, _) =
-        tokio_tungstenite::connect_async_with_config(request, Some(config), false).await?;
+    let connect = tokio_tungstenite::connect_async_with_config(request, Some(config), false);
+    let (socket, _) = tokio::time::timeout(DIAL_TIMEOUT, connect)
+        .await
+        .context("connecting to the relay timed out")??;
     Ok(socket)
 }
 

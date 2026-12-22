@@ -107,12 +107,11 @@ impl State {
         chat.error = frame.failure;
         let resubscribed = frame.reset && chat.page.is_some();
         let old_page = chat.page.take().unwrap_or_default();
-        if !frame.reset
-            && frame.messages.iter().any(|m| {
-                m.role == Role::Assistant
-                    && (m.status == MessageStatus::Streaming || frame.chat.is_working())
-            })
-        {
+        let working = frame.chat.is_working();
+        let is_live = |m: &Message| {
+            m.role == Role::Assistant && (m.status == MessageStatus::Streaming || working)
+        };
+        if !frame.reset && frame.messages.iter().any(is_live) {
             // Don't replay the reply when pi replaces its temporary id on disk.
             if old_page.last().is_some_and(|m| {
                 m.role == Role::Assistant && !m.written() && Some(&m.id) != frame.ids.last()
@@ -134,18 +133,9 @@ impl State {
         }
 
         let has_message_updates = !frame.messages.is_empty();
-        let old_mutating: FxHashMap<&str, usize> = if frame.messages.is_empty() {
-            FxHashMap::default()
-        } else {
-            old_page
-                .iter()
-                .map(|old| (old.id.as_str(), finished_mutating_tools(old)))
-                .collect()
-        };
         let tool_finished = frame.messages.iter().any(|message| {
-            let new_done = finished_mutating_tools(message);
-            let old_done = old_mutating.get(message.id.as_str()).copied().unwrap_or(0);
-            new_done > old_done
+            let old = old_page.iter().rfind(|old| old.id == message.id);
+            finished_mutating_tools(message) > old.map_or(0, finished_mutating_tools)
         });
         let mut kept: FxHashMap<String, Message> = if frame.reset {
             // Re-subscribing after a window hide/uncover sends `reset: true`; keep earlier loaded
@@ -186,44 +176,21 @@ impl State {
             .filter_map(|id| fresh.remove(id).or_else(|| kept.remove(id)))
             .collect();
         // A snapshot taken while its tool ran misses the end, often the error or summary.
-        let has_running_partials = chat
-            .tool_outputs
-            .values()
-            .any(|output| matches!(output, Some(Ok(output)) if output.running));
-        let partials: Vec<_> = if has_running_partials {
-            let done_calls: FxHashSet<&str> = page
-                .iter()
-                .flat_map(|m| &m.parts)
-                .filter_map(|part| match part {
-                    Part::Tool { id, state, .. } if *state != ToolState::Running => {
-                        Some(id.as_str())
-                    }
-                    _ => None,
-                })
-                .collect();
-            chat.tool_outputs
-                .iter_mut()
-                .filter(|(call, output)| {
-                    matches!(output, Some(Ok(output)) if output.running)
-                        && done_calls.contains(call.as_str())
-                })
-                .filter_map(|(call, output)| match output.take() {
-                    Some(Ok(partial)) => Some((call.clone(), partial)),
-                    _ => None,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        chat.page = Some(page);
-        if frame.reset
-            || !chat.page.as_ref().and_then(|p| p.last()).is_some_and(|m| {
-                m.role == Role::Assistant
-                    && (m.status == MessageStatus::Streaming || frame.chat.is_working())
-            })
-        {
+        let mut partials = Vec::new();
+        for part in page.iter().flat_map(|m| &m.parts) {
+            if let Part::Tool { id, state, .. } = part
+                && *state != ToolState::Running
+                && let Some(output) = chat.tool_outputs.get_mut(id)
+                && let Some(Ok(partial)) =
+                    output.take_if(|output| matches!(output, Ok(output) if output.running))
+            {
+                partials.push((id.clone(), partial));
+            }
+        }
+        if frame.reset || !page.last().is_some_and(is_live) {
             chat.reveal.reset(tx);
         }
+        chat.page = Some(page);
         if chat.thumbs.len() > 64 {
             let visible: FxHashSet<&str> = chat
                 .before
@@ -279,7 +246,6 @@ impl State {
             || chat.chat.as_ref().is_some_and(|before| {
                 before.model != frame.chat.model || before.reasoning != frame.chat.reasoning
             });
-        let working = frame.chat.is_working();
         let settled = chat.chat.as_ref().is_some_and(|c| c.is_working()) && !working;
         let quota_changed = chat.quota_revision != frame.quota_revision;
         chat.quota_revision = frame.quota_revision;
@@ -743,16 +709,14 @@ impl State {
 
     pub(super) fn stop_dictating(&mut self) {
         let Some(page) = self.chat_mut() else { return };
-        match page.voice {
-            Voice::Authorizing | Voice::Note(_) => page.voice = Voice::Idle,
-            Voice::Listening(_) => {
-                if let Voice::Listening(d) = std::mem::replace(&mut page.voice, Voice::Transcribing)
-                {
-                    d.session.stop();
-                }
+        page.voice = match std::mem::replace(&mut page.voice, Voice::Idle) {
+            Voice::Listening(d) => {
+                d.session.stop();
+                Voice::Transcribing
             }
-            Voice::Idle | Voice::Transcribing => {}
-        }
+            Voice::Transcribing => Voice::Transcribing,
+            Voice::Idle | Voice::Authorizing | Voice::Note(_) => Voice::Idle,
+        };
     }
 
     fn listen(&mut self, nav: u64, id: u64, frames: tokio::sync::mpsc::Sender<dictation::Frame>) {

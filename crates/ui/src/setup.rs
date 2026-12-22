@@ -1,4 +1,6 @@
 #[cfg(unix)]
+use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -14,8 +16,6 @@ const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(unix)]
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-#[cfg(unix)]
-const MARK: &str = "_PIRON_PATH_";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PiInfo {
@@ -258,7 +258,7 @@ async fn read_pi_version(pi: &Path) -> Result<String> {
 }
 
 #[cfg(unix)]
-async fn run_pi_version(pi: &Path, path: Option<&str>) -> Result<String> {
+async fn run_pi_version(pi: &Path, path: Option<&OsStr>) -> Result<String> {
     let mut command = Command::new(pi);
     command
         .arg("--version")
@@ -280,33 +280,15 @@ async fn run_pi_version(pi: &Path, path: Option<&str>) -> Result<String> {
 }
 
 #[cfg(unix)]
-async fn login_path() -> Option<String> {
-    let shell = piron_process::login_shell();
-    let output = tokio::time::timeout(
-        SHELL_TIMEOUT,
-        Command::new(&shell)
-            .args([
-                "-i",
-                "-l",
-                "-c",
-                &format!("printf '{MARK}'; /usr/bin/env -0; printf '{MARK}'"),
-            ])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    let out = String::from_utf8_lossy(&output.stdout);
-    let (_, rest) = out.split_once(MARK)?;
-    let (block, _) = rest.split_once(MARK)?;
-    block
-        .split('\0')
-        .filter_map(|var| var.split_once('='))
-        .find(|(name, _)| *name == "PATH")
-        .map(|(_, value)| value.to_owned())
+async fn login_path() -> Option<OsString> {
+    let mut command = Command::from(piron_process::login_env_command());
+    let output = tokio::time::timeout(SHELL_TIMEOUT, command.kill_on_drop(true).output())
+        .await
+        .ok()?
+        .ok()?;
+    piron_process::parse_login_env(&output.stdout)?
+        .into_iter()
+        .find_map(|(name, value)| (name == "PATH").then_some(value))
 }
 
 pub(crate) fn parse_version(stdout: &str) -> Option<String> {

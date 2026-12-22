@@ -358,13 +358,6 @@ impl State {
             }
         } else {
             self.load_tour_data();
-            if step == TourStep::Import
-                && self
-                    .settings_state()
-                    .is_some_and(|p| p.import.status.is_none() && !p.import.loading)
-            {
-                self.load_import_status();
-            }
         }
     }
 
@@ -406,10 +399,6 @@ impl State {
         }
     }
 
-    pub fn skip_setup(&mut self) {
-        self.finish_setup();
-    }
-
     pub fn pi_ready(&self) -> bool {
         self.engine_up
             || matches!(self.setup.status, Some(Status::Ready))
@@ -417,9 +406,7 @@ impl State {
     }
 
     pub(super) fn on_engine_up_for_setup(&mut self) {
-        if !matches!(self.setup.status, Some(Status::Ready)) {
-            self.setup.status = Some(Status::Ready);
-        }
+        self.setup.status = Some(Status::Ready);
         if matches!(self.setup.pi, PiState::Missing) {
             self.setup.pi = PiState::Unknown;
             if self.settings_page().is_some() {
@@ -465,11 +452,10 @@ impl State {
         let Some(page) = self.settings_state() else {
             return;
         };
-        let (settings, tools, accounts) = (
-            page.settings.is_none(),
-            page.tools.status.is_none(),
-            page.accounts.list.as_ref().is_none_or(Result::is_err),
-        );
+        let settings = page.settings.is_none();
+        let tools = page.tools.status.is_none();
+        let accounts = page.accounts.list.as_ref().is_none_or(Result::is_err);
+        let import = page.import.status.is_none();
         if settings {
             self.load_settings();
         }
@@ -488,11 +474,7 @@ impl State {
                 .tour
                 .as_ref()
                 .is_some_and(|t| t.step == TourStep::Import);
-        if on_import
-            && self
-                .settings_state()
-                .is_some_and(|p| p.import.status.is_none() && !p.import.loading)
-        {
+        if on_import && import {
             self.load_import_status();
         }
     }

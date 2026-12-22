@@ -7,7 +7,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, TextLi
 use super::disclosure::{Fate, error_row, is_open, thinking, worked};
 use super::single_line;
 use super::tools::{Step, tool_group};
-use crate::app::{Existing, PreparedText, State};
+use crate::app::{Existing, PreparedText, State, reveal_key};
 use crate::data::{Message, MessageStatus, Part, Role};
 use crate::labels::ToolCall;
 use crate::view::{breaks, changes, code, composer, icons, theme};
@@ -164,7 +164,7 @@ pub(super) fn assistant(
                 page,
                 k,
                 style,
-                &format!("{}#{i}", m.id),
+                &reveal_key(&m.id, i),
                 text,
                 streaming && i == last,
                 false,
@@ -178,7 +178,7 @@ pub(super) fn assistant(
                         hint: page.messages().last().is_some_and(|l| l.id == m.id),
                     },
                 };
-                vec![error_row(page, k, &format!("{}#{i}", m.id), error, fate)]
+                vec![error_row(page, k, &reveal_key(&m.id, i), error, fate)]
             }
             Piece::Part(_, Part::Note { text }) => vec![note(k, text)],
             Piece::Part(..) => Vec::new(),
@@ -188,7 +188,7 @@ pub(super) fn assistant(
                     Step::Thought(i, text) => Some(thinking(
                         page,
                         k,
-                        &format!("{}#{i}", m.id),
+                        &reveal_key(&m.id, *i),
                         text,
                         streaming && *i == last,
                     )),
@@ -196,7 +196,7 @@ pub(super) fn assistant(
                 })
                 .collect(),
             Piece::Work(i, steps) => {
-                let key = format!("{}#{i}", m.id);
+                let key = reveal_key(&m.id, i);
                 let live = streaming.then_some(last);
                 let open = streaming && expanded && n == tail;
                 vec![tool_group(page, k, &key, &steps, live, open)]

@@ -250,32 +250,27 @@ impl State {
 
     pub fn save_review_comment(&mut self) {
         let next_id = self.next_comment + 1;
-        let mut used_next = false;
         let Some(page) = self.chat_mut() else { return };
         let Some(draft) = page.comment_draft.take() else {
             return;
         };
         let body = draft.field.text.trim().to_owned();
-        if !body.is_empty() {
-            if let Some(editing_id) = draft.editing_id {
-                if let Some(existing) = page.review_comments.iter_mut().find(|c| c.id == editing_id)
-                {
-                    existing.body = body;
-                }
-            } else {
-                used_next = true;
-                page.review_comments.push(ReviewComment {
-                    id: next_id,
-                    path: draft.path,
-                    start: draft.start,
-                    end: draft.end,
-                    anchor_line: draft.anchor_line,
-                    snippet: draft.snippet,
-                    body,
-                });
+        if body.is_empty() {
+            // Saving nothing just closes the editor.
+        } else if let Some(id) = draft.editing_id {
+            if let Some(comment) = page.review_comments.iter_mut().find(|c| c.id == id) {
+                comment.body = body;
             }
-        }
-        if used_next {
+        } else {
+            page.review_comments.push(ReviewComment {
+                id: next_id,
+                path: draft.path,
+                start: draft.start,
+                end: draft.end,
+                anchor_line: draft.anchor_line,
+                snippet: draft.snippet,
+                body,
+            });
             self.next_comment = next_id;
         }
         self.sync_diff_annotations();

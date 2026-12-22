@@ -180,11 +180,11 @@ pub fn error_summary(raw: &str) -> String {
             status => format!("{status}: {message}"),
         })
     });
-    line.as_deref()
-        .unwrap_or(raw)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    single_line(line.as_deref().unwrap_or(raw))
+}
+
+pub fn single_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A missing, wrong, or expired credential, as pi and the provider SDKs word it. Sending again
@@ -210,7 +210,7 @@ pub fn is_auth_error(raw: &str) -> bool {
         .any(|phrase| raw.contains(phrase))
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -221,7 +221,7 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
             .chain(tool.calls.iter().map(ToolCall::from))
     });
     let mut edited: Vec<&str> = Vec::new();
-    let (
+    let [
         mut commands,
         mut jobs,
         mut reads,
@@ -231,7 +231,7 @@ pub fn tool_summary(tools: &[ToolCall]) -> String {
         mut other,
         mut failed,
         mut cancelled,
-    ) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+    ] = [0; 9];
     for t in calls {
         if t.state == ToolState::Cancelled {
             cancelled += 1;

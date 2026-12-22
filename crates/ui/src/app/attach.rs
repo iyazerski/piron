@@ -6,9 +6,10 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use rune::{ClipboardContent, Image, TextEdit, Tx};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{ChatPage, Page, State};
+use crate::client::Client;
 use crate::data::{ChatImage, Role};
 use crate::markup;
 
@@ -185,11 +186,8 @@ impl State {
             let args = json!({"chat": id, "message": message, "index": index});
             self.api.run(
                 move |client| async move {
-                    let answer = client.call("chat_image", args).await?;
-                    let image: ChatImage = serde_json::from_value(answer)
-                        .map_err(|e| format!("unexpected chat_image answer: {e}"))?;
+                    let (_, bytes) = chat_image(client, args).await?;
                     tokio::task::spawn_blocking(move || {
-                        let bytes = BASE64.decode(&image.data).map_err(|e| e.to_string())?;
                         let decoded = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
                         Ok(thumbnail(&decoded))
                     })
@@ -216,11 +214,8 @@ impl State {
         let args = json!({"chat": chat.id, "message": message, "index": index});
         self.api.run(
             move |client| async move {
-                let answer = client.call("chat_image", args).await?;
-                let image: ChatImage = serde_json::from_value(answer)
-                    .map_err(|e| format!("unexpected chat_image answer: {e}"))?;
-                let bytes = BASE64.decode(&image.data).map_err(|e| e.to_string())?;
-                let ext = match image.mime_type.as_str() {
+                let (mime_type, bytes) = chat_image(client, args).await?;
+                let ext = match mime_type.as_str() {
                     "image/jpeg" => "jpg",
                     "image/gif" => "gif",
                     "image/webp" => "webp",
@@ -238,6 +233,14 @@ impl State {
             },
         );
     }
+}
+
+async fn chat_image(client: Client, args: Value) -> Result<(String, Vec<u8>), String> {
+    let answer = client.call("chat_image", args).await?;
+    let image: ChatImage =
+        serde_json::from_value(answer).map_err(|e| format!("unexpected chat_image answer: {e}"))?;
+    let bytes = BASE64.decode(&image.data).map_err(|e| e.to_string())?;
+    Ok((image.mime_type, bytes))
 }
 
 fn prepare(source: Source) -> Result<(Payload, RgbaImage), String> {
@@ -355,9 +358,7 @@ impl ChatPage {
     }
 }
 
-pub fn ready(
-    page: &ChatPage,
-) -> Result<(Option<serde_json::Value>, Vec<Option<Image>>), &'static str> {
+pub fn ready(page: &ChatPage) -> Result<(Option<Value>, Vec<Option<Image>>), &'static str> {
     let mut payloads = Vec::with_capacity(page.attached.len());
     let mut thumbs = Vec::with_capacity(page.attached.len());
     for a in &page.attached {

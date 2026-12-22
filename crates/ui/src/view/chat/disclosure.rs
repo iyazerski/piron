@@ -238,11 +238,7 @@ pub(super) fn thinking(page: &Existing, k: &Kit, key: &str, text_in: &str, live:
                 .transition(disclosure_fade(k))
                 .child(
                     text(text_in.trim().to_owned())
-                        .font(TextStyle {
-                            size: TOOL_TEXT,
-                            line_height: 18.0,
-                            ..k.ty.ui
-                        })
+                        .font(rail_text(k))
                         .color(k.c.text_faint)
                         .wrap()
                         .selectable(true),

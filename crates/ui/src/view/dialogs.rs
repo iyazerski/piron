@@ -2,6 +2,7 @@ use rune::{El, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput};
 
 use crate::app::{ChangeTarget, ChatDialog, State};
+use crate::labels::{plural, single_line};
 
 pub fn chat_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
     let Some(dialog) = &s.chat_dialog else {
@@ -51,10 +52,7 @@ pub fn chat_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
                 ))
         }
         ChatDialog::UndoChanges { target, files, .. } => {
-            let file_label = match files {
-                1 => "1 file".to_owned(),
-                n => format!("{n} files"),
-            };
+            let file_label = plural(*files, "file", "files");
             let title = match target {
                 ChangeTarget::Turn(_) => "Undo this turn's changes?",
                 ChangeTarget::Chat => "Undo this chat's changes?",
@@ -91,7 +89,7 @@ pub fn chat_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
 
 fn short(title: &str) -> String {
     const MAX: usize = 80;
-    let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = single_line(title);
     match line.char_indices().nth(MAX) {
         Some((at, _)) => format!("{}…", line[..at].trim_end()),
         None => line,

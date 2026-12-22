@@ -5,11 +5,10 @@ use rune_kit::markdown::MarkdownStyle;
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, TextLink};
 
 use super::disclosure::{Fate, error_row, is_open, thinking, worked};
-use super::single_line;
 use super::tools::{Step, tool_group};
 use crate::app::{Existing, PreparedText, State, reveal_key};
 use crate::data::{Message, MessageStatus, Part, Role};
-use crate::labels::ToolCall;
+use crate::labels::{ToolCall, single_line};
 use crate::view::{breaks, changes, code, composer, icons, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

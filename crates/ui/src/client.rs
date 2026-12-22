@@ -304,17 +304,6 @@ async fn run(
                 state.send_replace(EngineState::Down);
             }
         }
-        if let Some(rx) = &mut start_rx {
-            match rx.try_recv() {
-                Ok(true) => start_rx = None,
-                Ok(false) | Err(oneshot::error::TryRecvError::Closed) => {
-                    start_rx = None;
-                    starting_until = None;
-                    state.send_replace(EngineState::Down);
-                }
-                Err(oneshot::error::TryRecvError::Empty) => {}
-            }
-        }
         if starting_until.is_some_and(|until| Instant::now() >= until) {
             starting_until = None;
             state.send_replace(EngineState::Down);

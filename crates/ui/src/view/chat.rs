@@ -421,7 +421,3 @@ fn hero(draft: &Draft, window: Window, k: &Kit, layer: &mut Vec<El>) -> El {
         )
         .child(super::project::picker(draft, name, font, k, layer).shrink())
 }
-
-fn single_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}

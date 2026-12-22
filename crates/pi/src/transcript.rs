@@ -282,28 +282,23 @@ impl Transcripts {
     }
 
     fn scan(&mut self, path: &Path) -> Result<&mut Scan> {
-        if let Some(at) = self.files.iter().position(|(p, _)| p == path) {
-            let last = self.files.len() - 1;
-            if at != last {
-                self.files[at..].rotate_left(1);
+        let scan = match self.files.iter().position(|(p, _)| p == path) {
+            Some(at) => {
+                let (_, mut scan) = self.files.remove(at);
+                if scan.update(path)? {
+                    scan
+                } else {
+                    Scan::read(path)?
+                }
             }
-            let result = match self.files[last].1.update(path) {
-                Ok(true) => Ok(()),
-                Ok(false) => Scan::read(path).map(|scan| self.files[last].1 = scan),
-                Err(e) => Err(e),
-            };
-            if let Err(e) = result {
-                self.files.pop();
-                return Err(e);
-            }
-            return Ok(&mut self.files[last].1);
-        }
+            None => Scan::read(path)?,
+        };
         if self.files.len() == MAX_FILES {
             self.files.remove(0);
         }
-        let scan = Scan::read(path)?;
-        self.files.push((path.to_owned(), scan));
-        Ok(&mut self.files.last_mut().expect("just pushed").1)
+        // The most recently used file goes last, so the first is the one to drop.
+        let (_, scan) = self.files.push_mut((path.to_owned(), scan));
+        Ok(scan)
     }
 }
 
@@ -329,13 +324,7 @@ struct Scan {
 struct Branch {
     chain: Vec<usize>,
     written: FxHashSet<Stamp>,
-    groups: Vec<Vec<usize>>,
-    /// Maps a group's first file-entry index to its position in `groups` for O(1) `Window::From`.
-    group_starts: FxHashMap<usize, usize>,
-    in_turn: bool,
-    /// True when the last non-hidden file entry is a Compaction preceded by an open turn:
-    /// it starts a standalone group in the file alone, but joins that turn if followed by Turn.
-    tail_compaction: bool,
+    groups: Groups<usize>,
 }
 
 impl Branch {
@@ -344,65 +333,66 @@ impl Branch {
         if let Some(stamp) = &meta.stamp {
             self.written.insert(stamp.clone());
         }
-        match meta.kind {
-            Kind::Hidden => {}
-            Kind::Starts => {
-                self.group_starts.insert(index, self.groups.len());
-                self.groups.push(vec![index]);
-                self.in_turn = false;
-                self.tail_compaction = false;
-            }
-            Kind::Compaction => {
-                self.group_starts.insert(index, self.groups.len());
-                self.groups.push(vec![index]);
-                self.tail_compaction = self.in_turn;
-                self.in_turn = false;
-            }
-            Kind::Turn => {
-                if self.tail_compaction {
-                    let compaction = self
-                        .groups
-                        .pop()
-                        .expect("tail_compaction implies a trailing compaction group");
-                    if let Some(&first) = compaction.first() {
-                        self.group_starts.remove(&first);
-                    }
-                    let turn = self
-                        .groups
-                        .last_mut()
-                        .expect("tail_compaction implies a preceding turn group");
-                    turn.extend(compaction);
-                    turn.push(index);
-                } else if self.in_turn {
-                    self.groups
-                        .last_mut()
-                        .expect("in_turn implies an open turn group")
-                        .push(index);
-                } else {
-                    self.group_starts.insert(index, self.groups.len());
-                    self.groups.push(vec![index]);
-                }
-                self.in_turn = true;
-                self.tail_compaction = false;
-            }
-        }
+        self.groups.push(index, meta.kind);
     }
 
     fn rebuild(&mut self, entries: &[Meta]) {
-        self.chain.clear();
-        self.written.clear();
-        self.groups.clear();
-        self.group_starts.clear();
-        self.in_turn = false;
-        self.tail_compaction = false;
-        let mut chain = Vec::new();
-        let mut at = entries.len().checked_sub(1);
-        while let Some(i) = at {
-            chain.push(i);
-            at = entries[i].parent;
-        }
-        for i in chain.into_iter().rev() {
+        *self = Self::default();
+        let last = entries.len().checked_sub(1);
+        let mut chain: Vec<usize> = std::iter::successors(last, |&i| entries[i].parent).collect();
+        chain.reverse();
+        for i in chain {
             self.push(i, &entries[i]);
+        }
+    }
+}
+
+/// Entries grouped into the messages they show as: a turn runs through the next prompt,
+/// and a compaction stays inside its turn only if the agent works on after it.
+#[derive(Debug)]
+struct Groups<T> {
+    list: Vec<Vec<T>>,
+    in_turn: bool,
+    /// The last group is a compaction that joins the turn before it if more work follows.
+    tail_compaction: bool,
+}
+
+impl<T> Default for Groups<T> {
+    fn default() -> Self {
+        Self {
+            list: Vec::new(),
+            in_turn: false,
+            tail_compaction: false,
+        }
+    }
+}
+
+impl<T> Groups<T> {
+    fn push(&mut self, item: T, kind: Kind) {
+        match kind {
+            Kind::Hidden => return,
+            Kind::Turn if self.in_turn || self.tail_compaction => {
+                let compaction = if self.tail_compaction {
+                    self.list.pop()
+                } else {
+                    None
+                };
+                let turn = self.list.last_mut().expect("the open turn has a group");
+                turn.extend(compaction.into_iter().flatten());
+                turn.push(item);
+            }
+            _ => self.list.push(vec![item]),
+        }
+        self.tail_compaction = kind == Kind::Compaction && self.in_turn;
+        self.in_turn = kind == Kind::Turn;
+    }
+
+    /// How many groups at the end the next items can still change.
+    fn open(&self) -> usize {
+        if self.tail_compaction {
+            2
+        } else {
+            usize::from(self.in_turn)
         }
     }
 }
@@ -463,8 +453,16 @@ impl Stamp {
     fn custom(kind: &str, content: &Value) -> Self {
         // Pi gives the saved custom entry a new timestamp. Keep a fingerprint,
         // not a second copy of its content, to match it against the live event.
+        // The live event has no image bytes, so only text and block kinds count.
         let mut hash = DefaultHasher::new();
-        content.hash(&mut hash);
+        match content.as_array() {
+            Some(blocks) => {
+                for block in blocks {
+                    (&block["type"], &block["text"]).hash(&mut hash);
+                }
+            }
+            None => content.hash(&mut hash),
+        }
         Self::Custom {
             kind: kind.into(),
             content: hash.finish(),
@@ -564,30 +562,13 @@ impl Scan {
             };
             let kind = line.kind();
             let stamp = line.stamp();
-            let failed = line.message.as_ref().is_some_and(|m| m.is_error);
-            let calls = line.message.as_ref().map_or_else(Vec::new, |m| {
-                let details = m
-                    .details
-                    .filter(|_| m.tool_name.as_deref() == Some("codemode"))
-                    .and_then(|raw| serde_json::from_str(raw.get()).ok());
-                nested::recorded(m.nested_calls.as_ref(), details.as_ref())
-            });
-            let script_error = line
-                .message
-                .as_ref()
-                .filter(|m| {
-                    failed && calls.is_empty() && m.tool_name.as_deref() == Some("codemode")
-                })
-                .and_then(|m| m.content)
-                .and_then(|raw| serde_json::from_str(raw.get()).ok())
-                .and_then(|content| script_error(&content))
-                .map(String::into_boxed_str);
-            let pull_requests = line
-                .message
-                .as_ref()
-                .filter(|m| m.role == "assistant" && m.stop_reason.as_deref() == Some("stop"))
-                .and_then(|m| m.content)
-                .map_or_else(Vec::new, details::pull_requests);
+            let message = line.message.as_ref();
+            let failed = message.is_some_and(|m| m.is_error);
+            let calls = message.map_or_else(Vec::new, Head::calls);
+            let script_error = message
+                .filter(|_| failed && calls.is_empty())
+                .and_then(Head::script_error);
+            let pull_requests = message.map_or_else(Vec::new, Head::pull_requests);
             let Some(id) = line.id.map(Cow::into_owned) else {
                 continue;
             };
@@ -637,45 +618,40 @@ impl Scan {
         let streaming = streaming.map(|_| live.len() - 1);
 
         let has_visible_live = live.iter().any(|m| message_kind(m) != Kind::Hidden);
-        let (prefix_len, tail_groups) = if !has_visible_live {
-            (self.branch.groups.len(), Vec::new())
-        } else {
-            let regroup = if self.branch.tail_compaction {
-                2
-            } else if self.branch.in_turn {
-                1
-            } else {
-                0
-            };
-            let prefix_len = self.branch.groups.len().saturating_sub(regroup);
-            let file_tail = self.branch.groups[prefix_len..]
-                .iter()
-                .flatten()
-                .map(|&i| (Item::File(i), self.entries[i].kind));
-            let live_items = live
-                .iter()
-                .enumerate()
-                .map(|(i, m)| (Item::Live(i), message_kind(m)));
-            (prefix_len, group(file_tail.chain(live_items)))
-        };
+        let groups = &self.branch.groups;
+        let open = if has_visible_live { groups.open() } else { 0 };
+        let (settled, open) = groups.list.split_at(groups.list.len() - open);
 
-        let total = prefix_len + tail_groups.len();
+        // Live messages can join the file's last groups, so regroup only those.
+        let mut ahead = Groups {
+            list: open
+                .iter()
+                .map(|span| span.iter().copied().map(Item::File).collect())
+                .collect(),
+            in_turn: groups.in_turn,
+            tail_compaction: groups.tail_compaction,
+        };
+        if has_visible_live {
+            for (i, message) in live.iter().enumerate() {
+                ahead.push(Item::Live(i), message_kind(message));
+            }
+        }
+
+        let total = settled.len() + ahead.list.len();
         let latest = |n: usize| total.saturating_sub(n);
         let skip = match window {
             Window::Latest(n) => latest(*n),
             Window::From { id, earlier } => {
-                let in_prefix = self
-                    .by_id
-                    .get(id)
-                    .and_then(|entry| self.branch.group_starts.get(entry).copied())
-                    .filter(|&at| at < prefix_len);
-                let found = in_prefix.or_else(|| {
-                    tail_groups
-                        .iter()
-                        .position(|span| {
-                            matches!(span.first(), Some(Item::File(i)) if self.entries[*i].id == *id)
+                let found = self.by_id.get(id).and_then(|entry| {
+                    // Parents come first in the file, so groups are in entry order.
+                    settled
+                        .binary_search_by_key(entry, |span| span[0])
+                        .ok()
+                        .or_else(|| {
+                            let start = Item::File(*entry);
+                            let at = ahead.list.iter().position(|span| span[0] == start)?;
+                            Some(settled.len() + at)
                         })
-                        .map(|at| prefix_len + at)
                 });
                 found.map_or_else(|| latest(LATEST), |at| at.saturating_sub(*earlier))
             }
@@ -684,21 +660,15 @@ impl Scan {
         let mut reader = None;
         let mut buf = Vec::new();
         let mut messages = Vec::with_capacity(total - skip);
-        for span in &self.branch.groups[skip.min(prefix_len)..prefix_len] {
-            let whole = span.first().copied().zip(span.last().copied());
-            if let Some(message) =
-                render_cached(&mut self.rendered, &mut self.clock, whole, || {
-                    let mut pieces = Vec::with_capacity(span.len());
-                    for &i in span {
-                        pieces.extend(read_piece(&self.entries, &mut reader, &mut buf, path, i)?);
-                    }
-                    Ok(pieces)
-                })?
-            {
-                messages.push(message);
-            }
-        }
-        for span in &tail_groups[skip.saturating_sub(prefix_len)..] {
+        let settled_spans = settled[skip.min(settled.len())..]
+            .iter()
+            .map(|span| span.iter().copied().map(Item::File).collect());
+        let ahead_spans = ahead
+            .list
+            .into_iter()
+            .skip(skip.saturating_sub(settled.len()));
+        for span in settled_spans.chain(ahead_spans) {
+            let span: Vec<Item> = span;
             let whole = match (span.first(), span.last()) {
                 (Some(Item::File(first)), Some(Item::File(last))) => Some((*first, *last)),
                 _ => None,
@@ -707,7 +677,7 @@ impl Scan {
                 render_cached(&mut self.rendered, &mut self.clock, whole, || {
                     let mut pieces = Vec::with_capacity(span.len());
                     for item in span {
-                        let piece = match *item {
+                        let piece = match item {
                             Item::File(i) => {
                                 read_piece(&self.entries, &mut reader, &mut buf, path, i)?
                             }
@@ -848,29 +818,6 @@ fn read_entry_bytes(
     Ok(())
 }
 
-/// Group assistant work through the next prompt; keep a continued compaction inside its turn.
-fn group(items: impl Iterator<Item = (Item, Kind)>) -> Vec<Vec<Item>> {
-    let mut groups: Vec<Vec<Item>> = Vec::new();
-    let mut in_turn = false;
-    let mut items = items.filter(|(_, kind)| *kind != Kind::Hidden).peekable();
-    while let Some((item, kind)) = items.next() {
-        let joins = match kind {
-            Kind::Turn => in_turn,
-            Kind::Compaction => in_turn && matches!(items.peek(), Some((_, Kind::Turn))),
-            Kind::Starts | Kind::Hidden => false,
-        };
-        if !joins {
-            groups.push(Vec::new());
-        }
-        in_turn = kind == Kind::Turn || joins;
-        groups
-            .last_mut()
-            .expect("a group was just pushed")
-            .push(item);
-    }
-    groups
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Line<'a> {
@@ -911,6 +858,33 @@ struct Head<'a> {
     stop_reason: Option<Cow<'a, str>>,
     #[serde(borrow)]
     content: Option<&'a serde_json::value::RawValue>,
+}
+
+impl Head<'_> {
+    fn is_codemode(&self) -> bool {
+        self.tool_name.as_deref() == Some("codemode")
+    }
+
+    fn calls(&self) -> Vec<NestedCall> {
+        let details = self
+            .details
+            .filter(|_| self.is_codemode())
+            .and_then(|raw| serde_json::from_str(raw.get()).ok());
+        nested::recorded(self.nested_calls.as_ref(), details.as_ref())
+    }
+
+    fn script_error(&self) -> Option<Box<str>> {
+        let raw = self.content.filter(|_| self.is_codemode())?;
+        let content = serde_json::from_str(raw.get()).ok()?;
+        script_error(&content).map(String::into_boxed_str)
+    }
+
+    /// Only a final answer's links count, not ones seen while working.
+    fn pull_requests(&self) -> Vec<PullRequest> {
+        self.content
+            .filter(|_| self.role == "assistant" && self.stop_reason.as_deref() == Some("stop"))
+            .map_or_else(Vec::new, details::pull_requests)
+    }
 }
 
 impl Line<'_> {

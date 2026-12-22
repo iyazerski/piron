@@ -220,40 +220,12 @@ fn take_json<'a, T: Deserialize<'a>>(s: &'a str) -> Option<(T, &'a str)> {
     Some((value, &s[stream.byte_offset()..]))
 }
 
-fn take_truncated_json_string(s: &str) -> Option<String> {
-    let content = s.strip_prefix('"')?;
-    let mut out = String::with_capacity(content.len());
-    let mut chars = content.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
+/// The text of a JSON string cut before its closing quote, less any escape the cut broke.
+fn take_truncated_json_string(mut s: &str) -> Option<String> {
+    loop {
+        if let Ok(text) = serde_json::from_str::<String>(&format!("{s}\"")) {
+            return (!text.is_empty()).then_some(text);
         }
-        let Some(esc) = chars.next() else {
-            break;
-        };
-        match esc {
-            '"' | '\\' | '/' => out.push(esc),
-            'n' | 'r' | 't' => out.push(' '),
-            'b' => out.push('\u{0008}'),
-            'f' => out.push('\u{000C}'),
-            'u' => {
-                let mut hex = String::with_capacity(4);
-                for _ in 0..4 {
-                    match chars.next() {
-                        Some(h) if h.is_ascii_hexdigit() => hex.push(h),
-                        _ => {
-                            hex.clear();
-                            break;
-                        }
-                    }
-                }
-                if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                    out.push(ch);
-                }
-            }
-            other => out.push(other),
-        }
+        s = &s[..s.rfind('\\')?];
     }
-    (!out.is_empty()).then_some(out)
 }

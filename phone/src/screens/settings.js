@@ -46,24 +46,15 @@ export function installBanner() {
       localStorage.setItem(INSTALL_DISMISSED, "1");
       render();
     } }, icon("close"));
-    if (installPrompt) {
-      el.replaceChildren(
-        h("img", { src: "/icon-192.png", alt: "" }),
-        h("div", { class: "copy" },
-          h("div", { class: "title" }, "Install Piron app"),
-          h("div", { class: "sub" }, "Open from your home screen without browser tabs.")),
-        h("button", { class: "btn solid", onclick: async () => { haptic(8); await promptInstall(); render(); } }, "Install"),
-        dismiss,
-      );
-    } else {
-      el.replaceChildren(
-        h("img", { src: "/icon-192.png", alt: "" }),
-        h("div", { class: "copy" },
-          h("div", { class: "title" }, "Add Piron to Home Screen"),
-          h("div", { class: "sub" }, "Tap Share, then Add to Home Screen for full-screen mode and notifications.")),
-        dismiss,
-      );
-    }
+    const [title, sub] = installPrompt
+      ? ["Install Piron app", "Open from your home screen without browser tabs."]
+      : ["Add Piron to Home Screen", "Tap Share, then Add to Home Screen for full-screen mode and notifications."];
+    el.replaceChildren(
+      h("img", { src: "/icon-192.png", alt: "" }),
+      h("div", { class: "copy" }, h("div", { class: "title" }, title), h("div", { class: "sub" }, sub)),
+      installPrompt ? h("button", { class: "btn solid", onclick: async () => { haptic(8); await promptInstall(); render(); } }, "Install") : "",
+      dismiss,
+    );
   };
   installListeners.add(render);
   render();

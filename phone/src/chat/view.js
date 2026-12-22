@@ -102,20 +102,21 @@ export function chatView(machine, id, fromList) {
 
   async function send({ text, images, parts }) {
     const bubble = userBubble({ parts }, true);
-    pending.push({ text, el: bubble });
+    const item = { text, el: bubble };
+    pending.push(item);
     msgs.insertBefore(bubble, working);
     toBottom(true);
+    const forget = () => {
+      bubble.remove();
+      pending = pending.filter(p => p !== item);
+    };
     try {
       const sent = await api("send_message", images.length ? { text, images } : { text });
-      for (const item of pending) if (item.el === bubble) item.text = sent.text;
-      if (sent.delivery === "queued" || sent.delivery === "handled") {
-        bubble.remove();
-        pending = pending.filter(p => p.el !== bubble);
-      }
+      item.text = sent.text;
+      if (sent.delivery === "queued" || sent.delivery === "handled") forget();
       feed.now();
     } catch (e) {
-      bubble.remove();
-      pending = pending.filter(p => p.el !== bubble);
+      forget();
       throw e;
     }
   }
@@ -205,7 +206,7 @@ export function chatView(machine, id, fromList) {
     const anchor = keepAnchor ? scroll.scrollHeight - scroll.scrollTop : null;
     const firstPaint = !rendered.size;
     const nodes = [];
-    const last = read.messages[read.messages.length - 1];
+    const last = read.messages.at(-1);
     let startedAt = null;
     for (const m of read.messages) {
       if (m.role === "system") continue;
@@ -254,10 +255,10 @@ export function chatView(machine, id, fromList) {
   }
 
   function drawWorking() {
-    const last = read?.messages[read.messages.length - 1];
+    const last = read.messages.at(-1);
     const quiet = !last || last.role === "user"
       || !last.parts.some(p => p.kind === "text" || (p.kind === "tool" && p.state === "running"));
-    const { retry, compacting } = read?.run || {};
+    const { retry, compacting } = read.run || {};
     working.classList.toggle("hide", !(isWorking() && (quiet || retry || compacting)));
     if (retry) {
       const left = retry.at ? Math.max(0, Math.round((Date.parse(retry.at) - Date.now()) / 1000)) : 0;
@@ -570,6 +571,8 @@ export function chatView(machine, id, fromList) {
     older.disabled = true;
     try {
       const view = await api("chat_view", { from: first, earlier: 40 });
+      // The feed started over meanwhile, so these no longer join up.
+      if (read.messages[0]?.id !== first) return;
       const at = view.read.messages.findIndex(m => m.id === first);
       before = [...view.read.messages.slice(0, Math.max(0, at)), ...before];
       beforeChanges = [...view.read.turnChanges, ...beforeChanges];

@@ -8,11 +8,17 @@ export const textOf = m => m.parts.filter(p => p.kind === "text").map(p => p.tex
 // can't open: its label stays, and the image chips open the images.
 const MAC_LINK = /\[([^\]]+)\]\((?:<\/[^>]*>|\/[^)\s]*)\)/g;
 
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export const changesLink = (href, { files, additions, deletions }) => h("a", { class: "turn-changes", href },
+  icon("diff"), h("span", {}, plural(files, "file")),
+  h("span", { class: "plus" }, `+${additions}`), h("span", { class: "minus" }, `−${deletions}`), icon("chevRight", "chev"));
+
 function grouped(parts) {
   const out = [];
   parts.forEach((p, at) => {
     if (p.kind === "thinking") return;
-    const last = out[out.length - 1];
+    const last = out.at(-1);
     if (p.kind === "tool" && last?.kind === "tools") last.tools.push(p);
     else out.push(p.kind === "tool" ? { kind: "tools", tools: [p], at } : p);
   });
@@ -26,9 +32,7 @@ export function messageRenderer({ chatUrl, openImage, isWorking }) {
     const sig = `${c.files}|${c.additions}|${c.deletions}`;
     let kept = changeButtons.get(c.turn);
     if (!kept || kept.sig !== sig) {
-      kept = { sig, node: h("a", { class: "turn-changes", href: `${chatUrl}/changes/${encodeURIComponent(c.turn)}` },
-        icon("diff"), h("span", {}, plural(c.files, "file", "files")),
-        h("span", { class: "plus" }, `+${c.additions}`), h("span", { class: "minus" }, `−${c.deletions}`), icon("chevRight", "chev")) };
+      kept = { sig, node: changesLink(`${chatUrl}/changes/${encodeURIComponent(c.turn)}`, c) };
       changeButtons.set(c.turn, kept);
     }
     return kept.node;
@@ -106,11 +110,10 @@ export function fileIcon(path) {
 
 const fileBadge = path => h("span", { class: "badge" }, h("span", { class: "well" }, fileIcon(path)), h("span", { class: "name" }, baseName(path)));
 
-export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function toolSummary(tools) {
   const scripts = tools.filter(t => t.name === "codemode").length;
   tools = tools.flatMap(t => t.calls?.length ? t.calls : t.name === "codemode" ? [] : [t]);
-  if (!tools.length && scripts) return `Ran ${plural(scripts, "script", "scripts")}`;
+  if (!tools.length && scripts) return `Ran ${plural(scripts, "script")}`;
   let commands = 0, jobs = 0, reads = 0, searches = 0, fetches = 0, todos = 0, other = 0, failed = 0, cancelled = 0;
   const edited = new Set();
   for (const t of tools) {
@@ -126,14 +129,14 @@ function toolSummary(tools) {
     else other++;
   }
   const parts = [];
-  if (commands) parts.push(`ran ${plural(commands, "command", "commands")}`);
-  if (edited.size) parts.push(`edited ${plural(edited.size, "file", "files")}`);
-  if (reads) parts.push(`read ${plural(reads, "file", "files")}`);
-  if (searches) parts.push(`searched ${plural(searches, "time", "times")}`);
-  if (fetches) parts.push(`fetched ${plural(fetches, "page", "pages")}`);
-  if (jobs) parts.push(plural(jobs, "background job action", "background job actions"));
+  if (commands) parts.push(`ran ${plural(commands, "command")}`);
+  if (edited.size) parts.push(`edited ${plural(edited.size, "file")}`);
+  if (reads) parts.push(`read ${plural(reads, "file")}`);
+  if (searches) parts.push(`searched ${plural(searches, "time")}`);
+  if (fetches) parts.push(`fetched ${plural(fetches, "page")}`);
+  if (jobs) parts.push(plural(jobs, "background job action"));
   if (todos) parts.push("updated todos");
-  if (other) parts.push(`called ${plural(other, "tool", "tools")}`);
+  if (other) parts.push(`called ${plural(other, "tool")}`);
   if (failed) parts.push(`${failed} failed`);
   if (cancelled) parts.push(`${cancelled} cancelled`);
   const s = parts.join(" · ");
@@ -142,7 +145,7 @@ function toolSummary(tools) {
 
 function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
   const block = h("div", { class: `tools${open ? " open" : ""}` });
-  const head = h("button", { onclick: () => { block.classList.toggle("open"); onToggle(block.classList.contains("open")); haptic(4); } },
+  const head = h("button", { onclick: () => { onToggle(block.classList.toggle("open")); haptic(4); } },
     icon("chevDown", "chev"), h("span", { class: "sum" }, toolSummary(tools)));
   const toolRow = t => {
     const [verb, iconName] = TOOL_VIEW[t.name] || ["Tool", "tool"];
@@ -161,8 +164,7 @@ function toolGroup(tools, open, onToggle, isOpen, toggleCall) {
     const label = t.name === "codemode" ? "Codemode" : t.name;
     const preview = script && !/\b(?:define|use)\s*\(/.test(t.subject) && t.subject?.replace(/\s+/g, " ");
     const head = h("button", { class: `item ${STATE_CLASS[t.state] || ""}`, onclick: () => {
-      nested.classList.toggle("open");
-      toggleCall(key, nested.classList.contains("open"));
+      toggleCall(key, nested.classList.toggle("open"));
       haptic(4);
     } }, h("span", { class: "lead" }, t.state === "running" ? glyph("pulse") : icon("tool")),
     h("span", { class: "verb" }, label),
@@ -190,7 +192,7 @@ function workedFor(ms) {
 
 function workedFold(ms, blocks, open, onToggle, changes) {
   const fold = h("div", { class: `worked${open ? " open" : ""}` });
-  const head = h("button", { onclick: () => { fold.classList.toggle("open"); onToggle(fold.classList.contains("open")); haptic(4); } },
+  const head = h("button", { onclick: () => { onToggle(fold.classList.toggle("open")); haptic(4); } },
     h("span", {}, ms > 0 ? `Worked for ${workedFor(ms)}` : "Worked"), icon("chevDown", "chev"));
   fold.append(h("div", { class: "work-head" }, head, changes), h("div", { class: "body" }, ...blocks));
   return fold;

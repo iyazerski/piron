@@ -15,12 +15,13 @@ export function route() {
   const parts = hash.split("/").map(safeDecode);
   const previous = current;
   let view;
+  const fromPage = ["changes", "details"].includes(previous?.kind);
   const fromList = previous?.kind === "list" || (previous?.kind === "new" && previous.fromList);
   if (parts[1] === "pair") view = pairView(parts[2], parts[3]);
   else if (parts[1] === "new") view = chatView(null, null, fromList);
   else if (parts[1] === "m" && parts[3] === "chat" && parts[5] === "details") view = detailsView(parts[2], parts[4], !!previous, previous?.fromList ?? previous?.chatFromList);
   else if (parts[1] === "m" && parts[3] === "chat" && parts[5] === "changes") view = changesView(parts[2], parts[4], parts[6], !!previous, previous?.fromList ?? previous?.chatFromList);
-  else if (parts[1] === "m" && parts[3] === "chat") view = chatView(parts[2], parts[4], ["changes", "details"].includes(previous?.kind) ? previous.chatFromList : fromList);
+  else if (parts[1] === "m" && parts[3] === "chat") view = chatView(parts[2], parts[4], fromPage ? previous.chatFromList : fromList);
   else view = listView();
   current = view;
   if (previous) {
@@ -28,13 +29,13 @@ export function route() {
     previous.el.classList.add("leave");
     setTimeout(() => previous.el.remove(), 220);
     view.el.classList.add("enter");
-    if (view.kind === "list" || (view.kind === "chat" && ["changes", "details"].includes(previous.kind))) view.el.classList.add("back");
+    if (view.kind === "list" || (view.kind === "chat" && fromPage)) view.el.classList.add("back");
   }
   $("#app").append(view.el);
   view.mounted?.();
 }
 window.addEventListener("hashchange", route);
-  // Chrome may stop blurring behind glass while a completed entry animation is retained.
+// Chrome may stop blurring behind glass while a completed entry animation is retained.
 document.addEventListener("animationend", ({ target: el }) => {
   if (el.classList.contains("out") || el.classList.contains("leave")) return;
   if (el.classList.contains("enter")) el.classList.remove("enter", "back");

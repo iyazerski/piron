@@ -1,15 +1,12 @@
 .question { border: 1px solid var(--hairline); background: var(--elevated); border-radius: 20px; padding: 16px; }
 .question .head { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); margin-bottom: 4px; }
-.question .head .i { width: 16px; height: 16px; }
 .question .q { font-weight: 600; margin: 4px 0 10px; }
-.question .q + .q, .question .field + .q { margin-top: 16px; }
 .opts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .opt {
   display: flex; align-items: center; gap: 10px; text-align: left;
   padding: 11px 14px; border-radius: 14px; background: var(--chip);
   border: 1px solid transparent; transition: background .15s, border-color .15s;
 }
-.opt.on { background: var(--accent-soft); border-color: rgb(from var(--accent) r g b / .55); }
 
 .field {
   width: 100%; border: 1px solid var(--hairline); background: var(--bg); color: var(--text);

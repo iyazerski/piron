@@ -12,7 +12,7 @@ function bootMac(phone) {
 test("changed files opens the selected folded diff, not a matching basename", async () => {
   const patch = "diff --git a/src/lib.rs b/src/lib.rs\n@@ -1,401 +0,0 @@\n" + "-line\n".repeat(401)
     + "diff --git a/tests/lib.rs b/tests/lib.rs\n@@ -1 +1,400 @@\n-old\n" + "+line\n".repeat(400)
-    + "diff --git a/new.txt b/new.txt\n@@ -0,0 +1 @@\n+added\n";
+    + "diff --git a/new file.txt b/new file.txt\n--- /dev/null\n+++ b/new file.txt\t\n@@ -0,0 +1 @@\n+added\n";
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test/changes/1",
     fetch: async (path, options, { openCall, reply }) => {
@@ -33,12 +33,38 @@ test("changed files opens the selected folded diff, not a matching basename", as
     expect(target.querySelector(".plus").textContent).toBe("+400");
     expect(target.querySelector(".minus").textContent).toBe("−1");
     expect(document.querySelector('[aria-label="src/lib.rs"] .plus')).toBeNull();
-    expect(document.querySelector('[aria-label="new.txt"] .minus')).toBeNull();
+    expect(document.querySelector('[aria-label="new file.txt"] .plus').textContent).toBe("+1");
+    expect(document.querySelector('[aria-label="new file.txt"] .minus')).toBeNull();
     expect(first.querySelector(".plus")).toBeNull();
     target.click();
     expect(first.open).toBe(false);
     expect(second.open).toBe(true);
     expect(second.querySelectorAll(".dl")).toHaveLength(401);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("a chat its Mac can't open shows why without asking again at once", async () => {
+  let watches = 0;
+  const phone = await mountPhone({
+    url: "https://relay.example/#/m/mac/chat/test",
+    fetch: async (path, options, { openCall, reply }) => {
+      if (path.startsWith("/api/watch/")) {
+        watches++;
+        return new Response('data: {"error":"no such chat"}\n\n');
+      }
+      const { data } = await openCall(options);
+      return reply(data, { ok: {} });
+    },
+  });
+  try {
+    bootMac(phone);
+    const banner = () => [...phone.document.querySelectorAll(".offline:not(.hide)")].map(el => el.textContent);
+    await phone.waitFor(() => banner().includes("no such chat"));
+    await Bun.sleep(600);
+    expect(watches).toBe(1);
+    expect(banner()).toEqual(["no such chat"]);
   } finally {
     await phone.close();
   }

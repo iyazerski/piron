@@ -32,10 +32,8 @@
 .item-row.danger > .i { color: var(--danger); }
 .item-row:active { background: var(--control); }
 .note { font-size: 13px; color: var(--tertiary); margin: -6px 6px 14px; }
-.note.danger { color: var(--danger); }
 .shot { display: block; max-width: 100%; border-radius: 12px; margin-top: 10px; }
 .sheet .field { margin-bottom: 12px; background: var(--control); border-color: transparent; }
-.command { font: 12.5px/1.5 var(--mono); background: var(--code-bg); border: 1px solid var(--code-border); border-radius: 12px; padding: 10px 12px; overflow-wrap: anywhere; margin-bottom: 10px; user-select: all; }
 
 .switch { width: 46px; height: 28px; border-radius: 14px; background: var(--chip); position: relative; flex: none; transition: background .2s; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .25s var(--ease); }

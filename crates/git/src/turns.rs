@@ -3,7 +3,7 @@
 //! Snapshots read the repository through a private index and object store, so they never change
 //! its state. A run copies the blobs it changed into its chat's own object store.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, btree_map};
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+
+use crate::git_command;
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Skip oversized files rather than hashing them on the send path.
@@ -101,6 +103,59 @@ impl Drop for Scratch {
     }
 }
 
+/// Git commands that write to a scratch object store, never to the repository or a chat's store.
+#[derive(Debug)]
+struct Git {
+    scratch: Scratch,
+    dir: PathBuf,
+    /// Whether `dir` is a chat's bare store, not a working tree.
+    bare: bool,
+    /// Where to read the objects that aren't in the scratch store.
+    alternates: OsString,
+}
+
+impl Git {
+    fn in_repo(repo: &Repo, scratch: Scratch, extra: &[&Path]) -> Self {
+        Self {
+            scratch,
+            dir: repo.top.clone(),
+            bare: false,
+            alternates: alternate_dirs(&[&[repo.objects.as_path()], extra].concat()),
+        }
+    }
+
+    fn in_store(store: PathBuf, scratch: Scratch) -> Self {
+        Self {
+            scratch,
+            alternates: alternate_dirs(&[&store.join("objects")]),
+            dir: store,
+            bare: true,
+        }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = git_command(&self.dir);
+        // The user's fsmonitor hook would run, and quoting would mangle paths.
+        command
+            .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
+            .args(args)
+            .env("GIT_OBJECT_DIRECTORY", self.scratch.0.join("objects"))
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", &self.alternates)
+            .env("GIT_LITERAL_PATHSPECS", "1");
+        if self.bare {
+            command.env("GIT_DIR", &self.dir);
+        }
+        command
+    }
+}
+
+/// Two trees to compare.
+struct Trees {
+    git: Git,
+    before: String,
+    after: String,
+}
+
 /// The working tree as a run starts, in a private object store that lasts until the run is saved.
 #[derive(Debug, Clone)]
 pub struct Snapshot(Arc<SnapshotInner>);
@@ -108,7 +163,7 @@ pub struct Snapshot(Arc<SnapshotInner>);
 #[derive(Debug)]
 struct SnapshotInner {
     repo: Repo,
-    store: Scratch,
+    git: Git,
     tree: String,
 }
 
@@ -123,17 +178,6 @@ impl Snapshot {
 pub struct Live {
     pub before: Snapshot,
     pub key: Option<i64>,
-}
-
-enum LiveTrees {
-    SavedOnly(Vec<(i64, Run)>),
-    Empty,
-    Ready {
-        scratch: Scratch,
-        alternates: OsString,
-        before: String,
-        after: String,
-    },
 }
 
 #[derive(Debug)]
@@ -177,31 +221,27 @@ impl Turns {
         let Some(repo) = repo(cwd).await else {
             return Ok(None);
         };
-        let store = Scratch::new(&self.dir.join("runs"))?;
-        let tree = tree(&repo, &store).await?;
-        Ok(Some(Snapshot(Arc::new(SnapshotInner {
-            repo,
-            store,
-            tree,
-        }))))
+        let git = Git::in_repo(&repo, self.scratch()?, &[]);
+        let tree = tree(&repo, &git).await?;
+        Ok(Some(Snapshot(Arc::new(SnapshotInner { repo, git, tree }))))
     }
 
     pub async fn after(&self, session: &str, before: &Snapshot) -> Result<Run> {
-        let scratch = Scratch::new(&self.dir.join("runs"))?;
-        let after = tree(&before.0.repo, &scratch).await?;
-        let before_objects = before.0.store.0.join("objects");
-        let alternates = alternate_dirs(&[&before_objects, &before.0.repo.objects]);
-        let git = |args: &[&str]| git_in(&before.0.repo, &scratch, &alternates, args);
-        let changes = changes(&git, &before.0.tree, &after).await?;
-        let counts = numstat(&git, &before.0.tree, &after, None).await?;
+        let SnapshotInner { repo, git, tree } = &*before.0;
+        let git = Git::in_repo(repo, self.scratch()?, &[&git.scratch.0.join("objects")]);
+        let trees = Trees {
+            before: tree.clone(),
+            after: self::tree(repo, &git).await?,
+            git,
+        };
+        let changes = changes(&trees).await?;
+        let counts = numstat(&trees, None).await?;
         if !changes.is_empty() {
             let store = self.store(session)?;
             if !store.join("HEAD").exists() {
-                let mut init = Command::new("git");
+                let mut init = git_command(&self.dir);
                 init.args(["init", "--bare", "--quiet", "--template="])
-                    .arg(&store)
-                    .env_remove("GIT_DIR")
-                    .env_remove("GIT_WORK_TREE");
+                    .arg(&store);
                 run(init, &[], None).await?;
             }
             let blobs: BTreeSet<&str> = changes
@@ -213,7 +253,7 @@ impl Turns {
                 .collect();
             if !blobs.is_empty() {
                 let list: String = blobs.into_iter().flat_map(|oid| [oid, "\n"]).collect();
-                let mut pack = git(&["pack-objects", "--quiet"]);
+                let mut pack = trees.git.command(&["pack-objects", "--quiet"]);
                 pack.arg(store.join("objects/pack/pack"));
                 run(pack, &[], Some(list.into_bytes())).await?;
             }
@@ -251,81 +291,45 @@ impl Turns {
         let Some(run) = piron_json_file::load::<Run>(&self.path(session, key)?)? else {
             return Ok(None);
         };
-        self.diff(session, &run.changes).await.map(Some)
+        let trees = self.trees(session, &run.changes).await?;
+        compare(trees.as_ref()).await.map(Some)
     }
 
     /// Every run's changes in one diff: each path from before its first run to after its last.
     pub async fn chat(&self, session: &str, live: Option<&Live>) -> Result<Diff> {
-        let mut saved = self.runs_with_keys(session)?;
-        if let Some(live) = live {
-            match self.live_trees(session, saved, live).await? {
-                LiveTrees::SavedOnly(runs) => saved = runs,
-                LiveTrees::Empty => return Ok(Diff::default()),
-                LiveTrees::Ready {
-                    scratch,
-                    alternates,
-                    before,
-                    after,
-                } => {
-                    return compare(
-                        |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
-                        &before,
-                        &after,
-                    )
-                    .await;
-                }
+        let trees = match live {
+            Some(live) => self.preview(session, live).await?,
+            None => None,
+        };
+        let trees = match trees {
+            Some(trees) => Some(trees),
+            None => {
+                let changes = net(self.saved_runs(session)?);
+                self.trees(session, &changes).await?
             }
-        }
-        let changes = net(saved.into_iter().map(|(_, run)| run.changes));
-        self.diff(session, &changes).await
+        };
+        compare(trees.as_ref()).await
     }
 
     pub async fn chat_counts(&self, session: &str, live: Option<&Live>) -> Result<Counts> {
-        let (revision, saved) = if let Some(live) = live {
-            let revision = self.lock().revision;
-            let saved = self.runs_with_keys(session)?;
-            match self.live_trees(session, saved, live).await? {
-                LiveTrees::SavedOnly(saved) => (revision, Some(saved)),
-                LiveTrees::Empty => return Ok(Counts::default()),
-                LiveTrees::Ready {
-                    scratch,
-                    alternates,
-                    before,
-                    after,
-                } => {
-                    return numstat(
-                        |args| git_in(&live.before.0.repo, &scratch, &alternates, args),
-                        &before,
-                        &after,
-                        None,
-                    )
-                    .await;
-                }
-            }
-        } else {
-            let cache = self.lock();
-            if let Some(counts) = cache.chats.get(session).copied() {
-                return Ok(counts);
-            }
-            (cache.revision, None)
-        };
-        // Re-check after awaiting live_trees so a save in between can't return a stale cache hit.
-        if saved.is_some()
-            && let Some(counts) = self.lock().chats.get(session).copied()
+        if let Some(live) = live
+            && let Some(trees) = self.preview(session, live).await?
         {
-            return Ok(counts);
+            return numstat(&trees, None).await;
         }
-        let saved = match saved {
-            Some(saved) => saved,
-            None => self.runs_with_keys(session)?,
+
+        // Look in the cache only after the preview, since a run may be saved during it.
+        let revision = {
+            let cache = self.lock();
+            if let Some(counts) = cache.chats.get(session) {
+                return Ok(*counts);
+            }
+            cache.revision
         };
-        let changes = net(saved.into_iter().map(|(_, run)| run.changes));
-        let counts = if changes.is_empty() {
-            Counts::default()
-        } else {
-            let (scratch, before, after) = self.trees(session, &changes).await?;
-            let store = self.store(session)?;
-            numstat(|args| stored(&store, &scratch, args), &before, &after, None).await?
+        let changes = net(self.saved_runs(session)?);
+        let counts = match self.trees(session, &changes).await? {
+            Some(trees) => numstat(&trees, None).await?,
+            None => Counts::default(),
         };
         let mut cache = self.lock();
         if cache.revision == revision {
@@ -367,10 +371,7 @@ impl Turns {
                 };
                 run.changes
             }
-            None => net(self
-                .runs_with_keys(session)?
-                .into_iter()
-                .map(|(_, run)| run.changes)),
+            None => net(self.saved_runs(session)?),
         };
         if changes.is_empty() {
             if key.is_none() {
@@ -381,28 +382,25 @@ impl Turns {
 
         // Validate every path and read all blobs before touching the working tree.
         let store = self.store(session)?;
-        let scratch = Scratch::new(&self.dir.join("runs"))?;
+        let has_store = store.join("HEAD").exists();
+        let git = Git::in_store(store, self.scratch()?);
         let mut to_remove = Vec::new();
         let mut to_restore = Vec::new();
         for (path, change) in changes {
             check_rel_path(&path)?;
-            if change.before.as_ref().is_some_and(|e| e.mode == GITLINK)
-                || change.after.as_ref().is_some_and(|e| e.mode == GITLINK)
-            {
+            let is_submodule =
+                |side: &Option<Entry>| side.as_ref().is_some_and(|e| e.mode == GITLINK);
+            if is_submodule(&change.before) || is_submodule(&change.after) {
                 bail!("can't undo submodule change at `{path}`");
             }
             match change.before {
                 Some(entry) => {
-                    if !store.join("HEAD").exists() {
+                    if !has_store {
                         bail!("saved blobs for this chat are no longer available");
                     }
-                    let bytes = run_bytes(
-                        stored(&store, &scratch, &["cat-file", "blob"]),
-                        &[&entry.oid],
-                        None,
-                    )
-                    .await
-                    .with_context(|| format!("reading saved contents of {path}"))?;
+                    let bytes = run_bytes(git.command(&["cat-file", "blob"]), &[&entry.oid], None)
+                        .await
+                        .with_context(|| format!("reading saved contents of {path}"))?;
                     to_restore.push((path, entry.mode, bytes));
                 }
                 None => to_remove.push(path),
@@ -477,92 +475,64 @@ impl Turns {
         Ok(())
     }
 
-    fn runs_with_keys(&self, session: &str) -> Result<Vec<(i64, Run)>> {
+    /// What each saved run changed, oldest first.
+    fn saved_runs(&self, session: &str) -> Result<Vec<BTreeMap<String, Change>>> {
         let mut paths = runs(&self.dir.join(checked(session)?))?;
         paths.sort_by_key(|(key, _)| *key);
         let mut out = Vec::new();
-        for (key, path) in paths {
-            if let Some(run) = piron_json_file::load::<Run>(&path)? {
-                out.push((key, run));
-            }
+        for (_, path) in paths {
+            out.extend(piron_json_file::load::<Run>(&path)?.map(|run| run.changes));
         }
         Ok(out)
     }
 
-    async fn live_trees(
-        &self,
-        session: &str,
-        saved: Vec<(i64, Run)>,
-        live: &Live,
-    ) -> Result<LiveTrees> {
-        if live
-            .key
-            .is_some_and(|key| saved.iter().any(|(k, _)| *k == key))
+    /// The saved runs plus the live one. `None` if the live run is saved or changed nothing yet.
+    async fn preview(&self, session: &str, live: &Live) -> Result<Option<Trees>> {
+        if let Some(key) = live.key
+            && self.path(session, key)?.exists()
         {
-            return Ok(LiveTrees::SavedOnly(saved));
+            return Ok(None);
         }
-        let scratch = Scratch::new(&self.dir.join("runs"))?;
-        let current = live_tree(&live.before.0.repo, &scratch).await?;
-        if live.before.0.tree == current {
-            return Ok(LiveTrees::SavedOnly(saved));
+        let SnapshotInner { repo, git, tree } = &*live.before.0;
+        let live_objects = git.scratch.0.join("objects");
+        let saved_objects = self.store(session)?.join("objects");
+        let mut objects = vec![live_objects.as_path()];
+        if saved_objects.exists() {
+            objects.push(&saved_objects);
         }
-        let before_objects = live.before.0.store.0.join("objects");
-        if saved.is_empty() {
-            let alternates = alternate_dirs(&[&before_objects, &live.before.0.repo.objects]);
-            return Ok(LiveTrees::Ready {
-                scratch,
-                alternates,
-                before: live.before.0.tree.clone(),
-                after: current,
-            });
+        let git = Git::in_repo(repo, self.scratch()?, &objects);
+        let current = live_tree(repo, &git).await?;
+        if *tree == current {
+            return Ok(None);
         }
-        let session_objects = self.store(session)?.join("objects");
-        let mut alt_paths = vec![
-            before_objects.as_path(),
-            live.before.0.repo.objects.as_path(),
-        ];
-        if session_objects.exists() {
-            alt_paths.push(session_objects.as_path());
+        let trees = Trees {
+            git,
+            before: tree.clone(),
+            after: current,
+        };
+        let mut runs = self.saved_runs(session)?;
+        if runs.is_empty() {
+            return Ok(Some(trees));
         }
-        let alternates = alternate_dirs(&alt_paths);
-        let git = |args: &[&str]| git_in(&live.before.0.repo, &scratch, &alternates, args);
-        let live_changes = changes(&git, &live.before.0.tree, &current).await?;
-        let folded = net(saved
-            .into_iter()
-            .map(|(_, run)| run.changes)
-            .chain(std::iter::once(live_changes)));
-        if folded.is_empty() {
-            return Ok(LiveTrees::Empty);
-        }
-        let (before, after) = write_pair(&git, &scratch, &folded).await?;
-        Ok(LiveTrees::Ready {
-            scratch,
-            alternates,
-            before,
-            after,
-        })
+        runs.push(changes(&trees).await?);
+        write_pair(trees.git, &net(runs)).await.map(Some)
     }
 
-    async fn diff(&self, session: &str, changes: &BTreeMap<String, Change>) -> Result<Diff> {
-        if changes.is_empty() {
-            return Ok(Diff::default());
-        }
-        let (scratch, before, after) = self.trees(session, changes).await?;
-        let store = self.store(session)?;
-        compare(|args| stored(&store, &scratch, args), &before, &after).await
-    }
-
-    /// Trees of just the changed paths, written to a scratch store over the chat's.
+    /// Trees of just the changed paths. `None` if there are none, as the chat may have no store.
     async fn trees(
         &self,
         session: &str,
         changes: &BTreeMap<String, Change>,
-    ) -> Result<(Scratch, String, String)> {
-        let store = self.store(session)?;
-        let scratch = Scratch::new(&self.dir.join("runs"))?;
-        let (before, after) =
-            write_pair(|args| stored(&store, &scratch, args), &scratch, changes).await?;
-        Ok((scratch, before, after))
+    ) -> Result<Option<Trees>> {
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let git = Git::in_store(self.store(session)?, self.scratch()?);
+        write_pair(git, changes).await.map(Some)
+    }
+
+    fn scratch(&self) -> Result<Scratch> {
+        Scratch::new(&self.dir.join("runs"))
     }
 
     fn store(&self, session: &str) -> Result<PathBuf> {
@@ -583,22 +553,6 @@ impl Turns {
     fn lock(&self) -> std::sync::MutexGuard<'_, Cache> {
         self.cache.lock().expect("lock poisoned")
     }
-}
-
-fn git_in(repo: &Repo, scratch: &Scratch, alternates: &OsStr, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    // The user's fsmonitor hook would run, and quoting would mangle paths.
-    command
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
-        .args(args)
-        .current_dir(&repo.top)
-        .env("GIT_OBJECT_DIRECTORY", scratch.0.join("objects"))
-        .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", alternates)
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
-    command
 }
 
 fn alternate_dirs(dirs: &[&Path]) -> OsString {
@@ -625,36 +579,14 @@ fn alternate_dirs(dirs: &[&Path]) -> OsString {
     OsString::from_vec(out)
 }
 
-fn stored(store: &Path, scratch: &Scratch, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command
-        .args(["-c", "core.quotePath=false"])
-        .args(args)
-        .current_dir(store)
-        .env("GIT_DIR", store)
-        .env("GIT_OBJECT_DIRECTORY", scratch.0.join("objects"))
-        .env(
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            alternate_dirs(&[&store.join("objects")]),
-        )
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
-    command
-}
-
-async fn write_pair(
-    git: impl Fn(&[&str]) -> Command,
-    scratch: &Scratch,
-    changes: &BTreeMap<String, Change>,
-) -> Result<(String, String)> {
-    let before = write_tree(&git, scratch, "before", changes, |c| c.before.as_ref()).await?;
-    let after = write_tree(&git, scratch, "after", changes, |c| c.after.as_ref()).await?;
-    Ok((before, after))
+async fn write_pair(git: Git, changes: &BTreeMap<String, Change>) -> Result<Trees> {
+    let before = write_tree(&git, "before", changes, |c| c.before.as_ref()).await?;
+    let after = write_tree(&git, "after", changes, |c| c.after.as_ref()).await?;
+    Ok(Trees { git, before, after })
 }
 
 async fn write_tree(
-    git: impl Fn(&[&str]) -> Command,
-    scratch: &Scratch,
+    git: &Git,
     index: &str,
     changes: &BTreeMap<String, Change>,
     side: fn(&Change) -> Option<&Entry>,
@@ -670,11 +602,11 @@ async fn write_tree(
         }
         let _ = write!(info, "{} {}\t{path}\0", entry.mode, entry.oid);
     }
-    let index = scratch.0.join(index);
-    let mut update = git(&["update-index", "-z", "--index-info"]);
+    let index = git.scratch.0.join(index);
+    let mut update = git.command(&["update-index", "-z", "--index-info"]);
     update.env("GIT_INDEX_FILE", &index);
     run(update, &[], Some(info)).await?;
-    let mut write = git(&["write-tree", "--missing-ok"]);
+    let mut write = git.command(&["write-tree", "--missing-ok"]);
     write.env("GIT_INDEX_FILE", &index);
     Ok(run(write, &[], None).await?.trim().to_owned())
 }
@@ -685,10 +617,10 @@ fn net(runs: impl IntoIterator<Item = BTreeMap<String, Change>>) -> BTreeMap<Str
     for run in runs {
         for (path, change) in run {
             match net.entry(path) {
-                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                btree_map::Entry::Occupied(mut entry) => {
                     entry.get_mut().after = change.after;
                 }
-                std::collections::btree_map::Entry::Vacant(entry) => {
+                btree_map::Entry::Vacant(entry) => {
                     entry.insert(change);
                 }
             }
@@ -751,17 +683,10 @@ fn usage(dir: &Path) -> Result<(u64, SystemTime)> {
     Ok((len, modified))
 }
 
-async fn changes(
-    git: impl Fn(&[&str]) -> Command,
-    before: &str,
-    after: &str,
-) -> Result<BTreeMap<String, Change>> {
-    let raw = run(
-        git(&["diff-tree", "-r", "-z", "--no-renames", "--raw"]),
-        &[before, after],
-        None,
-    )
-    .await?;
+async fn changes(trees: &Trees) -> Result<BTreeMap<String, Change>> {
+    let args = ["diff-tree", "-r", "-z", "--no-renames", "--raw"];
+    let command = trees.git.command(&args);
+    let raw = run(command, &[&trees.before, &trees.after], None).await?;
     let side = |mode: &str, oid: &str| {
         (mode != ABSENT).then(|| Entry {
             mode: mode.to_owned(),
@@ -787,9 +712,12 @@ async fn changes(
     Ok(out)
 }
 
-async fn compare(git: impl Fn(&[&str]) -> Command, before: &str, after: &str) -> Result<Diff> {
+async fn compare(trees: Option<&Trees>) -> Result<Diff> {
+    let Some(trees) = trees else {
+        return Ok(Diff::default());
+    };
     let mut files = Vec::new();
-    let counts = numstat(&git, before, after, Some(&mut files)).await?;
+    let counts = numstat(trees, Some(&mut files)).await?;
     let patch_args = [
         "diff-tree",
         "-r",
@@ -799,7 +727,8 @@ async fn compare(git: impl Fn(&[&str]) -> Command, before: &str, after: &str) ->
         "--no-ext-diff",
         "--no-textconv",
     ];
-    let mut patch = run(git(&patch_args), &[before, after], None).await?;
+    let command = trees.git.command(&patch_args);
+    let mut patch = run(command, &[&trees.before, &trees.after], None).await?;
     let truncated = patch.len() > PATCH_LIMIT;
     if truncated {
         // Truncate at a line boundary so the partial patch still parses.
@@ -816,18 +745,10 @@ async fn compare(git: impl Fn(&[&str]) -> Command, before: &str, after: &str) ->
     })
 }
 
-async fn numstat(
-    git: impl Fn(&[&str]) -> Command,
-    before: &str,
-    after: &str,
-    mut files: Option<&mut Vec<File>>,
-) -> Result<Counts> {
-    let numstat = run(
-        git(&["diff-tree", "-r", "--no-renames", "--numstat", "-z"]),
-        &[before, after],
-        None,
-    )
-    .await?;
+async fn numstat(trees: &Trees, mut files: Option<&mut Vec<File>>) -> Result<Counts> {
+    let args = ["diff-tree", "-r", "--no-renames", "--numstat", "-z"];
+    let command = trees.git.command(&args);
+    let numstat = run(command, &[&trees.before, &trees.after], None).await?;
     let mut counts = Counts::default();
     // Numstat is NUL-separated; binary files report '-' instead of line counts.
     for record in numstat.split('\0').filter(|r| !r.is_empty()) {
@@ -850,30 +771,15 @@ async fn numstat(
 }
 
 async fn repo(cwd: &Path) -> Option<Repo> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(cwd)
-        .args([
-            "rev-parse",
-            "--show-toplevel",
-            "--git-path",
-            "index",
-            "--git-path",
-            "objects",
-        ])
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let out = String::from_utf8(out.stdout).ok()?;
+    let args = [
+        "rev-parse",
+        "--show-toplevel",
+        "--git-path",
+        "index",
+        "--git-path",
+        "objects",
+    ];
+    let out = crate::git(cwd, &args).await?;
     let mut lines = out.lines();
     let top = PathBuf::from(lines.next()?);
     // `--git-path` answers relative to `cwd` unless it's absolute.
@@ -897,18 +803,22 @@ const PATHSPEC_CHUNK: usize = 256;
 /// The repo's index with every changed path added, as a tree.
 ///
 /// Only the paths `git status` names are hashed, so a large repository costs about one status.
-async fn tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
+async fn tree(repo: &Repo, git: &Git) -> Result<String> {
     let write = async {
         let dirty = dirty(&repo.top).await?;
         if dirty.paths.is_empty()
             && dirty.index_matches_head
-            && let Some(head) = head_tree(&repo.top).await
+            && let Some(head) = crate::git(
+                &repo.top,
+                &["rev-parse", "--verify", "--quiet", "HEAD^{tree}"],
+            )
+            .await
         {
-            return Ok(head);
+            return Ok(head.trim().to_owned());
         }
         // A fresh copy each time, so the after tree has what a run committed.
         let src = repo.index.clone();
-        let index = scratch.0.join("index");
+        let index = git.scratch.0.join("index");
         let dst = index.clone();
         tokio::task::spawn_blocking(move || match std::fs::copy(&src, &dst) {
             Ok(_) => Ok(()),
@@ -922,28 +832,22 @@ async fn tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
             Err(e) => Err(e).context("copying the repo's index"),
         })
         .await??;
-        let alternates = alternate_dirs(&[&repo.objects]);
         if !dirty.paths.is_empty() {
             let list: Vec<u8> = dirty
                 .paths
                 .iter()
                 .flat_map(|p| p.bytes().chain([0]))
                 .collect();
-            let mut add = git_in(
-                repo,
-                scratch,
-                &alternates,
-                &[
-                    "add",
-                    "--all",
-                    "--pathspec-from-file=-",
-                    "--pathspec-file-nul",
-                ],
-            );
+            let mut add = git.command(&[
+                "add",
+                "--all",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ]);
             add.env("GIT_INDEX_FILE", &index);
             run(add, &[], Some(list)).await?;
         }
-        let mut write_tree = git_in(repo, scratch, &alternates, &["write-tree"]);
+        let mut write_tree = git.command(&["write-tree"]);
         write_tree.env("GIT_INDEX_FILE", &index);
         Ok::<_, anyhow::Error>(run(write_tree, &[], None).await?.trim().to_owned())
     };
@@ -952,39 +856,10 @@ async fn tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
         .with_context(|| format!("the snapshot took over {}s", SNAPSHOT_TIMEOUT.as_secs()))?
 }
 
-async fn head_tree(top: &Path) -> Option<String> {
-    let out = Command::new("git")
-        .args([
-            "--no-optional-locks",
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "HEAD^{tree}",
-        ])
-        .current_dir(top)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let tree = String::from_utf8(out.stdout).ok()?;
-    let tree = tree.trim();
-    (!tree.is_empty()).then(|| tree.to_owned())
-}
-
 /// Retry once when an untracked temp file vanishes between `git status` and `git add`.
-async fn live_tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
-    match tree(repo, scratch).await {
-        Err(err) if err.to_string().contains("did not match any files") => {
-            tree(repo, scratch).await
-        }
+async fn live_tree(repo: &Repo, git: &Git) -> Result<String> {
+    match tree(repo, git).await {
+        Err(err) if err.to_string().contains("did not match any files") => tree(repo, git).await,
         other => other,
     }
 }
@@ -993,7 +868,7 @@ async fn live_tree(repo: &Repo, scratch: &Scratch) -> Result<String> {
 async fn dirty(top: &Path) -> Result<Dirty> {
     // `--untracked-files=normal` lets fsmonitor/untracked-cache skip clean directories;
     // any untracked folders it reports are expanded below with `git ls-files`.
-    let mut status = Command::new("git");
+    let mut status = git_command(top);
     status
         .args([
             "--no-optional-locks",
@@ -1006,11 +881,7 @@ async fn dirty(top: &Path) -> Result<Dirty> {
             "-z",
             "--no-renames",
             "--untracked-files=normal",
-        ])
-        .current_dir(top)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
+        ]);
     let out = run(status, &[], None).await?;
     let mut paths = Vec::new();
     let mut untracked_dirs = Vec::new();
@@ -1042,7 +913,7 @@ async fn dirty(top: &Path) -> Result<Dirty> {
         paths.push(path.to_owned());
     }
     for chunk in untracked_dirs.chunks(PATHSPEC_CHUNK) {
-        let mut ls = Command::new("git");
+        let mut ls = git_command(top);
         ls.args([
             "--no-optional-locks",
             "-c",
@@ -1054,11 +925,7 @@ async fn dirty(top: &Path) -> Result<Dirty> {
             "--",
         ])
         .args(chunk)
-        .current_dir(top)
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE");
+        .env("GIT_LITERAL_PATHSPECS", "1");
         let expanded = run(ls, &[], None).await?;
         for path in expanded.split('\0').filter(|p| !p.is_empty()) {
             // A nested repository inside an untracked directory still ends with `/`.
@@ -1099,6 +966,9 @@ fn apply_undo(
     to_remove: Vec<String>,
     to_restore: Vec<(String, String, Vec<u8>)>,
 ) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
+
     // Delete created files before restoring so file/folder replacements don't collide.
     for path in to_remove {
         let full = top.join(&path);
@@ -1128,19 +998,14 @@ fn apply_undo(
             std::fs::remove_file(&full).with_context(|| format!("removing {}", full.display()))?;
         }
         if mode == "120000" {
-            use std::os::unix::ffi::OsStrExt;
             std::os::unix::fs::symlink(OsStr::from_bytes(&bytes), &full)
                 .with_context(|| format!("restoring symlink {}", full.display()))?;
             continue;
         }
         std::fs::write(&full, &bytes).with_context(|| format!("restoring {}", full.display()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let perms = if mode == "100755" { 0o755 } else { 0o644 };
-            std::fs::set_permissions(&full, std::fs::Permissions::from_mode(perms))
-                .with_context(|| format!("setting mode on {}", full.display()))?;
-        }
+        let mode = if mode == "100755" { 0o755 } else { 0o644 };
+        std::fs::set_permissions(&full, std::fs::Permissions::from_mode(mode))
+            .with_context(|| format!("setting mode on {}", full.display()))?;
     }
     Ok(())
 }
@@ -1247,7 +1112,7 @@ mod tests {
 
         let turns = Turns::new(dir.path().join("turns")).unwrap();
         let before = turns.before(&repo).await.unwrap().unwrap();
-        assert!(!before.0.store.0.join("index").exists());
+        assert!(!before.0.git.scratch.0.join("index").exists());
 
         std::fs::create_dir_all(repo.join("newdir/sub")).unwrap();
         std::fs::write(repo.join("newdir/keep.txt"), "keep\n").unwrap();

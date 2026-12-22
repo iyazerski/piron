@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::process::Command;
 use url::Url;
 
@@ -103,13 +103,8 @@ pub async fn list(program: &Path, agent_dir: &Path) -> Result<McpList> {
         server.oauth = oauth;
         server.has_stored_auth = has_stored_auth;
     }
-    list.servers.sort_by(|a, b| {
-        a.name
-            .bytes()
-            .map(|c| c.to_ascii_lowercase())
-            .cmp(b.name.bytes().map(|c| c.to_ascii_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    list.servers
+        .sort_by_cached_key(|server| (server.name.to_ascii_lowercase(), server.name.clone()));
     Ok(list)
 }
 
@@ -129,12 +124,11 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
                 bail!("Enter an http:// or https:// URL.");
             }
             let clean_headers = clean_kv_map(headers, "Header", false)?;
-            let mut obj = serde_json::Map::new();
-            obj.insert("url".to_owned(), Value::String(url.to_owned()));
+            let mut entry = json!({"url": url});
             if !clean_headers.is_empty() {
-                obj.insert("headers".to_owned(), Value::Object(clean_headers));
+                entry["headers"] = clean_headers.into();
             }
-            Value::Object(obj)
+            entry
         }
         AddMcpTransport::Stdio { command, args, env } => {
             let command = command.trim();
@@ -142,18 +136,14 @@ pub fn add(agent_dir: &Path, spec: AddMcpServer) -> Result<()> {
                 bail!("Enter a command.");
             }
             let clean_env = clean_kv_map(env, "Environment variable", true)?;
-            let mut obj = serde_json::Map::new();
-            obj.insert("command".to_owned(), Value::String(command.to_owned()));
+            let mut entry = json!({"command": command});
             if !args.is_empty() {
-                obj.insert(
-                    "args".to_owned(),
-                    Value::Array(args.into_iter().map(Value::String).collect()),
-                );
+                entry["args"] = args.into();
             }
             if !clean_env.is_empty() {
-                obj.insert("env".to_owned(), Value::Object(clean_env));
+                entry["env"] = clean_env.into();
             }
-            Value::Object(obj)
+            entry
         }
     };
 

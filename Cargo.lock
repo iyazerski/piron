@@ -2382,8 +2382,8 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
- "libc",
  "memchr",
+ "nix",
  "piron-json-file",
  "piron-prompt",
  "pulldown-cmark",

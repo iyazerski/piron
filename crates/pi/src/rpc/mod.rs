@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -428,10 +430,11 @@ fn respond(pending: &Pending, record: &[u8]) {
 
 /// Stop the entire child process group, including any tools it started.
 pub fn kill_group(pid: u32) {
-    if let Ok(pid) = libc::pid_t::try_from(pid)
+    // Group 0 would be our own.
+    if let Ok(pid) = i32::try_from(pid)
         && pid > 0
     {
-        // SAFETY: killpg only takes plain integers; pid > 0 never targets our own group.
-        unsafe { libc::killpg(pid, libc::SIGKILL) };
+        // The group may be gone already.
+        let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
     }
 }

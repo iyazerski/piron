@@ -667,7 +667,7 @@ Used by:
 
 Used by:
 - linux-raw-sys 0.12.1
-- rustix 1.1.6
+- rustix 1.1.7
 
 ```text
 
@@ -5450,7 +5450,7 @@ Used by:
 - png 0.18.1
 - ring 0.17.14
 - rusticata-macros 4.1.0
-- rustix 1.1.6
+- rustix 1.1.7
 - rustls-native-certs 0.8.5
 - rustls 0.23.49
 - security-framework-sys 2.17.0
@@ -6320,7 +6320,7 @@ Used by:
 - block-padding 0.4.2
 - cbc 0.2.1
 - chacha20 0.10.2
-- cipher 0.5.2
+- cipher 0.5.3
 - const-oid 0.10.3
 - cpubits 0.1.1
 - cpufeatures 0.2.17
@@ -9603,7 +9603,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## MIT License
 
 Used by:
-- axum-extra 0.12.6
+- axum-extra 0.12.7
 
 ```text
 Copyright 2021 axum Contributors

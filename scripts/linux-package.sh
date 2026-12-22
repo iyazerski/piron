@@ -12,7 +12,7 @@ version=$2
 arch=$3
 out=$4
 
-nfpm_version=2.49.1
+nfpm_version=2.49.2
 case "$arch" in
   x86_64)
     deb_arch=amd64
@@ -31,11 +31,11 @@ esac
 case "$(uname -m)" in
   x86_64)
     nfpm_asset="nfpm_${nfpm_version}_Linux_x86_64.tar.gz"
-    nfpm_sha=381db5efc5b65219f14b91aae0493577191ac399d1108abd5d1387a6ff900dd6
+    nfpm_sha=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
     ;;
   aarch64)
     nfpm_asset="nfpm_${nfpm_version}_Linux_arm64.tar.gz"
-    nfpm_sha=c28f963b7fca909f4cd26d2b3b0103bd091dcf528850e82bda9beb6ffd610a6d
+    nfpm_sha=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
     ;;
   *)
     echo "Unsupported host architecture for packaging: $(uname -m)" >&2

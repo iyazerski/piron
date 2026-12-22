@@ -161,6 +161,23 @@ impl Chat {
     fn changed(&self) {
         self.changes.send_modify(|revision| *revision += 1);
     }
+
+    fn pi(&self) -> Option<Arc<Pi>> {
+        self.process.as_ref().map(|running| running.pi.clone())
+    }
+
+    fn working(&self) -> bool {
+        self.process.as_ref().is_some_and(|r| r.live.working())
+    }
+
+    /// Working, or keeping pi for an open question: an extension command waits on it.
+    fn busy(&self) -> bool {
+        self.working()
+            || self
+                .process
+                .as_ref()
+                .is_some_and(|r| !r.questions.is_empty())
+    }
 }
 
 #[derive(Debug)]
@@ -176,6 +193,14 @@ struct Draft {
     cwd: PathBuf,
     path: Option<PathBuf>,
     created: DateTime<Utc>,
+}
+
+impl Draft {
+    /// Whether pi hasn't written the chat's session file, so only the draft knows it.
+    fn unwritten(&self, index: &Index) -> bool {
+        let path = self.path.as_deref();
+        path.and_then(|path| index.get(path)).is_none()
+    }
 }
 
 #[derive(Debug)]
@@ -218,11 +243,8 @@ impl Engine {
         std::fs::create_dir_all(&config.sessions_dir)
             .with_context(|| format!("creating {}", config.sessions_dir.display()))?;
         // Watching starts first, so writes during the refresh aren't missed.
-        let agent = config
-            .sessions_dir
-            .parent()
-            .context("pi's sessions folder has no parent")?;
-        let watcher = Watcher::start(agent, WATCH_LATENCY)?;
+        let agent = config.agent_dir();
+        let watcher = Watcher::start(&agent, WATCH_LATENCY)?;
         let index_path = config.state_dir.join("index.json");
         let sessions_dir = config.sessions_dir.clone();
         let index = tokio::task::spawn_blocking(move || -> Result<Index> {
@@ -256,7 +278,7 @@ impl Engine {
         let catalog = Catalog::new(
             config.pi.clone(),
             config.state_dir.clone(),
-            agent,
+            &agent,
             config.grace,
         )?;
         let relay = Arc::new(Client::new(
@@ -330,11 +352,9 @@ impl Engine {
         {
             let state = self.state();
             for (id, chat) in &state.chats {
-                if let Some(running) = &chat.process {
-                    processes.push(running.pi.clone());
-                    if running.live.working() {
-                        working.push(id.clone());
-                    }
+                processes.extend(chat.pi());
+                if chat.working() {
+                    working.push(id.clone());
                 }
             }
         }
@@ -354,8 +374,10 @@ impl Engine {
             let State { index, chats, .. } = &mut *state;
             for id in working {
                 let draft = chats.get(&id).and_then(|chat| chat.draft.as_ref());
-                if let Some(path) = file_of(index, &id, draft) {
-                    index.refresh_file(&path)?;
+                if let Some(path) = file_of(index, &id, draft)
+                    && let Err(e) = index.refresh_file(&path)
+                {
+                    eprintln!("chat {id}: reading its last changes: {e:#}");
                 }
                 index.set_interrupted(&id);
             }
@@ -417,6 +439,17 @@ impl Engine {
 
     fn changed(&self) {
         self.0.list.send_modify(|revision| *revision += 1);
+    }
+}
+
+impl State {
+    fn file_of(&self, id: &str) -> Option<PathBuf> {
+        let draft = self.chats.get(id).and_then(|chat| chat.draft.as_ref());
+        file_of(&self.index, id, draft)
+    }
+
+    fn pi_of(&self, id: &str) -> Option<Arc<Pi>> {
+        self.chats.get(id)?.pi()
     }
 }
 

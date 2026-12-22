@@ -2326,6 +2326,7 @@ dependencies = [
  "dispatch2",
  "futures-util",
  "libc",
+ "nix",
  "notify",
  "objc2-core-foundation",
  "objc2-core-graphics",

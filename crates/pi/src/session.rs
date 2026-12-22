@@ -153,6 +153,12 @@ impl Summary {
         self.last_turn_end.unwrap_or(self.created).max(self.created)
     }
 
+    /// The provider part of the model the chat last used.
+    pub fn provider(&self) -> Option<&str> {
+        let (provider, _) = self.model.as_deref()?.split_once('/')?;
+        Some(provider)
+    }
+
     pub fn modified(&self) -> SystemTime {
         self.progress.modified
     }

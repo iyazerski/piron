@@ -103,11 +103,7 @@ impl Engine {
     async fn name(&self, id: &str, title: &str) -> Result<()> {
         let ops = self.ops(id)?;
         let _ops = ops.lock().await;
-        let pi = {
-            let state = self.state();
-            let running = state.chats.get(id).and_then(|chat| chat.process.as_ref());
-            running.map(|running| running.pi.clone())
-        };
+        let pi = self.state().pi_of(id);
         let Some(pi) = pi else {
             return Ok(());
         };
@@ -158,13 +154,7 @@ impl Engine {
         let pi = {
             let state = self.state();
             let chat = state.chats.get(id).context("no such chat")?;
-            if !chat.waiting.is_empty()
-                || chat.run.is_some()
-                || chat
-                    .process
-                    .as_ref()
-                    .is_some_and(|r| r.live.working() || !r.questions.is_empty())
-            {
+            if chat.busy() || !chat.waiting.is_empty() || chat.run.is_some() {
                 bail!("stop the agent and clear queued messages before moving this chat");
             }
             let (_, summary) = state
@@ -174,7 +164,7 @@ impl Engine {
             if summary.cwd == cwd {
                 return Ok(());
             }
-            chat.process.as_ref().map(|r| r.pi.clone())
+            chat.pi()
         };
         if let Some(pi) = pi {
             pi.stop(self.0.config.grace).await?;

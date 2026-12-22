@@ -16,6 +16,7 @@ base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 libc.workspace = true
+nix = { workspace = true, features = ["signal"] }
 piron-git.workspace = true
 piron-json-file.workspace = true
 piron-pi.workspace = true

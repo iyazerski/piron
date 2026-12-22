@@ -38,8 +38,7 @@ impl States {
     pub async fn fill(&self, prs: &mut [PullRequest]) {
         let due: Vec<String> = {
             let known = self.known.lock().expect("lock poisoned");
-            let due: Vec<String> = prs
-                .iter()
+            prs.iter()
                 .filter(|pr| on_github(&pr.url))
                 .filter(|pr| match known.get(&pr.url) {
                     Some((Some(PrState::Merged), _)) => false,
@@ -48,14 +47,7 @@ impl States {
                     None => true,
                 })
                 .map(|pr| pr.url.clone())
-                .collect();
-            if due.is_empty() {
-                for pr in prs {
-                    pr.state = known.get(&pr.url).and_then(|(state, _)| *state);
-                }
-                return;
-            }
-            due
+                .collect()
         };
         let fetched: Vec<_> = stream::iter(due)
             .map(|url| async move {
@@ -68,7 +60,9 @@ impl States {
         let mut known = self.known.lock().expect("lock poisoned");
         let now = Instant::now();
         for (url, state) in fetched {
-            known.insert(url, (state, now));
+            // A failed check keeps the last state instead of hiding it.
+            let last = known.get(&url).and_then(|(state, _)| *state);
+            known.insert(url, (state.or(last), now));
         }
         for pr in prs {
             pr.state = known.get(&pr.url).and_then(|(state, _)| *state);

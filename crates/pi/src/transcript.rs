@@ -147,7 +147,7 @@ pub enum Window {
     },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Page {
     pub total: usize,
     pub messages: Vec<Arc<Message>>,

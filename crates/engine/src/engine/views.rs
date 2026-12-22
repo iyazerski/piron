@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 
-use super::{Chat, Engine, Question, Queued, State, cwd_of, file_of, known};
+use super::{Chat, Engine, Question, Queued, State, cwd_of, known};
 use crate::quota;
 use piron_git::turns::{self, Counts, Diff};
 use piron_pi::live::{self, Live};
@@ -49,14 +49,7 @@ pub enum Status {
 
 impl Engine {
     pub fn chat(&self, id: &str) -> Option<ChatInfo> {
-        let state = self.state();
-        if let Some((_, summary)) = state.index.find(id) {
-            return Some(info(&state, summary));
-        }
-        state
-            .chats
-            .get(id)
-            .and_then(|chat| draft_info(&state, id, chat))
+        chat_info(&self.state(), id)
     }
 
     pub fn chats(&self) -> Vec<ChatInfo> {
@@ -83,9 +76,8 @@ impl Engine {
             .collect();
         entries.extend(state.chats.iter().filter_map(|(id, chat)| {
             let draft = chat.draft.as_ref()?;
-            let written = draft.path.as_deref().and_then(|path| state.index.get(path));
-            written
-                .is_none()
+            draft
+                .unwritten(&state.index)
                 .then_some(((draft.created, id.as_str()), Entry::Draft(id, chat)))
         }));
         let total = entries.len();
@@ -117,11 +109,7 @@ impl Engine {
         }
         for chat in state.chats.values() {
             if let Some(draft) = &chat.draft
-                && draft
-                    .path
-                    .as_deref()
-                    .and_then(|path| state.index.get(path))
-                    .is_none()
+                && draft.unwritten(&state.index)
                 && self.0.config.is_project(&draft.cwd)
             {
                 seen.insert(&draft.cwd);
@@ -140,7 +128,7 @@ impl Engine {
             if let Some(tool) = running.and_then(|r| r.live.tool_output(call)) {
                 return Ok(tool);
             }
-            file_of(&state.index, id, chat.and_then(|chat| chat.draft.as_ref()))
+            state.file_of(id)
         };
         let path = path.with_context(|| format!("no chat {id}"))?;
         let transcripts = self.0.transcripts.clone();
@@ -156,11 +144,7 @@ impl Engine {
     }
 
     pub async fn image(&self, id: &str, message: &str, index: usize) -> Result<Image> {
-        let path = {
-            let state = self.state();
-            let draft = state.chats.get(id).and_then(|chat| chat.draft.as_ref());
-            file_of(&state.index, id, draft)
-        };
+        let path = self.state().file_of(id);
         let path = path.with_context(|| format!("no chat {id}"))?;
         let transcripts = self.0.transcripts.clone();
         let entry = message.to_owned();
@@ -175,72 +159,34 @@ impl Engine {
     }
 
     pub async fn view(&self, id: &str, window: Window) -> Result<View> {
-        let (
-            chat,
-            path,
-            tail,
-            revision,
-            question,
-            run,
-            failure,
-            queued,
-            latest_turn,
-            turns_revision,
-            quota_revision,
-        ) = {
+        let (mut view, path, tail) = {
             let state = self.state();
             let chat = state.chats.get(id);
-            let info = match state.index.find(id) {
-                Some((_, summary)) => info(&state, summary),
-                None => chat
-                    .and_then(|chat| draft_info(&state, id, chat))
-                    .with_context(|| format!("no chat {id}"))?,
-            };
-            let path = chat.map_or_else(
-                || file_of(&state.index, id, None),
-                |chat| file_of(&state.index, id, chat.draft.as_ref()),
-            );
             let running = chat.and_then(|chat| chat.process.as_ref());
-            let question = running.and_then(|r| r.questions.first().cloned());
-            let live = running.map(|r| &r.live);
+            let live = running.map(|running| &running.live);
+            let view = View {
+                chat: chat_info(&state, id).with_context(|| format!("no chat {id}"))?,
+                page: Page::default(),
+                revision: chat.map_or(0, |chat| *chat.changes.borrow()),
+                latest_turn: chat.and_then(|chat| chat.latest_turn),
+                turns_revision: chat.map_or(0, |chat| chat.turns_revision),
+                question: running.and_then(|running| running.questions.first().cloned()),
+                run: live.and_then(Live::run),
+                failure: live.and_then(Live::failure).map(str::to_owned),
+                queued: Self::queued(chat),
+                quota_revision: state.quota_revision,
+            };
             // Let the transcript reader work without holding the engine lock.
             let tail = live.map(Live::tail).cloned().unwrap_or_default();
-            let run = live.and_then(Live::run);
-            let failure = live.and_then(Live::failure).map(str::to_owned);
-            let revision = chat.map_or(0, |chat| *chat.changes.borrow());
-            let queued = Self::queued(chat);
-            (
-                info,
-                path,
-                tail,
-                revision,
-                question,
-                run,
-                failure,
-                queued,
-                chat.and_then(|c| c.latest_turn),
-                chat.map_or(0, |c| c.turns_revision),
-                state.quota_revision,
-            )
+            (view, state.file_of(id), tail)
         };
         let transcripts = self.0.transcripts.clone();
-        let page = tokio::task::spawn_blocking(move || {
+        view.page = tokio::task::spawn_blocking(move || {
             let mut transcripts = transcripts.lock().expect("lock poisoned");
             transcripts.page(path.as_deref().filter(|p| p.exists()), &tail, &window)
         })
         .await??;
-        Ok(View {
-            chat,
-            page,
-            revision,
-            latest_turn,
-            turns_revision,
-            question,
-            run,
-            failure,
-            queued,
-            quota_revision,
-        })
+        Ok(view)
     }
 
     pub async fn details(
@@ -252,11 +198,7 @@ impl Engine {
             known(&state, id)?;
             let summary = state.index.find(id).map(|(_, summary)| summary);
             (
-                file_of(
-                    &state.index,
-                    id,
-                    state.chats.get(id).and_then(|chat| chat.draft.as_ref()),
-                ),
+                state.file_of(id),
                 summary.map_or_else(Spent::default, |summary| summary.spent),
                 quota_of(&state, summary),
             )
@@ -309,11 +251,7 @@ impl Engine {
         let _ops = ops.lock().await;
         let cwd = {
             let state = self.state();
-            let chat = state.chats.get(id);
-            if chat
-                .and_then(|chat| chat.process.as_ref())
-                .is_some_and(|r| r.live.working())
-            {
+            if state.chats.get(id).is_some_and(Chat::working) {
                 bail!("stop the chat before undoing its changes");
             }
             known(&state, id)?;
@@ -330,15 +268,19 @@ impl Engine {
 }
 
 fn quota_of(state: &State, summary: Option<&Summary>) -> Vec<quota::Window> {
-    let provider = summary
-        .and_then(|summary| summary.model.as_deref())
-        .and_then(|model| model.split_once('/'))
-        .map(|(provider, _)| provider);
+    let provider = summary.and_then(Summary::provider);
     provider
         .and_then(|provider| state.quotas.get(provider))
         .map_or_else(Vec::new, |windows| {
             quota::current(windows, Utc::now().timestamp_millis())
         })
+}
+
+fn chat_info(state: &State, id: &str) -> Option<ChatInfo> {
+    match state.index.find(id) {
+        Some((_, summary)) => Some(info(state, summary)),
+        None => draft_info(state, id, state.chats.get(id)?),
+    }
 }
 
 fn info(state: &State, summary: &Summary) -> ChatInfo {
@@ -358,8 +300,7 @@ fn info(state: &State, summary: &Summary) -> ChatInfo {
 
 fn draft_info(state: &State, id: &str, chat: &Chat) -> Option<ChatInfo> {
     let draft = chat.draft.as_ref()?;
-    let written = draft.path.as_deref().and_then(|path| state.index.get(path));
-    written.is_none().then(|| ChatInfo {
+    draft.unwritten(&state.index).then(|| ChatInfo {
         id: id.to_owned(),
         cwd: draft.cwd.clone(),
         created: draft.created,

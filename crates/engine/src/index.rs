@@ -3,7 +3,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -28,36 +28,12 @@ impl Index {
         #[derive(Deserialize)]
         struct Saved {
             format: u32,
-            #[serde(default)]
             sessions: BTreeMap<PathBuf, Summary>,
-            #[serde(default)]
             interrupted: BTreeMap<String, DateTime<Utc>>,
         }
-        #[derive(Deserialize)]
-        struct Probe {
-            format: Option<u32>,
-        }
-        let bytes = match std::fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
-            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-        };
-        let saved = match serde_json::from_slice::<Saved>(&bytes) {
-            Ok(saved) if saved.format == FORMAT => saved,
-            // Rebuild turn timestamps without losing interruption marks.
-            Ok(saved) if saved.format == 6 => Saved {
-                sessions: BTreeMap::new(),
-                ..saved
-            },
-            Ok(_) => return Ok(Self::default()),
-            Err(err) => {
-                if serde_json::from_slice::<Probe>(&bytes)
-                    .is_ok_and(|probe| probe.format != Some(FORMAT))
-                {
-                    return Ok(Self::default());
-                }
-                return Err(err).with_context(|| format!("parsing {}", path.display()));
-            }
+        let saved = piron_json_file::load::<Saved>(path)?;
+        let Some(saved) = saved.filter(|saved| saved.format == FORMAT) else {
+            return Ok(Self::default());
         };
         let mut index = Self {
             sessions: saved.sessions,
@@ -107,16 +83,19 @@ impl Index {
         let missing = changed.len();
         let mut to_read = Vec::new();
         for path in files {
-            match self.update(&path)? {
-                Freshness::Unchanged => {}
-                Freshness::Updated => changed.push(path),
-                Freshness::Rewritten => to_read.push(path),
+            match self.update(&path) {
+                Ok(Freshness::Unchanged) => {}
+                Ok(Freshness::Updated) => changed.push(path),
+                Ok(Freshness::Rewritten) => to_read.push(path),
+                Err(e) => skip(&path, &e),
             }
         }
         let results = read_summaries(&to_read);
         for (path, result) in to_read.into_iter().zip(results) {
-            if self.apply_read(&path, result)? {
-                changed.push(path);
+            match self.apply_read(&path, result) {
+                Ok(true) => changed.push(path),
+                Ok(false) => {}
+                Err(e) => skip(&path, &e),
             }
         }
         for path in &changed[..missing] {
@@ -280,6 +259,11 @@ fn read_summaries(paths: &[PathBuf]) -> Vec<Result<Option<Summary>>> {
         }
     });
     slots.into_iter().map(Option::unwrap).collect()
+}
+
+/// One unreadable session mustn't hide the others or keep the engine from starting.
+fn skip(path: &Path, error: &anyhow::Error) {
+    eprintln!("skipping session {}: {error:#}", path.display());
 }
 
 fn is_not_found(e: &anyhow::Error) -> bool {

@@ -14,7 +14,7 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use crate::engine::{AlertKind, Engine};
 use crate::feed::{self, Feed};
-use crate::tools::{self, Tool};
+use crate::tools::{self, SignInTargetArgs, Tool};
 
 /// Throttle layouts to about seven frames per second while replies stream.
 const FRAME: Duration = Duration::from_millis(150);
@@ -198,15 +198,7 @@ fn subscribe(
         "models" => engine.subscribe_models(),
         "chats" => engine.subscribe(),
         "sign_in" => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct SignInArgs {
-                #[serde(default)]
-                target: piron_pi::sign_in::Target,
-            }
-            let args: SignInArgs =
-                serde_json::from_value(if args.is_null() { json!({}) } else { args })
-                    .context("invalid arguments")?;
+            let args: SignInTargetArgs = tools::parse(args)?;
             engine.sign_in(args.target).subscribe()
         }
         "job_notices" => {
@@ -231,7 +223,7 @@ fn subscribe(
             }));
         }
         "chat" => {
-            let args: ChatArgs = serde_json::from_value(args).context("invalid arguments")?;
+            let args: ChatArgs = tools::parse(args)?;
             let changes = engine.subscribe_chat(&args.chat)?;
             let feed = Feed::new(engine.clone(), args.chat.clone(), args.thinking);
             let chat = args.chat;

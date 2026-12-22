@@ -5,7 +5,7 @@ use rune_kit::{
 };
 
 use super::super::{ActionLink, CONTROL, hairline, inline_row, inset, line, wide_row};
-use crate::app::{CustomProviderForm, EndpointForm, SettingsPage, State};
+use crate::app::{CustomProviderForm, EndpointForm, State};
 use crate::view::icons;
 use crate::view::widgets::busy;
 
@@ -41,12 +41,7 @@ fn custom_form(s: &mut State) -> &mut CustomProviderForm {
         .expect("the custom provider form is open")
 }
 
-pub(super) fn custom_provider_form(
-    _page: &SettingsPage,
-    form: &CustomProviderForm,
-    k: &Kit,
-    layer: &mut Vec<El>,
-) -> El {
+pub(super) fn custom_provider_form(form: &CustomProviderForm, k: &Kit, layer: &mut Vec<El>) -> El {
     let busy_all = form.is_busy();
     let heading = if form.editing {
         let name = form.name.text.trim();

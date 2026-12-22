@@ -4,6 +4,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 use super::{divided_rows, error_line, inset, line, loading, retry_load, section, setting_row};
 use crate::app::{SettingsPage, State};
 use crate::data::{Harness, HarnessImport, ImportReport};
+use crate::labels::plural;
 use crate::view::icons;
 use crate::view::widgets::busy;
 
@@ -190,9 +191,5 @@ fn failure_banner(report: &ImportReport, k: &Kit) -> El {
 }
 
 fn plural_chats(n: usize) -> String {
-    if n == 1 {
-        "1 chat".to_owned()
-    } else {
-        format!("{n} chats")
-    }
+    plural(n, "chat", "chats")
 }

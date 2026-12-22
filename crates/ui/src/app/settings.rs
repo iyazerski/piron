@@ -19,7 +19,7 @@ use crate::client::Subscription;
 use crate::data::{
     Account, AgentTool, CustomProvider, Harness, HarnessImport, ImportReport, Instructions,
     LinkStatus, McpList, Pairing, PhoneLink, QuotaWindow, RelayLink, Resource, ResourceKind,
-    Settings, SignIn, ToolStatuses,
+    Settings, SignIn, ToolStatus, ToolStatuses,
 };
 
 pub const QR_SIZE: f32 = 184.0;
@@ -209,8 +209,6 @@ pub struct Mcp {
     pub add: Option<AddMcpForm>,
 }
 
-/// pi's providers and their sign-in. Listing them starts a pi, so they load when their section
-/// first shows.
 pub struct EndpointForm {
     pub api: String,
     pub api_picker: SelectState,
@@ -233,6 +231,7 @@ impl Default for EndpointForm {
     }
 }
 
+#[derive(Default)]
 pub struct CustomProviderForm {
     pub editing: bool,
     pub name: TextEdit,
@@ -263,16 +262,14 @@ pub struct ProviderPicker {
 }
 
 impl ProviderPicker {
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
     pub fn close(&mut self) {
         self.open = false;
         self.search.focused = false;
     }
 }
 
+/// pi's providers and their sign-in. Listing them starts a pi, so they load when their section
+/// first shows.
 #[derive(Default)]
 pub struct Accounts {
     pub list: Option<Result<Vec<Account>, String>>,
@@ -455,6 +452,20 @@ impl SettingsPage {
         )
     }
 
+    /// Whether chats can use the tool. Web access is on when pi has its package.
+    pub fn tool_enabled(&self, tool: AgentTool) -> bool {
+        match tool {
+            AgentTool::Web => self
+                .tools
+                .status
+                .as_ref()
+                .is_some_and(|all| all.web == Some(ToolStatus::Ready)),
+            AgentTool::Browser | AgentTool::Computer => {
+                self.settings.as_ref().is_some_and(|v| v.gui_tool(tool))
+            }
+        }
+    }
+
     pub fn close_open_picker(&mut self) -> bool {
         for picker in [&mut self.model, &mut self.gui_model] {
             if picker.is_open() {
@@ -462,7 +473,7 @@ impl SettingsPage {
                 return true;
             }
         }
-        if self.accounts.picker.is_open() {
+        if self.accounts.picker.open {
             self.accounts.picker.close();
             return true;
         }

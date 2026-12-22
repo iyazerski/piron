@@ -3,32 +3,17 @@ use rune_kit::{Button, ButtonVariant, Kit};
 
 use super::{ActionLink, COMPUTER_USE, copy_log_link, divided_rows, link_sep};
 use crate::app::{PiState, Section, SettingsPage, State, Update};
-use crate::data::{AgentTool, ToolStatus};
+use crate::data::AgentTool;
 use crate::view::icons;
 use crate::view::widgets::busy;
 
 pub(super) fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
-    let web = page
-        .tools
-        .status
-        .as_ref()
-        .is_some_and(|status| status.web == Some(ToolStatus::Ready))
-        .then(|| agent_tool_about(page, AgentTool::Web, k));
-    let browser = page
-        .settings
-        .as_ref()
-        .is_some_and(|settings| settings.browser_use)
-        .then(|| agent_tool_about(page, AgentTool::Browser, k));
-    let computer = (COMPUTER_USE
-        && page
-            .settings
-            .as_ref()
-            .is_some_and(|settings| settings.computer_use))
-    .then(|| agent_tool_about(page, AgentTool::Computer, k));
-    let components = [Some(pi_about(s, k)), web, browser, computer]
+    let tools = [AgentTool::Web, AgentTool::Browser, AgentTool::Computer]
         .into_iter()
-        .flatten()
-        .collect();
+        .filter(|&tool| tool != AgentTool::Computer || COMPUTER_USE)
+        .filter(|&tool| page.tool_enabled(tool))
+        .map(|tool| agent_tool_about(page, tool, k));
+    let components = std::iter::once(pi_about(s, k)).chain(tools).collect();
     col()
         .w_full()
         .gap(20.0)

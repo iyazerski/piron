@@ -11,11 +11,13 @@ mod selection;
 
 use rune::{Color, El, Icon, Link, LinkPaint, TextStyle, Tx, col, el, row, text};
 use rune_kit::shell::{Sidebar, SidebarRow, SidebarSection};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, Kit, Switch};
 
+use super::model_selector::ModelOption;
 use super::widgets::{self, busy};
 use super::{details, icons};
 use crate::app::{Section, SettingsPage, State};
+use crate::data::Settings;
 
 use about::about;
 pub(super) use accounts::accounts_section;
@@ -232,6 +234,15 @@ pub(super) fn agent_tools_section(page: &SettingsPage, k: &Kit) -> El {
     loaded(page, k, || agent_tools(page, k, None))
 }
 
+fn default_model_option(s: &State) -> ModelOption {
+    let id = s.catalog.default_model();
+    let label = match id {
+        Some(id) => format!("{} (default)", s.catalog.label(id)),
+        None => "Default model".to_owned(),
+    };
+    ModelOption::new(DEFAULT_MODEL, label).mark(id.map(str::to_owned))
+}
+
 fn missing_model(s: &State, model: Option<&str>) -> String {
     match (model, s.catalog.ready()) {
         (None, _) => String::new(),
@@ -441,6 +452,21 @@ fn labeled_row(k: &Kit, label: &str, hint: Option<&str>, shrink: bool, control: 
 
 fn setting_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {
     labeled_row(k, label, hint, false, control)
+}
+
+fn switch_setting(
+    k: &Kit,
+    label: &'static str,
+    hint: &str,
+    on: bool,
+    toggle: fn(&mut Settings),
+) -> El {
+    let switch = Switch::new(on)
+        .hide_label()
+        .label(label)
+        .on_toggle(move |s: &mut State| s.change_settings(toggle))
+        .build(k);
+    setting_row(k, label, Some(hint), switch)
 }
 
 fn wide_row(k: &Kit, label: &str, hint: Option<&str>, control: El) -> El {

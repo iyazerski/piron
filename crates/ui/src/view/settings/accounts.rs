@@ -73,12 +73,7 @@ pub(in crate::view) fn accounts_section(
     let mut connected = list.iter().filter(|a| a.source.is_some()).peekable();
     let has_connected = connected.peek().is_some();
     let featured = featured_accounts(list);
-    let pending = page
-        .accounts
-        .custom_form
-        .as_ref()
-        .map(|form| custom_provider_form(page, form, k, layer))
-        .or_else(|| page.accounts.chosen().map(|c| pending_provider(page, c, k)));
+    let pending = adding_provider(page, k, layer);
     let choosing = pending.is_some();
 
     let mut out = col().w_full().gap(24.0).children(pending);
@@ -156,6 +151,14 @@ pub(in crate::view) fn accounts_section(
     out
 }
 
+/// The custom provider's form, or the sign-in of the provider being added.
+fn adding_provider(page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
+    match &page.accounts.custom_form {
+        Some(form) => Some(custom_provider_form(form, k, layer)),
+        None => page.accounts.chosen().map(|c| pending_provider(page, c, k)),
+    }
+}
+
 fn featured_provider_row(page: &SettingsPage, account: &FeaturedAccount<'_>, k: &Kit) -> El {
     let key_variant = if account.oauth.is_some() {
         ButtonVariant::Outline
@@ -195,12 +198,7 @@ pub(super) fn providers(
         }
         Some(Ok(list)) => list,
     };
-    let pending = page
-        .accounts
-        .custom_form
-        .as_ref()
-        .map(|form| custom_provider_form(page, form, k, layer))
-        .or_else(|| page.accounts.chosen().map(|c| pending_provider(page, c, k)));
+    let pending = adding_provider(page, k, layer);
     let Some(panel) = provider_panel(s, page, list, k) else {
         let body = pending.unwrap_or_else(|| empty_providers(page, list, k, layer));
         return (body, None);

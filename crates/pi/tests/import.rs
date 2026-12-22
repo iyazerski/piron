@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use piron_pi::import::{Harness, Roots, imported_session_id, prepare_import_in, status_in};
+use piron_pi::import::{Harness, Roots, imported_session_id, prepare_import, status};
 use piron_pi::session::Summary;
 use piron_pi::transcript::{Part, Role, Tail, Transcripts, Window};
 use rustc_hash::FxHashSet;
@@ -134,10 +134,46 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
                     }]
                 }
             }),
+            // A parallel call written after the first result. Nothing below links back to tr1.
+            json!({
+                "type": "assistant",
+                "uuid": "a1-tool2",
+                "parentUuid": "a1-tool",
+                "isSidechain": false,
+                "cwd": "/tmp/demo",
+                "sessionId": main_id,
+                "timestamp": "2026-12-21T10:00:02.100Z",
+                "message": {
+                    "id": "msg_1",
+                    "role": "assistant",
+                    "model": "claude-haiku-5-5",
+                    "stop_reason": "tool_use",
+                    "usage": { "input_tokens": 100, "output_tokens": 60 },
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "toolu_2",
+                        "name": "Read",
+                        "input": { "file_path": "/tmp/demo/bye.txt" }
+                    }]
+                }
+            }),
+            json!({
+                "type": "user",
+                "uuid": "tr2",
+                "parentUuid": "a1-tool2",
+                "isSidechain": false,
+                "cwd": "/tmp/demo",
+                "sessionId": main_id,
+                "timestamp": "2026-12-21T10:00:02.200Z",
+                "message": {
+                    "role": "user",
+                    "content": [{ "type": "tool_result", "tool_use_id": "toolu_2", "content": "goodbye" }]
+                }
+            }),
             json!({
                 "type": "assistant",
                 "uuid": "a2",
-                "parentUuid": "tr1",
+                "parentUuid": "tr2",
                 "isSidechain": false,
                 "cwd": "/tmp/demo",
                 "sessionId": main_id,
@@ -245,6 +281,22 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
                     }]
                 }
             }),
+            // Claude Code's own error notice must not become the chat's model.
+            json!({
+                "type": "assistant",
+                "uuid": "a4",
+                "parentUuid": "a3",
+                "isSidechain": false,
+                "cwd": "/tmp/demo",
+                "sessionId": main_id,
+                "timestamp": "2026-12-21T10:02:06.000Z",
+                "message": {
+                    "id": "msg_4",
+                    "role": "assistant",
+                    "model": "<synthetic>",
+                    "content": [{ "type": "text", "text": "API Error" }]
+                }
+            }),
         ],
     );
 
@@ -269,22 +321,28 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     );
 
     let roots = Roots {
-        claude_dir: Some(claude_dir),
-        codex_dir: None,
-        home_dir: Some(dir.path().to_owned()),
+        claude_dir,
+        codex_dir: dir.path().join(".codex"),
+        home_dir: dir.path().to_owned(),
     };
 
     let mut existing = FxHashSet::default();
-    let before = status_in(&roots, &existing);
+    let before = status(&roots, &existing);
     assert_eq!(before[0].harness, Harness::Claude);
     assert!(before[0].detected);
     assert_eq!(before[0].total, 1);
     assert_eq!(before[0].unsynced, 1);
     assert!(!before[1].detected);
 
-    let prepared = prepare_import_in(&roots, Harness::Claude, &sessions_dir, &existing, &[]);
+    let prepared = prepare_import(
+        &roots,
+        Harness::Claude,
+        &sessions_dir,
+        existing.clone(),
+        &[],
+    );
     assert_eq!(prepared.staged.len(), 1);
-    assert_eq!(prepared.failed, 0);
+    assert_eq!(prepared.report.failed, 0);
 
     let staged = prepared.staged.into_iter().next().unwrap();
     let expected_id = imported_session_id(Harness::Claude, main_id);
@@ -298,6 +356,7 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     assert_eq!(summary.cwd, Path::new("/tmp/demo"));
     assert_eq!(summary.title.as_deref(), Some("Claude Full Demo"));
     assert_eq!(summary.first_prompt.as_deref(), Some("Inspect this image"));
+    assert_eq!(summary.model.as_deref(), Some("anthropic/claude-haiku-5-5"));
 
     let mut transcript = Transcripts::default();
     let page = transcript
@@ -343,6 +402,10 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     assert_eq!(img.mime_type, "image/png");
     assert_eq!(img.data, TINY_PNG_B64);
 
+    for (id, output) in [("toolu_1", "hello world"), ("toolu_2", "goodbye")] {
+        let result = transcript.tool(&staged.target, id).unwrap().unwrap();
+        assert_eq!(result.text, output);
+    }
     let dangling_out = transcript
         .tool(&staged.target, "toolu_dangling")
         .unwrap()
@@ -350,7 +413,7 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     assert!(dangling_out.text.contains("did not complete"));
 
     // Re-checking status now reports 0 unsynced and 1 imported.
-    let after = status_in(&roots, &existing);
+    let after = status(&roots, &existing);
     assert_eq!(after[0].total, 1);
     assert_eq!(after[0].imported, 1);
     assert_eq!(after[0].unsynced, 0);
@@ -376,6 +439,12 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
                     "cwd": "/tmp/codex-demo",
                     "source": "exec"
                 }
+            }),
+            // A forked chat repeats its parent's metadata.
+            json!({
+                "timestamp": "2026-12-21T12:00:00.050Z",
+                "type": "session_meta",
+                "payload": { "id": "parent", "cwd": "/tmp/parent", "source": "exec" }
             }),
             json!({
                 "timestamp": "2026-12-21T12:00:00.100Z",
@@ -559,21 +628,21 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
     );
 
     let roots = Roots {
-        claude_dir: None,
-        codex_dir: Some(codex_dir),
-        home_dir: Some(dir.path().to_owned()),
+        claude_dir: dir.path().join(".claude"),
+        codex_dir,
+        home_dir: dir.path().to_owned(),
     };
 
     let mut existing = FxHashSet::default();
-    let before = status_in(&roots, &existing);
+    let before = status(&roots, &existing);
     assert_eq!(before[1].harness, Harness::Codex);
     assert!(before[1].detected);
     assert_eq!(before[1].total, 1);
     assert_eq!(before[1].unsynced, 1);
 
-    let prepared = prepare_import_in(&roots, Harness::Codex, &sessions_dir, &existing, &[]);
+    let prepared = prepare_import(&roots, Harness::Codex, &sessions_dir, existing.clone(), &[]);
     assert_eq!(prepared.staged.len(), 1);
-    assert_eq!(prepared.failed, 0);
+    assert_eq!(prepared.report.failed, 0);
 
     let staged = prepared.staged.into_iter().next().unwrap();
     staged.temp.persist_noclobber(&staged.target).unwrap();
@@ -723,16 +792,28 @@ fn same_project_across_claude_codex_and_piron_unifies_cwd() {
     );
 
     let roots = Roots {
-        claude_dir: Some(claude_dir),
-        codex_dir: Some(codex_dir),
-        home_dir: Some(dir.path().to_owned()),
+        claude_dir,
+        codex_dir,
+        home_dir: dir.path().to_owned(),
     };
 
     // Piron already has this project open via the symlink path: all 4 imported chats must adopt it.
     let known = vec![link_repo.clone()];
     let existing = FxHashSet::default();
-    let claude = prepare_import_in(&roots, Harness::Claude, &sessions_dir, &existing, &known);
-    let codex = prepare_import_in(&roots, Harness::Codex, &sessions_dir, &existing, &known);
+    let claude = prepare_import(
+        &roots,
+        Harness::Claude,
+        &sessions_dir,
+        existing.clone(),
+        &known,
+    );
+    let codex = prepare_import(
+        &roots,
+        Harness::Codex,
+        &sessions_dir,
+        existing.clone(),
+        &known,
+    );
     assert_eq!(claude.staged.len(), 2);
     assert_eq!(codex.staged.len(), 2);
 

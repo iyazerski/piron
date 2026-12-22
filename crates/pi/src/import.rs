@@ -1,19 +1,20 @@
 mod claude;
 mod codex;
 
-use std::io::{BufWriter, Write};
+use std::fmt::Display;
+use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tempfile::NamedTempFile;
+use tempfile::{NamedTempFile, TempPath};
 use uuid::Uuid;
 
-use crate::Image;
 use crate::session::session_folder;
+use crate::{Image, jsonl};
 
 /// Fixed namespace UUID for deterministic imported session IDs.
 const IMPORT_NAMESPACE: Uuid = Uuid::from_bytes([
@@ -34,6 +35,20 @@ impl Harness {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+        }
+    }
+
+    fn provider(self) -> &'static str {
+        match self {
+            Self::Claude => "anthropic",
+            Self::Codex => "openai-codex",
+        }
+    }
+
+    fn api(self) -> &'static str {
+        match self {
+            Self::Claude => "anthropic-messages",
+            Self::Codex => "openai-responses",
         }
     }
 }
@@ -59,37 +74,59 @@ pub struct ImportReport {
     pub errors: Vec<String>,
 }
 
+impl ImportReport {
+    fn new(harness: Harness) -> Self {
+        Self {
+            harness,
+            imported: 0,
+            skipped: 0,
+            failed: 0,
+            errors: Vec::new(),
+        }
+    }
+
+    /// Count every failure, but describe only the first few.
+    pub fn fail(&mut self, path: &Path, error: impl Display) {
+        self.failed += 1;
+        if self.errors.len() < 5 {
+            self.errors.push(format!("{}: {error:#}", path.display()));
+        }
+    }
+}
+
 /// Directories where external harnesses store their session files.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Roots {
-    pub claude_dir: Option<PathBuf>,
-    pub codex_dir: Option<PathBuf>,
-    pub home_dir: Option<PathBuf>,
+    pub claude_dir: PathBuf,
+    pub codex_dir: PathBuf,
+    pub home_dir: PathBuf,
 }
 
 impl Roots {
-    pub fn discover() -> Self {
-        let home_dir = std::env::var_os("HOME").map(PathBuf::from);
-        Self::resolve(home_dir)
-    }
-
     pub fn from_home(home: &Path) -> Self {
-        Self::resolve(Some(home.to_owned()))
+        let dir = |variable: &str, default: &str| {
+            std::env::var_os(variable)
+                .filter(|value| !value.is_empty())
+                .map_or_else(|| home.join(default), PathBuf::from)
+        };
+        Self {
+            claude_dir: dir("CLAUDE_CONFIG_DIR", ".claude"),
+            codex_dir: dir("CODEX_HOME", ".codex"),
+            home_dir: home.to_owned(),
+        }
     }
 
-    fn resolve(home_dir: Option<PathBuf>) -> Self {
-        let claude_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home_dir.as_ref().map(|h| h.join(".claude")));
-        let codex_dir = std::env::var_os("CODEX_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home_dir.as_ref().map(|h| h.join(".codex")));
-        Self {
-            claude_dir,
-            codex_dir,
-            home_dir,
+    fn harness_dir(&self, harness: Harness) -> &Path {
+        match harness {
+            Harness::Claude => &self.claude_dir,
+            Harness::Codex => &self.codex_dir,
+        }
+    }
+
+    fn discover(&self, harness: Harness) -> Vec<SourceSession> {
+        match harness {
+            Harness::Claude => claude::discover(&self.claude_dir),
+            Harness::Codex => codex::discover(&self.codex_dir),
         }
     }
 }
@@ -97,78 +134,68 @@ impl Roots {
 /// Unpublished imported session file ready to be moved into place under the engine lock.
 pub struct StagedSession {
     pub id: String,
-    pub temp: NamedTempFile,
+    /// A path, not an open file: a large import would run out of file descriptors.
+    pub temp: TempPath,
     pub target: PathBuf,
 }
 
 pub struct PreparedImport {
-    pub harness: Harness,
     pub staged: Vec<StagedSession>,
-    pub skipped: usize,
-    pub failed: usize,
-    pub errors: Vec<String>,
+    /// Chats skipped or failed so far. The caller counts the ones it publishes.
+    pub report: ImportReport,
 }
 
-pub(crate) struct SourceSession {
-    pub source_id: String,
-    pub path: PathBuf,
+struct SourceSession {
+    source_id: String,
+    path: PathBuf,
 }
 
-pub(crate) struct ImportedSession {
-    pub harness: Harness,
-    pub source_id: String,
-    pub cwd: PathBuf,
-    pub created: DateTime<Utc>,
-    pub title: Option<String>,
-    pub items: Vec<Item>,
+struct Session {
+    cwd: Option<PathBuf>,
+    created: DateTime<Utc>,
+    title: Option<String>,
+    items: Vec<Item>,
 }
 
-pub(crate) enum Item {
-    ModelChange {
-        timestamp: DateTime<Utc>,
-        provider: String,
-        model_id: String,
-    },
-    ThinkingLevelChange {
-        timestamp: DateTime<Utc>,
-        level: String,
-    },
-    User {
-        timestamp: DateTime<Utc>,
-        content: Vec<UserBlock>,
-    },
-    Assistant {
-        timestamp: DateTime<Utc>,
-        provider: String,
-        api: String,
-        model: String,
-        stop_reason: &'static str,
-        usage: Usage,
-        content: Vec<AssistantBlock>,
-        source_message_id: Option<String>,
-    },
+struct Item {
+    timestamp: DateTime<Utc>,
+    kind: ItemKind,
+}
+
+enum ItemKind {
+    Model(String),
+    Thinking(&'static str),
+    User(Vec<Block>),
+    Assistant(Reply),
     ToolResult {
-        timestamp: DateTime<Utc>,
-        tool_call_id: String,
-        tool_name: String,
-        content: Vec<UserBlock>,
+        call_id: String,
+        content: Vec<Block>,
         is_error: bool,
     },
     Compaction {
-        timestamp: DateTime<Utc>,
         summary: String,
         tokens_before: u64,
     },
 }
 
-pub(crate) enum UserBlock {
-    Text(String),
-    Image(Image),
+struct Reply {
+    model: String,
+    stop_reason: &'static str,
+    usage: Usage,
+    content: Vec<Block>,
 }
 
-pub(crate) enum AssistantBlock {
-    Text(String),
-    Thinking(String),
+/// A content block as pi stores it.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum Block {
+    Text {
+        text: String,
+    },
+    Image(Image),
+    Thinking {
+        thinking: String,
+    },
     ToolCall {
         id: String,
         name: String,
@@ -176,37 +203,19 @@ pub(crate) enum AssistantBlock {
     },
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Usage {
-    pub input: u64,
-    pub output: u64,
-    pub cache_read: u64,
-    pub cache_write: u64,
-    pub total_tokens: u64,
+impl Block {
+    fn text(text: impl Into<String>) -> Self {
+        Self::Text { text: text.into() }
+    }
 }
 
-impl Usage {
-    pub(crate) fn into_json(self) -> Value {
-        let total = if self.total_tokens > 0 {
-            self.total_tokens
-        } else {
-            self.input + self.output + self.cache_read + self.cache_write
-        };
-        json!({
-            "input": self.input,
-            "output": self.output,
-            "cacheRead": self.cache_read,
-            "cacheWrite": self.cache_write,
-            "totalTokens": total,
-            "cost": {
-                "input": 0.0,
-                "output": 0.0,
-                "cacheRead": 0.0,
-                "cacheWrite": 0.0,
-                "total": 0.0,
-            }
-        })
-    }
+#[derive(Clone, Copy, Default)]
+struct Usage {
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    cache_write: u64,
+    total: u64,
 }
 
 /// Deterministic pi session ID for an imported external chat.
@@ -215,548 +224,349 @@ pub fn imported_session_id(harness: Harness, source_id: &str) -> String {
     Uuid::new_v5(&IMPORT_NAMESPACE, key.as_bytes()).to_string()
 }
 
-pub fn status(existing_ids: &FxHashSet<String>) -> Vec<HarnessStatus> {
-    status_in(&Roots::discover(), existing_ids)
-}
-
-pub fn status_in(roots: &Roots, existing_ids: &FxHashSet<String>) -> Vec<HarnessStatus> {
+pub fn status(roots: &Roots, existing_ids: &FxHashSet<String>) -> Vec<HarnessStatus> {
     Harness::ALL
         .into_iter()
-        .map(|harness| harness_status(roots, harness, existing_ids))
+        .map(|harness| {
+            let mut imported = 0;
+            let mut unsynced = 0;
+            for source in roots.discover(harness) {
+                if existing_ids.contains(&imported_session_id(harness, &source.source_id)) {
+                    imported += 1;
+                } else if has_messages(harness, &source.path) {
+                    unsynced += 1;
+                }
+            }
+            HarnessStatus {
+                harness,
+                detected: roots.harness_dir(harness).is_dir(),
+                total: imported + unsynced,
+                imported,
+                unsynced,
+            }
+        })
         .collect()
 }
 
-fn harness_status(
-    roots: &Roots,
-    harness: Harness,
-    existing_ids: &FxHashSet<String>,
-) -> HarnessStatus {
-    let (detected, candidates) = discover_harness(roots, harness);
-    let mut imported = 0;
-    let mut unsynced = 0;
-    for candidate in candidates {
-        let target_id = imported_session_id(harness, &candidate.source_id);
-        if existing_ids.contains(&target_id) {
-            imported += 1;
-        } else if is_importable(harness, &candidate.path) {
-            unsynced += 1;
-        }
-    }
-    HarnessStatus {
-        harness,
-        detected: detected || imported > 0 || unsynced > 0,
-        total: imported + unsynced,
-        imported,
-        unsynced,
-    }
+/// Whether a file has real conversation turns. Stops at the first one.
+fn has_messages(harness: Harness, path: &Path) -> bool {
+    let is_message = match harness {
+        Harness::Claude => claude::is_message,
+        Harness::Codex => codex::is_message,
+    };
+    records(path).is_ok_and(|records| records.map_while(Result::ok).any(|r| is_message(&r)))
 }
 
 pub fn prepare_import(
-    harness: Harness,
-    sessions_dir: &Path,
-    existing_ids: &FxHashSet<String>,
-    known_cwds: &[PathBuf],
-) -> PreparedImport {
-    prepare_import_in(
-        &Roots::discover(),
-        harness,
-        sessions_dir,
-        existing_ids,
-        known_cwds,
-    )
-}
-
-pub fn prepare_import_in(
     roots: &Roots,
     harness: Harness,
     sessions_dir: &Path,
-    existing_ids: &FxHashSet<String>,
+    mut existing_ids: FxHashSet<String>,
     known_cwds: &[PathBuf],
 ) -> PreparedImport {
-    let (_, candidates) = discover_harness(roots, harness);
-    let codex_titles = match (harness, &roots.codex_dir) {
-        (Harness::Codex, Some(dir)) => codex::load_titles(dir),
-        _ => FxHashMap::default(),
+    let codex_titles = match harness {
+        Harness::Claude => FxHashMap::default(),
+        Harness::Codex => codex::load_titles(&roots.codex_dir),
     };
-    let canonical_known = build_known_cwds(known_cwds);
+    let known_cwds = index_known_cwds(known_cwds);
     let mut staged = Vec::new();
-    let mut skipped = 0;
-    let mut failed = 0;
-    let mut errors = Vec::new();
-    let mut seen_ids = existing_ids.clone();
+    let mut report = ImportReport::new(harness);
 
-    for candidate in candidates {
-        let target_id = imported_session_id(harness, &candidate.source_id);
-        if seen_ids.contains(&target_id) {
-            skipped += 1;
+    for source in roots.discover(harness) {
+        let id = imported_session_id(harness, &source.source_id);
+        if existing_ids.contains(&id) {
+            report.skipped += 1;
             continue;
         }
-        let parsed = match harness {
-            Harness::Claude => claude::parse(&candidate.path, roots.home_dir.as_deref()),
-            Harness::Codex => {
-                codex::parse(&candidate.path, roots.home_dir.as_deref(), &codex_titles)
+
+        let stage = || -> Result<Option<StagedSession>> {
+            let mut session = match harness {
+                Harness::Claude => claude::parse(&source.path)?,
+                Harness::Codex => codex::parse(&source.path)?,
+            };
+            let has_chat = session.items.iter().any(|item| {
+                matches!(
+                    item.kind,
+                    ItemKind::User(_) | ItemKind::Assistant(_) | ItemKind::Compaction { .. }
+                )
+            });
+            if !has_chat {
+                return Ok(None);
             }
+            if let Some(title) = codex_titles.get(&source.source_id) {
+                session.title = Some(title.clone());
+            }
+            session.items = close_tool_calls(session.items);
+            let cwd = session.cwd.as_deref().unwrap_or(&roots.home_dir);
+            let cwd = normalize_cwd(cwd, &roots.codex_dir, &known_cwds);
+            stage_session(
+                sessions_dir,
+                harness,
+                &source.source_id,
+                &id,
+                &cwd,
+                &session,
+            )
+            .map(Some)
         };
-        match parsed {
-            Ok(Some(mut session)) => {
-                session.cwd =
-                    normalize_cwd(&session.cwd, roots.codex_dir.as_deref(), &canonical_known);
-                repair_dangling_tool_calls(&mut session.items);
-                match stage_pi_session(sessions_dir, &target_id, &session) {
-                    Ok(item) => {
-                        seen_ids.insert(target_id);
-                        staged.push(item);
-                    }
-                    Err(e) => {
-                        failed += 1;
-                        if errors.len() < 5 {
-                            errors.push(format!("{}: {e:#}", candidate.path.display()));
-                        }
-                    }
-                }
+        match stage() {
+            Ok(Some(session)) => {
+                staged.push(session);
+                existing_ids.insert(id);
             }
-            Ok(None) => {
-                skipped += 1;
-            }
-            Err(e) => {
-                failed += 1;
-                if errors.len() < 5 {
-                    errors.push(format!("{}: {e:#}", candidate.path.display()));
-                }
-            }
+            Ok(None) => report.skipped += 1,
+            Err(e) => report.fail(&source.path, e),
         }
     }
 
-    PreparedImport {
-        harness,
-        staged,
-        skipped,
-        failed,
-        errors,
-    }
+    PreparedImport { staged, report }
 }
 
-fn discover_harness(roots: &Roots, harness: Harness) -> (bool, Vec<SourceSession>) {
-    match harness {
-        Harness::Claude => match &roots.claude_dir {
-            Some(dir) if dir.is_dir() => (true, claude::discover(dir)),
-            _ => (false, Vec::new()),
-        },
-        Harness::Codex => match &roots.codex_dir {
-            Some(dir) if dir.is_dir() => (true, codex::discover(dir)),
-            _ => (false, Vec::new()),
-        },
-    }
-}
-
-fn is_importable(harness: Harness, path: &Path) -> bool {
-    match harness {
-        Harness::Claude => claude::has_messages(path),
-        Harness::Codex => codex::has_messages(path),
-    }
-}
-
-fn build_known_cwds(known_cwds: &[PathBuf]) -> FxHashMap<PathBuf, PathBuf> {
-    let mut map = FxHashMap::default();
+/// Look up known folders by their own and their resolved paths.
+fn index_known_cwds(known_cwds: &[PathBuf]) -> FxHashMap<PathBuf, &Path> {
+    let mut known = FxHashMap::default();
     for path in known_cwds {
-        let cleaned = clean_path(path);
-        map.entry(cleaned.clone()).or_insert_with(|| path.clone());
+        known.entry(clean_path(path)).or_insert(path.as_path());
         if let Ok(canonical) = std::fs::canonicalize(path) {
-            map.entry(canonical).or_insert_with(|| path.clone());
+            known.entry(canonical).or_insert(path);
         }
     }
-    map
+    known
 }
 
 /// Normalize an imported session's working directory so chats from Claude Code, Codex, and Piron
 /// for the same folder land under one project in Piron.
-fn normalize_cwd(
-    raw: &Path,
-    codex_dir: Option<&Path>,
-    known: &FxHashMap<PathBuf, PathBuf>,
-) -> PathBuf {
+fn normalize_cwd(raw: &Path, codex_dir: &Path, known: &FxHashMap<PathBuf, &Path>) -> PathBuf {
     let cleaned = clean_path(raw);
-    let candidate = unwrap_harness_worktree(&cleaned, codex_dir).unwrap_or(cleaned);
-    let canonical = std::fs::canonicalize(&candidate).ok();
-    if let Some(canon) = &canonical
-        && let Some(existing) = known.get(canon)
+    let path = main_repo(&cleaned, codex_dir).unwrap_or(cleaned);
+    let canonical = std::fs::canonicalize(&path).ok();
+    match canonical
+        .as_ref()
+        .and_then(|path| known.get(path))
+        .or_else(|| known.get(&path))
     {
-        return existing.clone();
+        Some(known) => known.to_path_buf(),
+        None => canonical.unwrap_or(path),
     }
-    if let Some(existing) = known.get(&candidate) {
-        return existing.clone();
-    }
-    canonical.unwrap_or(candidate)
 }
 
-/// Strip trailing separators and redundant `.` segments without touching symlinks.
+/// Drop trailing separators and `.` segments without following symlinks.
 fn clean_path(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir if !out.as_os_str().is_empty() => {}
-            other => out.push(other),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        path.to_path_buf()
-    } else {
-        out
-    }
+    path.components().collect()
 }
 
-/// Map harness-managed ephemeral worktrees back to their main repository root:
-/// - Claude Code: `<repo>/.claude/worktrees/<name>` -> `<repo>`
-/// - Codex: `<codex_dir>/worktrees/<id>/<repo>` -> main repo from `.git` file's `gitdir:`
-fn unwrap_harness_worktree(path: &Path, codex_dir: Option<&Path>) -> Option<PathBuf> {
+/// Map a worktree that Claude Code or Codex manages back to its main repository.
+fn main_repo(path: &Path, codex_dir: &Path) -> Option<PathBuf> {
     // Claude Code: <repo>/.claude/worktrees/<name>
-    if let Some(worktrees_dir) = path.parent()
-        && worktrees_dir.file_name().and_then(|n| n.to_str()) == Some("worktrees")
-        && let Some(claude_meta) = worktrees_dir.parent()
-        && claude_meta.file_name().and_then(|n| n.to_str()) == Some(".claude")
-        && let Some(repo) = claude_meta.parent()
-        && !repo.as_os_str().is_empty()
+    if let Some(worktrees) = path
+        .ancestors()
+        .find(|dir| dir.ends_with(".claude/worktrees"))
     {
-        return Some(repo.to_path_buf());
+        return worktrees.ancestors().nth(2).map(Path::to_owned);
     }
 
-    // Codex: <codex_dir>/worktrees/<id>/<repo>
-    let in_codex_worktrees = codex_dir.is_some_and(|dir| {
-        let wt_root = dir.join("worktrees");
-        path.starts_with(&wt_root)
-            || std::fs::canonicalize(&wt_root)
-                .ok()
-                .is_some_and(|canon| path.starts_with(canon))
-    });
-    if in_codex_worktrees {
-        return main_repo_from_git_file(path);
-    }
-
-    None
-}
-
-/// Read a git worktree's `.git` file (`gitdir: <repo>/.git/worktrees/<name>`) and return `<repo>`.
-fn main_repo_from_git_file(worktree: &Path) -> Option<PathBuf> {
-    let dot_git = worktree.join(".git");
-    if !dot_git.is_file() {
+    // Codex: <codex_dir>/worktrees/<id>/<repo>, whose `.git` file names the main repository.
+    let worktrees = codex_dir.join("worktrees");
+    let managed = path.starts_with(&worktrees)
+        || std::fs::canonicalize(&worktrees).is_ok_and(|dir| path.starts_with(dir));
+    if !managed {
         return None;
     }
-    let text = std::fs::read_to_string(dot_git).ok()?;
-    let gitdir_raw = text.lines().next()?.strip_prefix("gitdir:")?.trim();
-    let gitdir = {
-        let p = Path::new(gitdir_raw);
-        if p.is_absolute() {
-            p.to_path_buf()
+    let git_file = std::fs::read_to_string(path.join(".git")).ok()?;
+    let git_dir = path.join(git_file.strip_prefix("gitdir:")?.trim());
+    let worktrees = git_dir.parent()?;
+    if !worktrees.ends_with(".git/worktrees") {
+        return None;
+    }
+    worktrees.ancestors().nth(2).map(Path::to_owned)
+}
+
+/// Give every tool call a result before the next turn or the end of the chat, as model APIs require.
+fn close_tool_calls(items: Vec<Item>) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::with_capacity(items.len());
+    let mut open: Vec<String> = Vec::new();
+    let unfinished = |call_id: String, timestamp| Item {
+        timestamp,
+        kind: ItemKind::ToolResult {
+            call_id,
+            content: vec![Block::text(
+                "Tool call did not complete before the session ended.",
+            )],
+            is_error: true,
+        },
+    };
+
+    for item in items {
+        if let ItemKind::ToolResult { call_id, .. } = &item.kind {
+            open.retain(|id| id != call_id);
         } else {
-            worktree.join(p)
+            out.extend(open.drain(..).map(|id| unfinished(id, item.timestamp)));
         }
-    };
-    let worktrees_dir = gitdir.parent()?;
-    if worktrees_dir.file_name().and_then(|n| n.to_str()) != Some("worktrees") {
-        return None;
+        if let ItemKind::Assistant(reply) = &item.kind {
+            open.extend(reply.content.iter().filter_map(|block| match block {
+                Block::ToolCall { id, .. } => Some(id.clone()),
+                _ => None,
+            }));
+        }
+        out.push(item);
     }
-    let common_git = worktrees_dir.parent()?;
-    if common_git.file_name().and_then(|n| n.to_str()) != Some(".git") {
-        return None;
+    if let Some(timestamp) = out.last().map(|item| item.timestamp) {
+        out.extend(open.into_iter().map(|id| unfinished(id, timestamp)));
     }
-    common_git.parent().map(Path::to_path_buf)
+    out
 }
 
-/// Ensure every assistant toolCall has a matching toolResult before the next turn or end of file.
-pub(crate) fn repair_dangling_tool_calls(items: &mut Vec<Item>) {
-    let mut out = Vec::with_capacity(items.len());
-    let mut pending: Vec<(String, String, DateTime<Utc>)> = Vec::new();
-
-    let flush_pending = |pending: &mut Vec<(String, String, DateTime<Utc>)>,
-                         out: &mut Vec<Item>| {
-        for (id, name, timestamp) in pending.drain(..) {
-            out.push(Item::ToolResult {
-                timestamp,
-                tool_call_id: id,
-                tool_name: name,
-                content: vec![UserBlock::Text(
-                    "Tool call did not complete before the session ended.".to_owned(),
-                )],
-                is_error: true,
-            });
-        }
-    };
-
-    for item in items.drain(..) {
-        match item {
-            Item::ToolResult {
-                ref tool_call_id, ..
-            } => {
-                if let Some(pos) = pending.iter().position(|(id, _, _)| id == tool_call_id) {
-                    pending.remove(pos);
-                }
-                out.push(item);
-            }
-            Item::Assistant {
-                timestamp,
-                ref content,
-                ..
-            } => {
-                flush_pending(&mut pending, &mut out);
-                for block in content {
-                    if let AssistantBlock::ToolCall { id, name, .. } = block {
-                        pending.push((id.clone(), name.clone(), timestamp));
-                    }
-                }
-                out.push(item);
-            }
-            other => {
-                flush_pending(&mut pending, &mut out);
-                out.push(other);
-            }
-        }
-    }
-    flush_pending(&mut pending, &mut out);
-    *items = out;
-}
-
-fn stage_pi_session(
+fn stage_session(
     sessions_dir: &Path,
-    session_id: &str,
-    session: &ImportedSession,
+    harness: Harness,
+    source_id: &str,
+    id: &str,
+    cwd: &Path,
+    session: &Session,
 ) -> Result<StagedSession> {
-    if session.items.is_empty() {
-        bail!("session has no messages");
-    }
-    let folder = session_folder(sessions_dir, &session.cwd)?;
+    let folder = session_folder(sessions_dir, cwd)?;
     std::fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
-
-    let stamp = session.created.format("%Y-%m-%dT%H-%M-%S-%3fZ");
-    let target = folder.join(format!("{stamp}_{session_id}.jsonl"));
     let temp = NamedTempFile::new_in(&folder)
         .with_context(|| format!("creating temporary file in {}", folder.display()))?;
 
-    {
-        let mut writer = BufWriter::new(temp.as_file());
-        write_pi_jsonl(&mut writer, session_id, session)?;
-        writer.flush()?;
-    }
-    temp.as_file().sync_all()?;
-
-    Ok(StagedSession {
-        id: session_id.to_owned(),
-        temp,
-        target,
-    })
-}
-
-fn write_pi_jsonl(
-    writer: &mut impl Write,
-    session_id: &str,
-    session: &ImportedSession,
-) -> Result<()> {
-    let created_iso = iso(session.created);
+    let mut writer = BufWriter::new(temp.as_file());
     write_line(
-        writer,
+        &mut writer,
         &json!({
             "type": "session",
             "version": 3,
-            "id": session_id,
-            "timestamp": created_iso,
-            "cwd": session.cwd,
+            "id": id,
+            "timestamp": iso(session.created),
+            "cwd": cwd,
         }),
     )?;
+    write_entries(&mut writer, harness, source_id, session)?;
+    writer.flush()?;
+    drop(writer);
+    temp.as_file().sync_all()?;
 
-    let mut next_id: u32 = 1;
-    let mut parent: Option<String> = None;
+    let stamp = session.created.format("%Y-%m-%dT%H-%M-%S-%3fZ");
+    Ok(StagedSession {
+        id: id.to_owned(),
+        temp: temp.into_temp_path(),
+        target: folder.join(format!("{stamp}_{id}.jsonl")),
+    })
+}
 
-    let alloc = |next_id: &mut u32| -> String {
-        let id = format!("{:08x}", *next_id);
-        *next_id += 1;
-        id
+fn write_entries(
+    writer: &mut impl Write,
+    harness: Harness,
+    source_id: &str,
+    session: &Session,
+) -> Result<()> {
+    let mut count = 0_u32;
+    let mut parent = Value::Null;
+    let mut append = |kind: &str, timestamp: DateTime<Utc>, mut entry: Value| {
+        count += 1;
+        let id = format!("{count:08x}");
+        if kind == "compaction" {
+            // Pointing at itself keeps no earlier entries in context, only the summary.
+            entry["firstKeptEntryId"] = id.as_str().into();
+        }
+        entry["type"] = kind.into();
+        entry["id"] = id.as_str().into();
+        entry["parentId"] = std::mem::replace(&mut parent, id.into());
+        entry["timestamp"] = iso(timestamp).into();
+        write_line(writer, &entry)
     };
 
-    // Record import provenance as a plain custom entry (ignored by pi LLM context).
-    let meta_id = alloc(&mut next_id);
-    write_line(
-        writer,
-        &json!({
-            "type": "custom",
-            "id": meta_id,
-            "parentId": parent,
-            "timestamp": created_iso,
+    // Record where the chat came from. pi leaves custom entries out of the model's context.
+    append(
+        "custom",
+        session.created,
+        json!({
             "customType": "piron.import",
-            "data": {
-                "harness": session.harness.as_str(),
-                "sourceId": session.source_id,
-            },
+            "data": { "harness": harness.as_str(), "sourceId": source_id },
         }),
     )?;
-    parent = Some(meta_id);
-
-    if let Some(title) = session
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-    {
-        let id = alloc(&mut next_id);
-        write_line(
-            writer,
-            &json!({
-                "type": "session_info",
-                "id": id,
-                "parentId": parent,
-                "timestamp": created_iso,
-                "name": title,
-            }),
+    if let Some(title) = &session.title {
+        append(
+            "session_info",
+            session.created,
+            json!({ "name": title.trim() }),
         )?;
-        parent = Some(id);
     }
 
-    for item in &session.items {
-        let id = alloc(&mut next_id);
-        let entry = match item {
-            Item::ModelChange {
-                timestamp,
-                provider,
-                model_id,
-            } => json!({
-                "type": "model_change",
-                "id": id,
-                "parentId": parent,
-                "timestamp": iso(*timestamp),
-                "provider": provider,
-                "modelId": model_id,
-            }),
-            Item::ThinkingLevelChange { timestamp, level } => json!({
-                "type": "thinking_level_change",
-                "id": id,
-                "parentId": parent,
-                "timestamp": iso(*timestamp),
-                "thinkingLevel": level,
-            }),
-            Item::User { timestamp, content } => json!({
-                "type": "message",
-                "id": id,
-                "parentId": parent,
-                "timestamp": iso(*timestamp),
-                "message": {
-                    "role": "user",
-                    "content": user_blocks_json(content),
-                    "timestamp": timestamp.timestamp_millis(),
-                },
-            }),
-            Item::Assistant {
-                timestamp,
-                provider,
-                api,
-                model,
-                stop_reason,
-                usage,
-                content,
-                ..
-            } => json!({
-                "type": "message",
-                "id": id,
-                "parentId": parent,
-                "timestamp": iso(*timestamp),
-                "message": {
-                    "role": "assistant",
-                    "content": assistant_blocks_json(content),
-                    "api": api,
-                    "provider": provider,
-                    "model": model,
-                    "usage": usage.into_json(),
-                    "stopReason": stop_reason,
-                    "timestamp": timestamp.timestamp_millis(),
-                },
-            }),
-            Item::ToolResult {
-                timestamp,
-                tool_call_id,
-                tool_name,
+    let mut tool_names: FxHashMap<&str, &str> = FxHashMap::default();
+    for Item { timestamp, kind } in &session.items {
+        let millis = timestamp.timestamp_millis();
+        let (kind, entry) = match kind {
+            ItemKind::Model(model) => (
+                "model_change",
+                json!({ "provider": harness.provider(), "modelId": model }),
+            ),
+            ItemKind::Thinking(level) => {
+                ("thinking_level_change", json!({ "thinkingLevel": level }))
+            }
+            ItemKind::User(content) => (
+                "message",
+                json!({ "message": { "role": "user", "content": content, "timestamp": millis } }),
+            ),
+            ItemKind::Assistant(reply) => {
+                for block in &reply.content {
+                    if let Block::ToolCall { id, name, .. } = block {
+                        tool_names.insert(id, name);
+                    }
+                }
+                let usage = reply.usage;
+                (
+                    "message",
+                    json!({ "message": {
+                        "role": "assistant",
+                        "content": reply.content,
+                        "api": harness.api(),
+                        "provider": harness.provider(),
+                        "model": reply.model,
+                        "usage": {
+                            "input": usage.input,
+                            "output": usage.output,
+                            "cacheRead": usage.cache_read,
+                            "cacheWrite": usage.cache_write,
+                            "totalTokens": usage.total,
+                            "cost": {
+                                "input": 0.0,
+                                "output": 0.0,
+                                "cacheRead": 0.0,
+                                "cacheWrite": 0.0,
+                                "total": 0.0,
+                            },
+                        },
+                        "stopReason": reply.stop_reason,
+                        "timestamp": millis,
+                    } }),
+                )
+            }
+            ItemKind::ToolResult {
+                call_id,
                 content,
                 is_error,
-            } => json!({
-                "type": "message",
-                "id": id,
-                "parentId": parent,
-                "timestamp": iso(*timestamp),
-                "message": {
+            } => (
+                "message",
+                json!({ "message": {
                     "role": "toolResult",
-                    "toolCallId": tool_call_id,
-                    "toolName": tool_name,
-                    "content": tool_result_blocks_json(content),
+                    "toolCallId": call_id,
+                    "toolName": tool_names.get(call_id.as_str()).unwrap_or(&"tool"),
+                    "content": content,
                     "isError": is_error,
-                    "timestamp": timestamp.timestamp_millis(),
-                },
-            }),
-            Item::Compaction {
-                timestamp,
+                    "timestamp": millis,
+                } }),
+            ),
+            ItemKind::Compaction {
                 summary,
                 tokens_before,
-            } => json!({
-                "type": "compaction",
-                "id": id,
-                "parentId": parent,
-                "timestamp": iso(*timestamp),
-                // Retain-none compaction points to its own ID so pi replaces earlier context
-                // with the summary while keeping pre-compaction turns visible in history.
-                "summary": summary,
-                "firstKeptEntryId": id,
-                "tokensBefore": tokens_before,
-            }),
+            } => (
+                "compaction",
+                json!({ "summary": summary, "tokensBefore": tokens_before }),
+            ),
         };
-        write_line(writer, &entry)?;
-        parent = Some(id);
+        append(kind, *timestamp, entry)?;
     }
-
     Ok(())
-}
-
-fn user_blocks_json(blocks: &[UserBlock]) -> Value {
-    if let [UserBlock::Text(text)] = blocks {
-        return Value::String(text.clone());
-    }
-    tool_result_blocks_json(blocks)
-}
-
-fn tool_result_blocks_json(blocks: &[UserBlock]) -> Value {
-    Value::Array(
-        blocks
-            .iter()
-            .map(|b| match b {
-                UserBlock::Text(text) => json!({ "type": "text", "text": text }),
-                UserBlock::Image(image) => json!({
-                    "type": "image",
-                    "data": image.data,
-                    "mimeType": image.mime_type,
-                }),
-            })
-            .collect(),
-    )
-}
-
-fn assistant_blocks_json(blocks: &[AssistantBlock]) -> Value {
-    Value::Array(
-        blocks
-            .iter()
-            .map(|b| match b {
-                AssistantBlock::Text(text) => json!({ "type": "text", "text": text }),
-                AssistantBlock::Thinking(thinking) => json!({
-                    "type": "thinking",
-                    "thinking": thinking,
-                }),
-                AssistantBlock::ToolCall {
-                    id,
-                    name,
-                    arguments,
-                } => json!({
-                    "type": "toolCall",
-                    "id": id,
-                    "name": name,
-                    "arguments": arguments,
-                }),
-            })
-            .collect(),
-    )
 }
 
 fn write_line(writer: &mut impl Write, value: &Value) -> Result<()> {
@@ -769,40 +579,37 @@ fn iso(timestamp: DateTime<Utc>) -> String {
     timestamp.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-pub(crate) fn parse_timestamp(value: Option<&Value>) -> Option<DateTime<Utc>> {
-    match value? {
-        Value::String(s) => DateTime::parse_from_rfc3339(s)
-            .ok()
-            .map(|dt| dt.with_timezone(&Utc)),
-        Value::Number(n) => {
-            let v = n.as_i64()?;
-            // Heuristic: milliseconds are > 1e12, seconds are smaller.
-            if v > 1_000_000_000_000 {
-                DateTime::from_timestamp_millis(v)
-            } else {
-                DateTime::from_timestamp(v, 0)
+/// Stream a file's JSON records. Skips broken lines, such as one the harness is still writing.
+fn records(path: &Path) -> Result<impl Iterator<Item = Result<Value>> + use<>> {
+    let (mut reader, ..) = jsonl::open(path)?;
+    let mut line = Vec::new();
+    Ok(std::iter::from_fn(move || {
+        loop {
+            line.clear();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) => return None,
+                Ok(_) => {
+                    if let Ok(record) = serde_json::from_slice(&line) {
+                        return Some(Ok(record));
+                    }
+                }
+                Err(e) => return Some(Err(e.into())),
             }
         }
-        _ => None,
-    }
+    }))
 }
 
-pub(crate) fn parse_data_url(url: &str) -> Option<Image> {
-    let rest = url.strip_prefix("data:")?;
-    let (meta, data) = rest.split_once(',')?;
-    let mime = meta.strip_suffix(";base64")?;
-    if mime.is_empty() || data.is_empty() {
-        return None;
-    }
-    Some(Image {
-        mime_type: mime.to_owned(),
-        data: data.to_owned(),
-    })
+/// A field's text, unless it's missing or blank.
+fn text_at<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value[key].as_str().filter(|text| !text.trim().is_empty())
 }
 
-pub(crate) fn file_modified(path: &Path) -> DateTime<Utc> {
+fn timestamp_of(record: &Value) -> Option<DateTime<Utc>> {
+    record["timestamp"].as_str()?.parse().ok()
+}
+
+fn file_modified(path: &Path) -> DateTime<Utc> {
     std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .map(DateTime::<Utc>::from)
-        .unwrap_or_else(|_| Utc::now())
+        .and_then(|meta| meta.modified())
+        .map_or_else(|_| Utc::now(), DateTime::from)
 }

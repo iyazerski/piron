@@ -85,12 +85,13 @@ serde_json = { version = "1", features = ["raw_value"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 ring = "0.17"
 # The windows. Rune is pre-release and changes often: keep one tested revision.
+# The next commit, 02cee232, panics while painting in our UI tests. Retest before moving past it.
 # The theme supplies fonts. Skip media playback, PDF previews and web features.
-rune = { git = "https://github.com/anomalyco/rune", rev = "5829e585e00e5fc57e385350ac45af458e11abe5", default-features = false, features = ["aat", "accessibility", "autohint", "hunspell", "layer-effects", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "tt-hinting", "virtual-list", "x11"] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "5829e585e00e5fc57e385350ac45af458e11abe5", default-features = false, features = ["extra-widgets", "markdown", "menu", "shell-layout", "syntax"] }
-rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "5829e585e00e5fc57e385350ac45af458e11abe5" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "5829e585e00e5fc57e385350ac45af458e11abe5" }
-rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "5829e585e00e5fc57e385350ac45af458e11abe5" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "2dbc911bc05c131f40a56a0d7cef424e5b948df0", default-features = false, features = ["aat", "accessibility", "autohint", "hunspell", "layer-effects", "metal-backend", "partial-damage", "png", "retained-paint", "svg", "text-edit", "tt-hinting", "virtual-list", "x11"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "2dbc911bc05c131f40a56a0d7cef424e5b948df0", default-features = false, features = ["extra-widgets", "markdown", "menu", "shell-layout", "syntax"] }
+rune-markdown = { git = "https://github.com/anomalyco/rune", rev = "2dbc911bc05c131f40a56a0d7cef424e5b948df0" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "2dbc911bc05c131f40a56a0d7cef424e5b948df0" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "2dbc911bc05c131f40a56a0d7cef424e5b948df0" }
 # With only `ring` enabled, rustls picks its crypto provider on its own;
 # tokio-tungstenite leaves that to the app.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

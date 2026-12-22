@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	createMcpExtension,
 	type ExtensionAPI,
@@ -52,10 +52,12 @@ export function setMcpEnabled(agentDir: string, name: string, enabled: boolean):
 	else server.enabled = false;
 	const indent = (/^([ \t]+)\S/m.exec(text)?.[1]) || "  ";
 	const next = `${JSON.stringify(parsed, null, indent)}\n`;
-	const tmp = join(agentDir, `.mcp.json.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+	// Replace the file a link points to, so mcp.json can stay a link.
+	const target = realpathSync(path);
+	const tmp = join(dirname(target), `.mcp.json.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
 	try {
-		writeFileSync(tmp, next, { mode: statSync(path).mode & 0o777 });
-		renameSync(tmp, path);
+		writeFileSync(tmp, next, { mode: statSync(target).mode & 0o777 });
+		renameSync(tmp, target);
 	} catch (e) {
 		try {
 			unlinkSync(tmp);

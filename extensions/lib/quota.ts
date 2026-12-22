@@ -43,17 +43,23 @@ export async function accountQuota(pi: ExtensionAPI, registry: Registry): Promis
 	return Object.fromEntries(read.flatMap(result => result.status === "fulfilled" ? [result.value] : []));
 }
 
+async function keyOf(registry: Registry, model: Model<Api>): Promise<string> {
+	const auth = await registry.getApiKeyAndHeaders(model);
+	if (!auth.ok || !auth.apiKey) throw new Error(`no credentials for ${model.provider}`);
+	return auth.apiKey;
+}
+
+async function getJson<T>(url: string | URL, key: string, headers: Record<string, string> = {}, signal = AbortSignal.timeout(TIMEOUT_MS)): Promise<T> {
+	const response = await fetch(url, { headers: { Authorization: `Bearer ${key}`, ...headers }, signal });
+	if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+	return await response.json() as T;
+}
+
 /** The usage endpoint behind Codex CLI's `/status`. */
 async function codex(_pi: ExtensionAPI, registry: Registry, model: Model<Api>): Promise<QuotaWindow[]> {
-	const auth = await registry.getApiKeyAndHeaders(model);
-	if (!auth.ok || !auth.apiKey) throw new Error("no Codex credentials");
-	const account = accountOf(auth.apiKey);
-	const response = await fetch(`${model.baseUrl.replace(/\/+$/, "")}/wham/usage`, {
-		headers: { Authorization: `Bearer ${auth.apiKey}`, ...(account ? { "chatgpt-account-id": account } : {}) },
-		signal: AbortSignal.timeout(TIMEOUT_MS),
-	});
-	if (!response.ok) throw new Error(`Codex usage answered ${response.status}`);
-	const body = await response.json() as CodexUsage;
+	const key = await keyOf(registry, model);
+	const account = accountOf(key);
+	const body = await getJson<CodexUsage>(`${model.baseUrl.replace(/\/+$/, "")}/wham/usage`, key, account ? { "chatgpt-account-id": account } : {});
 	const windows: QuotaWindow[] = [];
 	for (const window of [body.rate_limit?.primary_window, body.rate_limit?.secondary_window]) {
 		if (window) windows.push({ label: span(window.limit_window_seconds), used: window.used_percent / 100, resetsAt: window.reset_at * 1000 });
@@ -91,14 +97,8 @@ function span(seconds: number): string {
 
 /** Bifrost's self-service quota of the calling virtual key, or of its access profile. */
 async function bifrost(_pi: ExtensionAPI, registry: Registry, model: Model<Api>): Promise<QuotaWindow[]> {
-	const auth = await registry.getApiKeyAndHeaders(model);
-	if (!auth.ok || !auth.apiKey) throw new Error("no Bifrost key");
-	const response = await fetch(new URL("/api/governance/virtual-keys/quota", model.baseUrl), {
-		headers: { Authorization: `Bearer ${auth.apiKey}` },
-		signal: AbortSignal.timeout(TIMEOUT_MS),
-	});
-	if (!response.ok) throw new Error(`Bifrost quota answered ${response.status}`);
-	const body = await response.json() as { budgets?: { max_limit: number; current_usage: number; reset_duration: string; last_reset: string }[] };
+	const url = new URL("/api/governance/virtual-keys/quota", model.baseUrl);
+	const body = await getJson<{ budgets?: { max_limit: number; current_usage: number; reset_duration: string; last_reset: string }[] }>(url, await keyOf(registry, model));
 	return (body.budgets ?? []).filter(budget => budget.max_limit > 0).map(budget => {
 		const resetsAt = nextReset(Date.parse(budget.last_reset), budget.reset_duration);
 		return {
@@ -118,17 +118,9 @@ interface LiteLLMBudget { max_budget: number | null; spend: number; budget_durat
  * to call these routes, which sit at the proxy's root rather than under its `/v1`.
  */
 async function litellm(_pi: ExtensionAPI, registry: Registry, model: Model<Api>): Promise<QuotaWindow[]> {
-	const auth = await registry.getApiKeyAndHeaders(model);
-	if (!auth.ok || !auth.apiKey) throw new Error("no LiteLLM key");
+	const apiKey = await keyOf(registry, model);
 	const signal = AbortSignal.timeout(TIMEOUT_MS);
-	const get = async <T>(path: string): Promise<T> => {
-		const response = await fetch(new URL(path, model.baseUrl), {
-			headers: { Authorization: `Bearer ${auth.apiKey}` },
-			signal,
-		});
-		if (!response.ok) throw new Error(`LiteLLM ${path} answered ${response.status}`);
-		return await response.json() as T;
-	};
+	const get = <T>(path: string) => getJson<T>(new URL(path, model.baseUrl), apiKey, {}, signal);
 	const key = await get<{ info: LiteLLMBudget & { user_id: string | null } }>("/key/info");
 	const budgets: LiteLLMBudget[] = [key.info];
 	if (key.info.user_id) {

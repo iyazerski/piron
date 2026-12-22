@@ -117,10 +117,11 @@ Call ${role.server} tools only in \`codemode\`: \`tools.${prefix}<name>(args)\`.
 		// Pi lists server instructions only for codemode and deferred servers, and the server may
 		// still be connecting. It connects in well under a second, so wait for its tools.
 		const deadline = Date.now() + SERVER_WAIT_MS;
-		let tool = pi.getAllTools().find((candidate) => candidate.name.startsWith(prefix));
+		const find = () => pi.getAllTools().find((candidate) => candidate.name.startsWith(prefix));
+		let tool = find();
 		while (!tool && Date.now() < deadline) {
 			await new Promise((resolve) => setTimeout(resolve, 100));
-			tool = pi.getAllTools().find((candidate) => candidate.name.startsWith(prefix));
+			tool = find();
 		}
 		const instructions = tool?.namespace?.instructions;
 		if (instructions) {
@@ -225,8 +226,8 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 			...tools.flatMap((role) => (role.mainRule ? [role.mainRule] : [])),
 			...(hasBrowser && hasWebTools ? ["Prefer web tools over `tools.browser_use` for pages that don't need interaction or login."] : []),
 		].map((line) => `- ${line}`);
-		const existing = event.systemPromptOptions.sections.tool_guidance;
-		event.systemPromptOptions.sections.tool_guidance = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");
+		const { sections } = event.systemPromptOptions;
+		sections.tool_guidance = [sections.tool_guidance, ...lines].filter(Boolean).join("\n");
 	});
 }
 

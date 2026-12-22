@@ -74,23 +74,11 @@ function modelsUrl(api: string, baseUrl: string): string {
 }
 
 function authHeaders(api: string, key: string | undefined, authHeader: boolean): Record<string, string> {
-	const headers: Record<string, string> = {};
-	if (api === "anthropic-messages") {
-		headers["anthropic-version"] = "2023-06-01";
-		if (key) {
-			if (authHeader) headers.Authorization = `Bearer ${key}`;
-			else headers["x-api-key"] = key;
-		}
-		return headers;
-	}
-	if (api === "google-generative-ai") {
-		if (key) {
-			if (authHeader) headers.Authorization = `Bearer ${key}`;
-			else headers["x-goog-api-key"] = key;
-		}
-		return headers;
-	}
-	if (key) headers.Authorization = `Bearer ${key}`;
+	const headers: Record<string, string> = api === "anthropic-messages" ? { "anthropic-version": "2023-06-01" } : {};
+	if (!key) return headers;
+	const own = authHeader ? undefined : ({ "anthropic-messages": "x-api-key", "google-generative-ai": "x-goog-api-key" } as Record<string, string>)[api];
+	if (own) headers[own] = key;
+	else headers.Authorization = `Bearer ${key}`;
 	return headers;
 }
 
@@ -109,22 +97,11 @@ function parseModels(api: string, body: unknown): DiscoveredModel[] {
 		out.push(model);
 	};
 
-	const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : undefined;
-	if (api === "google-generative-ai") {
-		const list = Array.isArray(record?.models) ? record.models : [];
-		for (const item of list) {
-			if (typeof item !== "object" || item === null) continue;
-			const entry = item as Record<string, unknown>;
-			const rawName = typeof entry.name === "string" ? entry.name.replace(/^models\//, "") : undefined;
-			push(rawName, entry.displayName);
-		}
-	} else {
-		const list = Array.isArray(record?.data) ? record.data : [];
-		for (const item of list) {
-			if (typeof item !== "object" || item === null) continue;
-			const entry = item as Record<string, unknown>;
-			push(entry.id, entry.display_name ?? entry.name);
-		}
+	const google = api === "google-generative-ai";
+	const list = (body as Record<string, unknown> | null)?.[google ? "models" : "data"];
+	for (const entry of Array.isArray(list) ? list : []) {
+		if (google) push(typeof entry?.name === "string" ? entry.name.replace(/^models\//, "") : undefined, entry?.displayName);
+		else push(entry?.id, entry?.display_name ?? entry?.name);
 	}
 	return out.sort((a, b) => a.id.localeCompare(b.id));
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { setMcpEnabled, signInMcp } from "../lib/mcp.ts";
@@ -33,6 +33,13 @@ test("toggles enabled in mcp.json while preserving private permissions, formatti
 				local: { command: "echo", args: ["hi"] },
 			},
 		});
+
+		const shared = join(dir, "shared.json");
+		await rename(path, shared);
+		await symlink(shared, path);
+		setMcpEnabled(dir, "local", false);
+		expect((await lstat(path)).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(await readFile(shared, "utf8")).mcpServers.local.enabled).toBe(false);
 
 		expect(() => setMcpEnabled(dir, "missing", false)).toThrow(/does not define/);
 

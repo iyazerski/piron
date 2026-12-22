@@ -108,7 +108,7 @@ export default function (pi: ExtensionAPI) {
 		if (!pi.getActiveTools().includes("codemode")) return;
 		const line =
 			"- Review (deferred, codemode): `tools.second_opinion` for a read-only cross-model review of a diff, plan, or design.";
-		const existing = event.systemPromptOptions.sections.tool_guidance;
-		event.systemPromptOptions.sections.tool_guidance = existing ? `${existing}\n${line}` : line;
+		const { sections } = event.systemPromptOptions;
+		sections.tool_guidance = [sections.tool_guidance, line].filter(Boolean).join("\n");
 	});
 }

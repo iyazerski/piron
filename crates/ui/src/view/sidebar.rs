@@ -1,7 +1,7 @@
 use std::hash::{Hash, Hasher};
 
 use chrono::{DateTime, Utc};
-use rune::{Anim, El, Icon, col, el, icon, memo, row, text};
+use rune::{Anim, El, Icon, el, icon, memo, row, text};
 use rune_kit::shell::{ROW_HEIGHT, RowStatus, Sidebar, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rustc_hash::FxHasher;
@@ -9,7 +9,7 @@ use rustc_hash::FxHasher;
 use super::icons;
 use super::list;
 use super::widgets::{busy, dot, tones, update_dot};
-use crate::app::{GROUP_CHATS, ListFilter, State, project_drop_key};
+use crate::app::{GROUP_CHATS, ListFilter, State};
 use crate::data::{Chat, Status};
 use crate::labels::ago;
 use crate::prefs::Prefs;
@@ -206,15 +206,7 @@ fn project(
         .focusable(false)
         .expanded(!collapsed)
         .key("folder");
-    let mut out = col()
-        .key(project_drop_key(key))
-        .radius(8.0)
-        .fill(if s.list.drop_project.as_deref() == Some(key) {
-            k.c.text_accent.alpha(0.1)
-        } else {
-            rune::Color::TRANSPARENT
-        })
-        .w_full()
+    let mut out = list::project_area(s, k, key, project)
         .gap(2.0)
         .pb(8.0)
         .motion(k.motion.disclosure)

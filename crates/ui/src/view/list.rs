@@ -6,8 +6,8 @@ use rune_kit::{
 
 use super::icons;
 use super::widgets::{busy, dot, engine_note, faint, head, head_titles, hide_button, tile, tones};
-use crate::app::{GROUP_CHATS, ListFilter, State, Window, project_drop_key};
-use crate::data::{Chat, Status};
+use crate::app::{DropProject, GROUP_CHATS, ListFilter, State, Window};
+use crate::data::{Chat, Project, Status};
 use crate::labels::{ago, short_model};
 
 const SEARCH_HEIGHT: f32 = 32.0;
@@ -252,12 +252,15 @@ fn rows(s: &State, k: &Kit, chats: &[Chat]) -> Vec<El> {
     let mut out = Vec::new();
     for (key, items) in groups(shown) {
         let collapsed = prefs.collapsed.contains(key);
-        out.push(section(s, k, key, &items, collapsed));
+        let mut area = project_area(s, k, key, items[0].project.as_ref())
+            .gap(1.0)
+            .child(section(k, key, &items, collapsed));
         if collapsed {
+            out.push(area);
             continue;
         }
         let limit = s.list.more.get(key).copied().unwrap_or(GROUP_CHATS);
-        out.extend(
+        area = area.children(
             items
                 .iter()
                 .take(limit)
@@ -265,8 +268,8 @@ fn rows(s: &State, k: &Kit, chats: &[Chat]) -> Vec<El> {
         );
         if items.len() > limit {
             let key = key.to_owned();
-            out.push(
-                row().key(format!("more-{key}")).w_full().pl(2.0).child(
+            area = area.child(
+                row().key("more").w_full().pl(2.0).child(
                     Button::new("Show more")
                         .variant(ButtonVariant::Ghost)
                         .on_press(move |s: &mut State| {
@@ -277,22 +280,34 @@ fn rows(s: &State, k: &Kit, chats: &[Chat]) -> Vec<El> {
                 ),
             );
         }
+        out.push(area);
     }
     out
 }
 
-fn section(s: &State, k: &Kit, key: &str, items: &[&Chat], collapsed: bool) -> El {
-    let project = items[0].project.as_ref();
-    let live = items.iter().any(|c| c.is_working());
-    let toggle = key.to_owned();
-    let mut head = row()
-        .key(project_drop_key(key))
-        .radius(6.0)
+/// Holds a project's header and chats. A chat can be dropped anywhere on it.
+pub(super) fn project_area(s: &State, k: &Kit, key: &str, project: Option<&Project>) -> El {
+    let area = col()
+        .key(format!("project-{key}"))
+        .w_full()
+        .radius(8.0)
         .fill(if s.list.drop_project.as_deref() == Some(key) {
             k.c.text_accent.alpha(0.1)
         } else {
             rune::Color::TRANSPARENT
-        })
+        });
+    match project {
+        Some(project) => area.data(DropProject(project.id.clone())),
+        None => area,
+    }
+}
+
+fn section(k: &Kit, key: &str, items: &[&Chat], collapsed: bool) -> El {
+    let project = items[0].project.as_ref();
+    let live = items.iter().any(|c| c.is_working());
+    let toggle = key.to_owned();
+    let mut head = row()
+        .key("folder")
         .w_full()
         .gap(8.0)
         .px(6.0)

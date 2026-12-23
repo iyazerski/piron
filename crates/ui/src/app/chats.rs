@@ -1,11 +1,14 @@
+use std::collections::{BTreeSet, HashMap};
+
 use rune::{Drag, Phase, PointerPress, PopupItem, PopupMenu, TextEdit, Tx};
 use serde_json::{Value, json};
 
 use super::{ChangeTarget, Changes, ChatPage, State, Window};
 
-pub fn project_drop_key(id: &str) -> String {
-    format!("drop-project-{}-{id}", id.len())
-}
+/// Marks a project's whole area in the chat list as a place to drop a chat.
+pub struct DropProject(pub String);
+
+const MOVE_TO: &str = "move-to:";
 
 pub enum ChatDialog {
     Rename {
@@ -29,8 +32,16 @@ impl State {
             Window::Main => "Open in Quick Window",
             Window::Quick => "Open in Main Window",
         };
+        let targets = self.move_targets(&id);
+        let movable = !targets.is_empty();
+        let projects = PopupMenu::new().items(
+            targets
+                .into_iter()
+                .map(|(project, title)| PopupItem::new(format!("{MOVE_TO}{project}"), title)),
+        );
         let menu = PopupMenu::new()
             .item(PopupItem::new("peer", other))
+            .submenu_enabled("Move to", projects, movable)
             .separator()
             .item(PopupItem::new("copy-id", "Copy Chat ID"))
             .item(PopupItem::new("rename", "Rename…"))
@@ -40,8 +51,43 @@ impl State {
             Some("copy-id") => tx.copy(&id),
             Some("rename") => s.ask_rename(id),
             Some("delete") => s.ask_delete(id),
-            _ => {}
+            Some(picked) => {
+                if let Some(project) = picked.strip_prefix(MOVE_TO) {
+                    s.move_chat(id, project.to_owned());
+                }
+            }
+            None => {}
         });
+    }
+
+    /// The ids and menu titles of the listed projects this chat can move to, by name.
+    fn move_targets(&self, id: &str) -> Vec<(String, String)> {
+        let chats = || self.list.chats.iter().flatten();
+        let Some(source) = chats().find(|chat| chat.id == id) else {
+            return Vec::new();
+        };
+        let projects: BTreeSet<(&str, &str, &str)> = chats()
+            .filter_map(|chat| chat.project.as_ref())
+            .map(|p| (p.name.as_str(), p.path.as_str(), p.id.as_str()))
+            .collect();
+        let mut named: HashMap<&str, usize> = HashMap::new();
+        for (name, ..) in &projects {
+            *named.entry(name).or_default() += 1;
+        }
+
+        projects
+            .into_iter()
+            .filter(|(_, _, project)| source.cwd != *project)
+            .map(|(name, path, project)| {
+                // Projects that share a name are told apart by their path.
+                let title = if named[name] > 1 {
+                    format!("{name} ({path})")
+                } else {
+                    name.to_owned()
+                };
+                (project.to_owned(), title)
+            })
+            .collect()
     }
 
     pub fn drag_chat(&mut self, id: &str, drag: &Drag, tx: &mut Tx) {
@@ -60,19 +106,7 @@ impl State {
         let dropped = drag.phase == Phase::Up;
         let [x, y] = drag.window_point();
         tx.element_at(x, y, move |s: &mut State, picked, _| {
-            let target = picked.and_then(|picked| {
-                s.list
-                    .chats
-                    .iter()
-                    .flatten()
-                    .filter_map(|chat| chat.project.as_ref())
-                    .find(|project| {
-                        let key = project_drop_key(&project.id);
-                        picked.key() == Some(key.as_str())
-                            || picked.path().contains(&format!("/{key}/"))
-                    })
-                    .map(|project| project.id.clone())
-            });
+            let target = picked.and_then(|p| p.data::<DropProject>().map(|p| p.0.clone()));
             let source = s.list.chats.iter().flatten().find(|chat| chat.id == id);
             let target = target.filter(|target| source.is_some_and(|chat| chat.cwd != *target));
             s.list.drop_project = target.clone();

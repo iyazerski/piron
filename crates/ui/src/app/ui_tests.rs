@@ -1,3 +1,4 @@
+mod chats;
 mod composer;
 mod markdown;
 mod mcp;

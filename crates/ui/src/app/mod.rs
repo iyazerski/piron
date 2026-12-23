@@ -29,7 +29,7 @@ use super::prefs::{Frame, Prefs, TextSize};
 
 pub use self::actions::Answer;
 pub use self::attach::Prep;
-pub use self::chats::{ChatDialog, project_drop_key};
+pub use self::chats::{ChatDialog, DropProject};
 pub use self::draft::{Catalog, Config, Draft, Load, Pick};
 pub use self::open_in::ProjectApp;
 pub use self::page::{

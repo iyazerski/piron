@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::settings::Settings;
+use crate::settings::{GuiMode, Settings};
 use piron_pi::packages::Installation;
 
 /// Cua Driver's permission guide waits for the user to flip both switches.
@@ -195,11 +195,14 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
     if !gui.is_empty() {
         extensions.push(dir.join("gui.js"));
         env.push(("PIRON_GUI_TOOLS".to_owned(), gui.join(",")));
-        if let Some(model) = &settings.gui_model {
-            env.push(("PIRON_GUI_MODEL".to_owned(), model.clone()));
-        }
-        if let Some(thinking) = &settings.gui_thinking {
-            env.push(("PIRON_GUI_THINKING".to_owned(), thinking.clone()));
+        if settings.gui_mode == GuiMode::Subagent {
+            env.push(("PIRON_GUI_MODE".to_owned(), "subagent".to_owned()));
+            if let Some(model) = &settings.gui_model {
+                env.push(("PIRON_GUI_MODEL".to_owned(), model.clone()));
+            }
+            if let Some(thinking) = &settings.gui_thinking {
+                env.push(("PIRON_GUI_THINKING".to_owned(), thinking.clone()));
+            }
         }
     }
     (extensions, env)

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { join, dirname } from "node:path";
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -7,6 +7,10 @@ import gui from "../gui.ts";
 import codemodeOnly from "../codemode-only.ts";
 import { GuiArtifacts } from "../lib/gui-artifacts.ts";
 import { withTestSession } from "./helpers.ts";
+
+afterEach(() => {
+	delete process.env.PIRON_GUI_MODE;
+});
 
 test("stages explicit GUI inputs privately, exports outputs, and cleans staging", async () => {
 	const root = await mkdtemp(join("/tmp", "pi-gui-test-"));
@@ -46,6 +50,7 @@ test("stages explicit GUI inputs privately, exports outputs, and cleans staging"
 });
 
 test("rejects unavailable GUI models", async () => {
+	process.env.PIRON_GUI_MODE = "subagent";
 	await withTestSession([gui], async (session) => {
 		const runner = session.extensionRunner;
 		const browser = runner.getToolDefinition("browser_use");
@@ -55,6 +60,7 @@ test("rejects unavailable GUI models", async () => {
 });
 
 test("exposes GUI subagents as deferred tools and merges GUI and web guidance into tool_guidance", async () => {
+	process.env.PIRON_GUI_MODE = "subagent";
 	const stubTools = (pi: ExtensionAPI) => {
 		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "deferred", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 	};
@@ -102,5 +108,29 @@ test("exposes GUI subagents as deferred tools and merges GUI and web guidance in
 			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
 		);
 		expect(result.systemPromptOptions.sections.tool_guidance).toBeUndefined();
+	});
+});
+
+test("connects the chat to the GUI servers by default, without subagent tools", async () => {
+	let servers: ReturnType<ExtensionAPI["getMcpServers"]> = [];
+	const inspect = (pi: ExtensionAPI) => {
+		pi.on("before_agent_start", () => {
+			servers = pi.getMcpServers();
+		});
+	};
+	await withTestSession([gui, inspect], async (session) => {
+		await session.bindExtensions({});
+		const runner = session.extensionRunner;
+		expect(runner.getToolDefinition("browser_use")).toBeUndefined();
+		expect(runner.getToolDefinition("computer_use")).toBeUndefined();
+
+		const result = await runner.emitBeforeAgentStart(
+			{ messageType: "user", prompt: "hi" },
+			{ cwd: process.cwd(), selectedTools: session.getActiveToolNames() },
+		);
+		expect(servers.map((server) => [server.name, server.config.exposure])).toEqual([["cua-driver", "codemode"], ["browse", "codemode"]]);
+		const guidance = result.systemPromptOptions.sections.tool_guidance;
+		expect(guidance).toContain("Prefer `tools.mcp__browse__*` over `tools.mcp__cua_driver__*`");
+		expect(guidance).not.toContain("browser_use");
 	});
 });

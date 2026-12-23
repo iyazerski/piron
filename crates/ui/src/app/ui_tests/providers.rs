@@ -1,8 +1,9 @@
 use super::{
-    by_key, click, click_key, click_label, click_text, has_label, has_text, runtime, settle,
-    test_settings,
+    by_key, by_text, click, click_key, click_label, click_text, has_label, has_text, runtime,
+    settle, test_settings,
 };
-use crate::app::{Catalog, Section, Window};
+use crate::app::{Catalog, Section, State, Window};
+use rune::Runtime;
 
 #[test]
 fn the_context_limit_accepts_grouped_tokens_and_clears_to_model_defaults() {
@@ -443,12 +444,25 @@ fn agent_tools_keep_working_when_a_tool_check_fails() {
         s.change_settings(|v| v.browser_use = true);
     });
     settle(&mut ui);
-    let elements = ui.elements();
     assert!(
-        elements
-            .iter()
-            .any(|e| e.key.as_deref() == Some("gui-model-trigger"))
+        by_key(&ui.elements(), "gui-model-trigger").is_none(),
+        "direct mode uses the chat's model"
     );
+    // The mode is below the fold of the test window.
+    let [px, py, _, ph] = by_key(&ui.elements(), "settings-agent-tools-page")
+        .unwrap()
+        .rect;
+    ui.wheel(px + 8.0, py + ph / 2.0, -400.0);
+    settle(&mut ui);
+    let mode_top = |ui: &Runtime<State>| by_text(&ui.elements(), "Subagent").unwrap().rect[1];
+    let before = mode_top(&ui);
+    click_text(&mut ui, "Subagent");
+    assert!(by_key(&ui.elements(), "gui-model-trigger").is_some());
+    assert!(
+        (mode_top(&ui) - before).abs() < 0.5,
+        "switching the mode keeps the control in place"
+    );
+    ui.wheel(px + 8.0, py + ph / 2.0, 400.0);
 
     ui.update(|s, _| {
         s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {

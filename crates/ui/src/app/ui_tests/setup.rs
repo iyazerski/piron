@@ -83,6 +83,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         ]));
         tour.settings.settings = Some(Settings {
             second_opinion: true,
+            browser_use: true,
             ..test_settings()
         });
         tour.settings.tools.status = Some(ToolStatuses {
@@ -154,6 +155,10 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     );
     let elements = ui.elements();
     assert!(has_text(&elements, "Enable agent tools"));
+    assert!(
+        !has_text(&elements, "Subagent"),
+        "the tour leaves the browser and computer mode to Settings"
+    );
     assert!(has_text(&elements, "Codemode only"));
     assert!(has_text(&elements, "Background jobs"));
     assert!(has_text(&elements, "Second opinion"));

@@ -1,15 +1,17 @@
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { StringEnum } from "@earendil-works/pi-ai";
-import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type BeforeAgentStartEvent, type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { resolveModel, runPi, THINKING_LEVELS } from "./lib/child-pi.ts";
 import { GuiArtifacts } from "./lib/gui-artifacts.ts";
 
 /**
- * Isolate cua-driver and browse in child pi processes so screenshots and DOM/a11y snapshots stay
- * out of the main context. Keep both servers out of mcp.json so the main agent never connects to
- * them directly. Codemode fits cua-driver (62 tool schemas); browse is cheaper with direct tools.
+ * Browser and computer use in one of two modes, set by PIRON_GUI_MODE:
+ * - direct (default): the chat's pi connects to browse and cua-driver, and its own model drives them.
+ * - subagent: child pi processes run them, so screenshots and DOM/a11y snapshots stay out of the main
+ *   context. Codemode fits cua-driver there; browse is cheaper with direct tools.
  */
 
 const ROLE_ENV = "PI_GUI_SUBAGENT";
@@ -34,7 +36,8 @@ interface Role {
 	server: string;
 	description: string;
 	prompt: string;
-	mainRule?: string;
+	/** Extra guidance for the main agent, given the name it reaches the role's tools by. */
+	mainRule?: (name: string) => string;
 	serverExposure: "codemode" | "direct";
 }
 
@@ -49,8 +52,8 @@ const ROLES: Record<string, Role> = {
 		].join(" "),
 		serverExposure: "codemode",
 		// Main agents fell back to osascript, which hung on a macOS automation permission prompt.
-		mainRule:
-			"For macOS UI, prefer CLI/API/files; otherwise use `tools.computer_use`, not osascript/AppleScript/JXA (permission prompts can block).",
+		mainRule: (name) =>
+			`For macOS UI, prefer CLI/API/files; otherwise use ${name}, not osascript/AppleScript/JXA (permission prompts can block).`,
 		prompt: `Use cua-driver on the user's macOS desktop: query windows narrowly, act by element token with run_steps, and verify at checkpoints. Call get_guide when unsure. Don't quit apps or close windows you didn't open.
 
 ${SAFETY}
@@ -130,7 +133,7 @@ Call ${role.server} tools only in \`codemode\`: \`tools.${prefix}<name>(args)\`.
 	});
 }
 
-function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath: string): void {
+function setUpDelegation(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath: string): void {
 	for (const [roleName, role] of Object.entries(roles)) {
 		pi.registerTool({
 			name: role.tool,
@@ -209,26 +212,49 @@ function setUpMain(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath:
 	}
 
 	pi.on("before_agent_start", (event) => {
-		const active = pi.getActiveTools();
-		if (!active.includes("codemode")) return;
-		const tools = Object.values(roles);
-		if (tools.length === 0) return;
-		const hasBrowser = tools.some((role) => role.tool === "browser_use");
-		const preferBrowser = hasBrowser && tools.some((role) => role.tool === "computer_use");
-		const hasWebTools = pi.getAllTools().some((tool) =>
-			(tool.name === "web_search" || tool.name === "fetch_content")
-			&& (tool.exposure === "deferred" || tool.exposure === "codemode" || active.includes(tool.name)),
-		);
+		if (!pi.getActiveTools().includes("codemode")) return;
+		const name = (role: Role) => `\`tools.${role.tool}\``;
 		// Instructions shared across harnesses may name these MCP servers: route them to the subagents.
-		const lines = [
-			`GUI automation (deferred, codemode): ${tools.map((role) => `\`tools.${role.tool}\` (${role.server})`).join(", ")}. Use these instead of their MCP servers.`,
-			...(preferBrowser ? ["Prefer `tools.browser_use` over `tools.computer_use` for Chrome web apps."] : []),
-			...tools.flatMap((role) => (role.mainRule ? [role.mainRule] : [])),
-			...(hasBrowser && hasWebTools ? ["Prefer web tools over `tools.browser_use` for pages that don't need interaction or login."] : []),
-		].map((line) => `- ${line}`);
-		const { sections } = event.systemPromptOptions;
-		sections.tool_guidance = [sections.tool_guidance, ...lines].filter(Boolean).join("\n");
+		const intro = `GUI automation (deferred, codemode): ${Object.values(roles).map((role) => `${name(role)} (${role.server})`).join(", ")}. Use these instead of their MCP servers.`;
+		addGuidance(event, [intro, ...routingRules(pi, roles, name)]);
 	});
+}
+
+/** Connect the chat's pi to the servers. Codemode exposure keeps their schemas out of its context. */
+function setUpDirect(pi: ExtensionAPI, roles: Record<string, Role>): void {
+	for (const role of Object.values(roles)) {
+		pi.registerMcpServer(role.server, { command: role.server, args: ["mcp"], exposure: "codemode" });
+	}
+
+	// Pi activates codemode once a server connects, which can be after this event, so don't check for it.
+	pi.on("before_agent_start", (event) => {
+		const name = (role: Role) => `\`tools.${toolPrefix(role.server)}*\``;
+		addGuidance(event, [
+			`GUI automation (codemode): ${Object.values(roles).map((role) => `${name(role)} (${role.label})`).join(", ")}. View screenshots with \`image(result.content[i])\`, and return only what you need from large results.`,
+			"In the user's browser and apps, never send messages, post, submit forms, buy, delete, or change settings or accounts unless the user explicitly asks for it. Ask the user when a login, 2FA, CAPTCHA, permission prompt, or an unclear choice blocks you.",
+			...(roles.browser ? [`browse reads and writes files only in temp folders: copy uploads to ${tmpdir()} first and save outputs there, never in a repository.`] : []),
+			...routingRules(pi, roles, name),
+		]);
+	});
+}
+
+function routingRules(pi: ExtensionAPI, roles: Record<string, Role>, name: (role: Role) => string): string[] {
+	const { browser, computer } = roles;
+	const active = pi.getActiveTools();
+	const hasWebTools = pi.getAllTools().some((tool) =>
+		(tool.name === "web_search" || tool.name === "fetch_content")
+		&& (tool.exposure === "deferred" || tool.exposure === "codemode" || active.includes(tool.name)),
+	);
+	return [
+		...(browser && computer ? [`Prefer ${name(browser)} over ${name(computer)} for Chrome web apps.`] : []),
+		...Object.values(roles).flatMap((role) => (role.mainRule ? [role.mainRule(name(role))] : [])),
+		...(browser && hasWebTools ? [`Prefer web tools over ${name(browser)} for pages that don't need interaction or login.`] : []),
+	];
+}
+
+function addGuidance(event: BeforeAgentStartEvent, lines: string[]): void {
+	const { sections } = event.systemPromptOptions;
+	sections.tool_guidance = [sections.tool_guidance, ...lines.map((line) => `- ${line}`)].filter(Boolean).join("\n");
 }
 
 export default function (pi: ExtensionAPI) {
@@ -241,5 +267,7 @@ export default function (pi: ExtensionAPI) {
 	}
 	const enabled = process.env.PIRON_GUI_TOOLS?.split(",");
 	const roles = Object.fromEntries(Object.entries(ROLES).filter(([name]) => !enabled || enabled.includes(name)));
-	setUpMain(pi, roles, fileURLToPath(import.meta.url));
+	if (Object.keys(roles).length === 0) return;
+	if (process.env.PIRON_GUI_MODE === "subagent") setUpDelegation(pi, roles, fileURLToPath(import.meta.url));
+	else setUpDirect(pi, roles);
 }

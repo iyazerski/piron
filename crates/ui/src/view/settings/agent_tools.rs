@@ -1,14 +1,35 @@
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Kit, Placement, Switch};
+use rune_kit::{Button, ButtonVariant, Kit, Placement, SegmentedControl, Switch};
 
 use super::{
-    ActionLink, COMPUTER_USE, DEFAULT_MODEL, copy_log_link, default_model_option, error_line,
-    inline_row, inset, missing_model, section, setting_row, switch_setting,
+    ActionLink, COMPUTER_USE, CONTROL, DEFAULT_MODEL, copy_log_link, default_model_option,
+    error_line, inline_row, inset, missing_model, section, setting_row, switch_setting, wide_row,
 };
 use crate::app::{Outcome, SettingsPage, State};
-use crate::data::{AgentTool, ToolStatus, levels_of};
+use crate::data::{AgentTool, GuiMode, ToolStatus, levels_of};
 use crate::view::model_selector::{ModelSelector, model_options};
 use crate::view::widgets::busy;
+
+fn gui_mode(mode: GuiMode, k: &Kit) -> El {
+    // One hint for both modes, so switching doesn't resize the row and move the control.
+    let hint = "Direct uses the chat's model. Subagent uses a separate model and keeps screenshots out of the chat.";
+    let picker = SegmentedControl::new(
+        &["Direct", "Subagent"],
+        Some(usize::from(mode == GuiMode::Subagent)),
+    )
+    .width(Some(CONTROL))
+    .on_pick(|s: &mut State, i, _| {
+        s.change_settings(|v| {
+            v.gui_mode = if i == 0 {
+                GuiMode::Direct
+            } else {
+                GuiMode::Subagent
+            };
+        });
+    })
+    .build(k);
+    wide_row(k, "Mode", Some(hint), picker)
+}
 
 fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El {
     let settings = page.settings.as_ref();
@@ -81,7 +102,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     )
 }
 
-/// The setup tour omits the browser and computer model picker until the model list is available.
+/// The setup tour passes no `pickers`: it leaves out the browser and computer mode and model.
 pub(super) fn agent_tools(
     page: &SettingsPage,
     k: &Kit,
@@ -124,10 +145,14 @@ pub(super) fn agent_tools(
     if COMPUTER_USE {
         gui_body = gui_body.children(agent_tool(page, k, AgentTool::Computer));
     }
-    if on(|v| v.browser_use || v.computer_use)
+    if let Some(settings) = &page.settings
+        && (settings.browser_use || settings.computer_use)
         && let Some((s, layer)) = &mut pickers
     {
-        gui_body = gui_body.child(gui_model(s, page, k, layer));
+        gui_body = gui_body.child(gui_mode(settings.gui_mode, k));
+        if settings.gui_mode == GuiMode::Subagent {
+            gui_body = gui_body.child(gui_model(s, page, k, layer));
+        }
     }
     if let Some(why) = &page.tools.failed {
         gui_body = gui_body.child(error_line(k, &format!("Couldn't check the tools: {why}")));

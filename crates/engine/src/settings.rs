@@ -23,7 +23,8 @@ pub struct Settings {
     pub second_opinion: bool,
     pub browser_use: bool,
     pub computer_use: bool,
-    /// `provider/model` for browser and computer use; None uses pi's default.
+    pub gui_mode: GuiMode,
+    /// `provider/model` for the browser and computer subagent; None uses pi's default.
     pub gui_model: Option<String>,
     pub gui_thinking: Option<String>,
     /// `provider/model` ids the chat model picker offers; empty offers every model.
@@ -46,6 +47,7 @@ impl Default for Settings {
             // They install tools and ask for macOS permissions, so only on request.
             browser_use: false,
             computer_use: false,
+            gui_mode: GuiMode::default(),
             gui_model: None,
             gui_thinking: None,
             chat_models: Vec::new(),
@@ -61,6 +63,17 @@ pub enum SendBehavior {
     Queue,
     /// Hand it to pi after the current tool step.
     Steer,
+}
+
+/// Who drives the browser and computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GuiMode {
+    /// The chat's own model.
+    #[default]
+    Direct,
+    /// A child pi with its own model, which reports back to the chat.
+    Subagent,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

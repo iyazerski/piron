@@ -132,6 +132,7 @@ fn test_settings() -> crate::data::Settings {
         second_opinion: false,
         browser_use: false,
         computer_use: false,
+        gui_mode: crate::data::GuiMode::Direct,
         gui_model: None,
         gui_thinking: None,
         chat_models: vec![],

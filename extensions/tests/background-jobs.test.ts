@@ -54,7 +54,7 @@ test("job continuations use the current chat's tools, even when jobs have since 
 						expect(session.getActiveToolNames()).not.toContain("background_job");
 						expect(content + prompt).not.toContain("background_job");
 					} else {
-						expect(prompt).toContain('tools.background_job({action: "start", title, command, timeout_seconds})');
+						expect(prompt).toContain('tools.background_job({action: "start", title, command, timeout_seconds, on_success: {notify_user: true}');
 						expect(prompt).toContain('action: "update"');
 						expect(content).toContain('return await tools.background_job({"action":"status","id":"job-1"})');
 					}

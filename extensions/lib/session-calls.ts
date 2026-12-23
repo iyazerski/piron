@@ -3,8 +3,7 @@ import { stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Glob } from "bun";
-import type { SessionEntry, SessionHeader } from "@earendil-works/pi-coding-agent";
-import { outputTruncated } from "./tool-results.ts";
+import type { SessionEntry, SessionHeader, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
 export interface RecordedCall {
 	cwd: string;
@@ -21,6 +20,13 @@ export interface RecordedCall {
 	truncated?: boolean;
 	incompleteNested?: boolean;
 	argumentsMissing?: boolean;
+}
+
+function outputTruncated(result: Pick<ToolResultEvent, "toolName" | "content"> & { details?: unknown }): boolean {
+	const details = result.details as { fullOutputPath?: string; truncation?: { truncated: boolean } } | undefined;
+	if (result.toolName === "bash") return Boolean(details?.truncation?.truncated);
+	return result.toolName === "codemode" && (Boolean(details?.fullOutputPath)
+		|| result.content.some((part) => part.type === "text" && /^Warning: truncated output \(original token count:/m.test(part.text)));
 }
 
 export async function sessionFiles(selector: string, sessionsDir = `${process.env.PI_CODING_AGENT_DIR ?? `${process.env.HOME}/.pi/agent`}/sessions`): Promise<string[]> {

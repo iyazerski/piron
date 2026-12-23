@@ -187,11 +187,6 @@
 
       <h3>Know when to stay quiet</h3>
       <p>Like Oppi, Piron collapses repeated progress updates and labels images with their file paths when it can identify the source.</p>
-      <p>A short preview alone doesn’t mean the script lost output. We ran this example in pi 1.10.0:</p>
-      <pre><code class="language-javascript"><span class="keyword">const</span> lines = <span class="keyword">await</span> <span class="function">bash</span>(<span class="string">"seq 3000"</span>)
-<span class="keyword">return</span> lines.<span class="function">trim</span>().<span class="function">split</span>(<span class="string">"\n"</span>).<span class="property">length</span></code></pre>
-      <p>Pi’s preview showed 2,000 lines. The script counted all 3,000 and returned just the number. Piron gives no warning.</p>
-      <p>If pi cuts the script’s final result, its own notice already names the file with the full output. Piron used to add a hint to that notice, but models rarely followed it, so we removed it.</p>
 
       <aside class="note">
         <p><strong>Try it.</strong> <a href="../../#tool-routing">Settings → Tools → Codemode only</a> is on by default in Piron. If pi’s built-in Codemode is unavailable, Piron leaves the tool list alone. It doesn’t change your terminal pi settings.</p>

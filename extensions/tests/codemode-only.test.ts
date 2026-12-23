@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxAssistantMessage as reply, fauxProvider, fauxToolCall, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import codemodeOnly from "../codemode-only.ts";
@@ -178,6 +178,47 @@ test("saved functions from earlier chats still run without exposing the old API 
 		const result = session.messages.filter((m) => m.role === "toolResult").at(-1);
 		expect(result?.isError).toBe(false);
 		expect(JSON.stringify(result?.content)).toMatch(/before!.*after!.*undefined/);
+	});
+});
+
+test("scripts read large files whole and failed scripts report results they never returned", async () => {
+	const faux = fauxProvider();
+	await withTestSession([codemodeOnly, (pi) => pi.registerProvider(faux.provider)], async (session, root) => {
+		await session.bindExtensions({});
+		await session.setModel(faux.getModel());
+		const large = JSON.stringify(Array.from({ length: 5000 }, (_, i) => `entry ${i} é`), null, 1) + "\n";
+		await writeFile(join(root, "large.json"), large);
+		await writeFile(join(root, "minified.json"), JSON.stringify("x".repeat(60_000)));
+		await writeFile(join(root, "huge.log"), "line\n".repeat(300_000));
+		const scripts = [
+			`const whole = await read("large.json");
+await write("copy.json", whole);
+text(await read("large.json", 2, 1));
+return [JSON.parse(whole).length, JSON.parse(await read("minified.json")).length]`,
+			'return await read("huge.log")',
+			`text(await bash("echo already shown"));
+const found = await bash("echo useful finding");
+await bash("seq 2000");
+await bash("exit 3")`,
+		];
+		faux.setResponses(scripts.flatMap((code) => [reply(fauxToolCall("codemode", { code }), { stopReason: "toolUse" }), reply("done")]));
+		for (const index of scripts.keys()) await session.prompt(`step ${index}`);
+		const results = session.messages.filter((m) => m.role === "toolResult");
+		const outputs = results.map((m) => m.content.map((part) => part.type === "text" ? part.text : "").join("\n"));
+
+		expect(await readFile(join(root, "copy.json"), "utf8")).toBe(large);
+		expect(outputs[0]).toContain("[5000,60000]");
+		expect(outputs[0]).toContain("Use offset=3 to continue");
+		expect(outputs[0]).not.toContain("Results of successful calls");
+
+		expect(results[1].isError).toBe(true);
+		expect(outputs[1]).toContain("Pass offset and limit");
+
+		expect(results[2].isError).toBe(true);
+		expect(outputs[2]).toContain("Bash exited with code 3");
+		expect(outputs[2]).toContain("--- bash: echo useful finding\nuseful finding");
+		expect(outputs[2]).toContain("characters omitted");
+		expect(outputs[2].match(/already shown/g)).toHaveLength(1);
 	});
 });
 

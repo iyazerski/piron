@@ -127,12 +127,12 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 			'- Save self-contained functions with `define("name", fn)`. Call `use("name")(...args)` or list names with `return use()`. Pass data as arguments or use `load(key)`. New definitions and `store()` updates persist only on success. Failed scripts do not undo tool calls.',
 		];
 		if (helpers.size) lines.push("Async helpers (no prefix, throw on failure):");
-		if (helpers.has("read")) lines.push("- `read(path, offset?, limit?)` instead of cat or sed. Returns text directly (1-based line offset, line count) or an image for `image(await read(path))`.");
+		if (helpers.has("read")) lines.push("- `read(path, offset?, limit?)` instead of cat or sed. Returns the whole file up to 1MB, or a range (1-based line offset, line count) that may end with a `[… Use offset=…]` notice. Images work with `image(await read(path))`.");
 		if (helpers.has("edit")) lines.push("- `edit(path, [[oldText, newText], ...])` for targeted changes. Batch exact, unique, non-overlapping matches against the original file. No need to reread known text.");
 		if (helpers.has("write")) lines.push("- `write(path, content)` only for new files or complete rewrites.");
 		if (helpers.has("bash")) {
 			examples ??= shellExamples();
-			lines.push(`- \`return await bash("pwd")\`: \`bash(command, timeoutSeconds?)\` runs fresh Bash (${examples}), returns text and throws on nonzero exit (\`error.exit_code\`, \`error.output\`).`);
+			lines.push(`- \`return await bash("pwd")\`: \`bash(command, timeoutSeconds?)\` runs fresh Bash (${examples}), returns text and throws on nonzero exit (\`error.exit_code\`, \`error.output\`). Add \`|| true\` to searches that may match nothing.`);
 		}
 
 		if (pi.getSettings().codemode?.mode !== "only") {
@@ -140,7 +140,7 @@ export default function codemodeOnly(pi: ExtensionAPI) {
 				&& !helpers.has(name) && name !== "background_job");
 			if (other.length) lines.push(`- Other tools (inspect with \`await api(...)\`): ${other.map(({ name }) => name).join(", ")}.`);
 		}
-		if (active.includes("background_job")) lines.push('- For CI watches and long waits: `return await tools.background_job({action: "start", title, command, timeout_seconds})`. Set `resume_chat` or `notify_user` under `on_success`/`on_failure` at start or via `action: "update"` with `id` instead of polling or sleeping.');
+		if (active.includes("background_job")) lines.push('- For CI watches and long waits: `return await tools.background_job({action: "start", title, command, timeout_seconds, on_success: {notify_user: true}, on_failure: {resume_chat: "prompt"}})`. Both hooks take either field, at start or via `action: "update"` with `id` instead of polling or sleeping.');
 		const web = webToolsBullet(new Set(tools.filter((tool) => tool.exposure === "deferred").map((tool) => tool.name)));
 		if (web) lines.push(web);
 		if (options.sections.tool_guidance) lines.push(options.sections.tool_guidance);

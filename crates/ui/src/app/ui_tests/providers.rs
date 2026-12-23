@@ -443,12 +443,19 @@ fn agent_tools_keep_working_when_a_tool_check_fails() {
         s.change_settings(|v| v.browser_use = true);
     });
     settle(&mut ui);
-    let elements = ui.elements();
     assert!(
-        elements
-            .iter()
-            .any(|e| e.key.as_deref() == Some("gui-model-trigger"))
+        by_key(&ui.elements(), "gui-model-trigger").is_none(),
+        "direct mode uses the chat's model"
     );
+    // The mode is below the fold of the test window.
+    let [px, py, _, ph] = by_key(&ui.elements(), "settings-agent-tools-page")
+        .unwrap()
+        .rect;
+    ui.wheel(px + 8.0, py + ph / 2.0, -400.0);
+    settle(&mut ui);
+    click_text(&mut ui, "Subagent");
+    assert!(by_key(&ui.elements(), "gui-model-trigger").is_some());
+    ui.wheel(px + 8.0, py + ph / 2.0, 400.0);
 
     ui.update(|s, _| {
         s.settings_page_mut().unwrap().tools.status = Some(crate::data::ToolStatuses {

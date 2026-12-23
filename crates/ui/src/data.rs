@@ -681,6 +681,7 @@ pub struct Settings {
     pub second_opinion: bool,
     pub browser_use: bool,
     pub computer_use: bool,
+    pub gui_mode: GuiMode,
     pub gui_model: Option<String>,
     pub gui_thinking: Option<String>,
     pub chat_models: Vec<String>,
@@ -795,6 +796,13 @@ impl Settings {
             AgentTool::Computer => self.computer_use = on,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GuiMode {
+    Direct,
+    Subagent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

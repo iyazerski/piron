@@ -87,14 +87,14 @@ Titles come from the sidecar model through `pi -p` with no session, tools, user 
 
 ### Agent tools
 
-Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI model and chat model selections through environment variables. Tool settings take effect when pi next starts. The context window is refreshed before prompts, between tool steps, and before background job continuations.
+Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI mode, GUI model and chat model selections through environment variables. Tool settings take effect when pi next starts. The context window is refreshed before prompts, between tool steps, and before background job continuations.
 
 - Piron's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
 - Codemode only filters tool declarations in provider requests, not pi’s active tools. Nested calls still go through pi’s hooks. Pi passes `tool_call` a copy of the arguments, keeping Piron’s helpers out of saved scripts.
 - The script’s file and shell helpers are guidance, not a permission boundary. Function source lives in pi’s branch-scoped Codemode store. Only an explicit `use(name)` evaluates it, inside pi’s sandbox, never in the extension host.
 - The sidecar and the second-opinion reviewer load only Piron's context window extension. A GUI subagent also loads `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
 - Web access installs `pi-web-access` via `pi install` only after the user confirms, and toggles it in pi's own settings so terminal pi sees the same state.
-- Browser and computer use install browse or Cua Driver only after the user confirms. Both run their MCP server inside a subagent, so a chat's pi doesn't start them until a task needs them.
+- Browser and computer use install browse or Cua Driver only after the user confirms. In direct mode, the default, each chat's pi connects to their MCP servers when it starts. These are thin proxies to one shared process per tool. In subagent mode, only a subagent starts them, when a task needs one.
 - Outside macOS, browse pairs with a code that the app shows, because in WSL the browser is on Windows, where browse can't find or open it. The extension there reaches browse's relay on `127.0.0.1:19988` inside WSL through WSL's localhost forwarding.
 
 ## Background jobs

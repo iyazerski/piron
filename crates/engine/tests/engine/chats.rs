@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use piron_engine::engine::{ChatInfo, Engine, Status};
-use piron_engine::settings::{Notify, Settings};
+use piron_engine::settings::{GuiMode, Notify, Settings};
 use piron_pi::transcript::Window;
 use serde_json::{Value, json};
 
@@ -337,7 +337,7 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let unknown = json!({"guiModel": "faux/none"});
     assert!(tool(&engine, "set_settings", unknown).await.is_err());
     let picked = json!({"dictation":false, "sidecarModel": "faux/quick", "notify": "always", "openAtLogin": false, "expandTools": true, "sendBehavior": "queue",
-        "codemodeOnly": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiModel": "faux/quick", "guiThinking": "low",
+        "codemodeOnly": false, "backgroundJobs": false, "secondOpinion": true, "browserUse": true, "computerUse": false, "guiMode": "subagent", "guiModel": "faux/quick", "guiThinking": "low",
         "contextWindowLimit": 180_000, "chatModels": ["faux/quick"]});
     let saved = tool(&engine, "set_settings", picked.clone()).await.unwrap();
     assert_eq!(saved, picked);
@@ -373,6 +373,17 @@ async fn chats_are_titled_as_soon_as_they_start() {
         env.iter()
             .any(|(k, v)| k == "PIRON_CHAT_MODELS" && v == "faux/quick")
     );
+    assert!(
+        env.iter()
+            .any(|(k, v)| k == "PIRON_GUI_MODEL" && v == "faux/quick")
+    );
+    let direct = Settings {
+        gui_mode: GuiMode::Direct,
+        ..kept
+    };
+    let (_, env) = piron_engine::agent_tools::pi_options(dir.path(), &direct);
+    assert!(env.iter().any(|(k, _)| k == "PIRON_GUI_TOOLS"));
+    assert!(!env.iter().any(|(k, _)| k == "PIRON_GUI_MODEL"));
     let old = tempfile::tempdir().unwrap();
     std::fs::write(
         Settings::path(old.path()),

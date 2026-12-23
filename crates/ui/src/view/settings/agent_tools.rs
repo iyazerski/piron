@@ -11,12 +11,8 @@ use crate::view::model_selector::{ModelSelector, model_options};
 use crate::view::widgets::busy;
 
 fn gui_mode(mode: GuiMode, k: &Kit) -> El {
-    let hint = match mode {
-        GuiMode::Direct => "The chat's model does these tasks itself.",
-        GuiMode::Subagent => {
-            "A separate model does these tasks and reports back, keeping screenshots and page content out of the chat."
-        }
-    };
+    // One hint for both modes, so switching doesn't resize the row and move the control.
+    let hint = "Direct uses the chat's model. Subagent uses a separate model and keeps screenshots out of the chat.";
     let picker = SegmentedControl::new(
         &["Direct", "Subagent"],
         Some(usize::from(mode == GuiMode::Subagent)),
@@ -106,7 +102,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     )
 }
 
-/// The setup tour omits the browser and computer model picker until the model list is available.
+/// The setup tour passes no `pickers`: it leaves out the browser and computer mode and model.
 pub(super) fn agent_tools(
     page: &SettingsPage,
     k: &Kit,
@@ -151,11 +147,10 @@ pub(super) fn agent_tools(
     }
     if let Some(settings) = &page.settings
         && (settings.browser_use || settings.computer_use)
+        && let Some((s, layer)) = &mut pickers
     {
         gui_body = gui_body.child(gui_mode(settings.gui_mode, k));
-        if settings.gui_mode == GuiMode::Subagent
-            && let Some((s, layer)) = &mut pickers
-        {
+        if settings.gui_mode == GuiMode::Subagent {
             gui_body = gui_body.child(gui_model(s, page, k, layer));
         }
     }

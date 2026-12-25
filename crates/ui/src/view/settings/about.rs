@@ -357,17 +357,11 @@ fn pi_about(s: &State, k: &Kit) -> El {
                     .child(install()),
             ),
         },
-        PiState::Installing => Status::busy(
-            k,
-            Some(
-                text("Installing…")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            ),
-            Some(Hint::Plain(
-                "Piron also installs Node.js if needed. This may take a minute.".to_owned(),
-            )),
-        ),
+        PiState::Installing(stage) => Status {
+            meta: Some(busy(16.0, k)),
+            note: Some(Hint::Plain(stage.clone())),
+            actions: Some(ActionLink::new("Cancel", |s, _| s.cancel_pi_install()).build(k)),
+        },
         PiState::Failed { message, log } => Status {
             meta: None,
             note: Some(Hint::Error(message.clone())),

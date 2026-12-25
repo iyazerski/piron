@@ -62,7 +62,18 @@ pub fn parse_login_env(out: &[u8]) -> Option<Vec<(OsString, OsString)>> {
 /// GUI sessions may not include Pi's installer directories on PATH.
 #[cfg(unix)]
 pub fn find_pi() -> Option<PathBuf> {
-    if let Ok(pi) = which::which_global("pi") {
+    if let Ok(mut candidates) = which::which_all_global("pi")
+        && let Some(pi) = candidates.find(|path| {
+            // WSL appends the Windows PATH. Skip Windows npm shims, even if they
+            // appear before a Linux installation in the engine's search path.
+            std::env::var_os("WSL_DISTRO_NAME").is_none()
+                || !Command::new("wslpath")
+                    .arg("-w")
+                    .arg(path)
+                    .output()
+                    .is_ok_and(|out| out.stdout.get(1..3) == Some(b":\\"))
+        })
+    {
         return Some(pi);
     }
     let managed = std::env::var_os("PI_CODING_AGENT_DIR").map(|dir| PathBuf::from(dir).join("bin"));

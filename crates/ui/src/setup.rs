@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::Result;
 #[cfg(unix)]
 use anyhow::{Context, bail};
-use tokio::io::AsyncWriteExt;
+use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 #[cfg(unix)]
@@ -37,12 +37,14 @@ pub enum Status {
     #[cfg(windows)]
     NeedsWsl(String),
     #[cfg(windows)]
+    ChooseWsl(Vec<String>),
+    #[cfg(windows)]
     NeedsEngine(String),
     /// On Windows, the WSL distribution name. On macOS and Linux, `None`.
     NeedsPi(Option<String>),
     #[cfg(windows)]
     InstallingEngine,
-    InstallingPi,
+    InstallingPi(String),
     Ready,
     Failed {
         message: String,
@@ -83,21 +85,15 @@ fn running_from_ephemeral_bundle() -> bool {
         .is_some_and(is_ephemeral_bundle)
 }
 
+#[cfg(unix)]
 pub async fn inspect() -> Result<Status> {
-    #[cfg(windows)]
-    {
-        crate::wsl::inspect().await
+    #[cfg(target_os = "macos")]
+    if running_from_ephemeral_bundle() {
+        return Ok(Status::NeedsApplications);
     }
-    #[cfg(unix)]
-    {
-        #[cfg(target_os = "macos")]
-        if running_from_ephemeral_bundle() {
-            return Ok(Status::NeedsApplications);
-        }
-        match find_pi().await {
-            Some(_) => Ok(Status::Ready),
-            None => Ok(Status::NeedsPi(None)),
-        }
+    match find_pi().await {
+        Some(_) => Ok(Status::Ready),
+        None => Ok(Status::NeedsPi(None)),
     }
 }
 
@@ -119,20 +115,33 @@ pub async fn inspect_pi() -> Result<Option<PiInfo>> {
     }
 }
 
-pub async fn install_pi(distribution: Option<&str>) -> Result<PiInfo, InstallError> {
+#[cfg(windows)]
+fn wsl_setup(action: &str) -> Result<Command, InstallError> {
+    crate::wsl::pi_setup(action).map_err(|e| InstallError {
+        message: e.to_string(),
+        log: None,
+    })
+}
+
+pub async fn install_pi(
+    cancel: tokio::sync::oneshot::Receiver<()>,
+    progress: impl FnMut(String),
+) -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
-    let command = crate::wsl::pi_shell(distribution);
+    let command = wsl_setup("install")?;
     #[cfg(unix)]
     let command = {
-        let _ = distribution;
         let mut command = Command::new("/bin/sh");
-        command.arg("-s");
+        command.args(["-c", include_str!("../../../scripts/pi-install.sh")]);
         command
     };
     run_pi_setup(
         command,
-        Some(include_bytes!("../../../scripts/pi-install.sh")),
         "pi's installer",
+        async {
+            let _ = cancel.await;
+        },
+        progress,
     )
     .await
 }
@@ -141,31 +150,62 @@ pub async fn install_pi(distribution: Option<&str>) -> Result<PiInfo, InstallErr
 /// command the user set up.
 pub async fn update_pi() -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
-    {
-        let script = crate::wsl::pi_update_script();
-        run_pi_setup(
-            crate::wsl::pi_shell(None),
-            Some(script.as_bytes()),
-            "pi update",
-        )
-        .await
-    }
+    let command = wsl_setup("update")?;
     #[cfg(unix)]
-    {
+    let command = {
         let pi = find_pi().await.ok_or_else(|| InstallError {
             message: "Piron couldn't find pi to update.".to_owned(),
             log: None,
         })?;
         let mut command = Command::new(pi);
         command.args(["update", "--self"]);
-        run_pi_setup(command, None, "pi update").await
+        command
+    };
+    run_pi_setup(command, "pi update", std::future::pending(), |_| {}).await
+}
+
+// Only show our own stage labels and curl's percentages, never arbitrary installer output.
+async fn read_progress(
+    mut stdout: tokio::process::ChildStdout,
+    log: &mut Vec<u8>,
+    mut progress: impl FnMut(String),
+) -> std::io::Result<()> {
+    let mut buffer = [0; 4096];
+    let mut start = 0;
+    let mut stage = String::new();
+    loop {
+        let n = stdout.read(&mut buffer).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        for &byte in &buffer[..n] {
+            log.push(byte);
+            if byte != b'\n' && byte != b'\r' {
+                continue;
+            }
+            let line = String::from_utf8_lossy(&log[start..]);
+            start = log.len();
+            if let Some(label) = line.trim().strip_prefix("Piron: ") {
+                stage = label.to_owned();
+                progress(stage.clone());
+            } else if stage.starts_with("Downloading Node.js")
+                && let Some(percent) = line.split_whitespace().last()
+                && let Some(value) = percent
+                    .strip_suffix('%')
+                    .and_then(|n| n.parse::<f32>().ok())
+                && (0.0..=100.0).contains(&value)
+            {
+                progress(format!("{stage} {value:.0}%"));
+            }
+        }
     }
 }
 
 async fn run_pi_setup(
     mut command: Command,
-    script: Option<&[u8]>,
     what: &str,
+    cancel: impl Future<Output = ()>,
+    progress: impl FnMut(String),
 ) -> Result<PiInfo, InstallError> {
     command.kill_on_drop(true);
     #[cfg(unix)]
@@ -177,66 +217,78 @@ async fn run_pi_setup(
         // pi's installer runs non-interactively even when Piron is launched from a terminal.
         unsafe {
             command.pre_exec(|| {
-                libc::setsid();
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
                 Ok(())
             });
         }
     }
-    let run = async {
-        let Some(script) = script else {
-            return command.stdin(Stdio::null()).output().await;
-        };
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let mut stdin = child.stdin.take().expect("piped installer input");
-        // Drain output while writing the script, and close stdin before waiting for exit.
-        let send = async move { stdin.write_all(script).await };
-        let ((), output) = tokio::try_join!(send, child.wait_with_output())?;
-        Ok(output)
-    };
-    let output = tokio::time::timeout(INSTALL_TIMEOUT, run)
-        .await
-        .map_err(|_| InstallError {
-            message: format!(
-                "{what} took over {} minutes",
-                INSTALL_TIMEOUT.as_secs() / 60
-            ),
-            log: None,
-        })?
+    let mut child = command
+        .stdin(if cfg!(windows) {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| InstallError {
             message: format!("running {what}: {e}"),
             log: None,
         })?;
-    if !output.status.success() {
-        let both = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let log = piron_process::plain(&both);
-        let message = match output.status.code() {
-            Some(code) => format!("{what} failed (exit code {code})"),
-            None => format!("{what} was stopped by a signal"),
-        };
-        return Err(InstallError {
-            message,
-            log: (!log.trim().is_empty()).then_some(log),
-        });
-    }
-    match inspect_pi().await {
-        Ok(Some(info)) => Ok(info),
-        Ok(None) => Err(InstallError {
-            message: format!("{what} finished, but Piron couldn't find pi afterwards."),
-            log: None,
-        }),
-        Err(e) => Err(InstallError {
-            message: format!("{what} finished, but checking pi's version failed: {e:#}"),
-            log: None,
-        }),
-    }
+    // Keep the WSL supervisor's stdin open until cancellation or exit.
+    let lease = child.stdin.take();
+    let stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let run = async {
+        let (_, _, status) = tokio::try_join!(
+            read_progress(stdout, &mut out, progress),
+            stderr.read_to_end(&mut err),
+            child.wait()
+        )?;
+        Ok::<_, std::io::Error>(status)
+    };
+    let message = tokio::select! {
+        result = run => match result {
+            Ok(status) if status.success() => None,
+            Ok(status) => Some(format!("{what} failed ({status})")),
+            Err(e) => Some(format!("running {what}: {e}")),
+        },
+        () = cancel => Some("Installation cancelled.".to_owned()),
+        () = tokio::time::sleep(INSTALL_TIMEOUT) => Some(format!(
+            "{what} took over {} minutes. Check your connection and try again.",
+            INSTALL_TIMEOUT.as_secs() / 60
+        )),
+    };
+    drop(lease);
+    let message = if let Some(message) = message {
+        #[cfg(unix)]
+        if let Some(pid) = child.id() {
+            // SAFETY: setsid above made this child the leader of its own group.
+            unsafe {
+                libc::killpg(pid as i32, libc::SIGKILL);
+            }
+        }
+        #[cfg(windows)]
+        let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+        message
+    } else {
+        match inspect_pi().await {
+            Ok(Some(info)) => return Ok(info),
+            Ok(None) => format!("{what} finished, but Piron couldn't find pi afterwards."),
+            Err(e) => format!("{what} finished, but checking pi's version failed: {e:#}"),
+        }
+    };
+    out.push(b'\n');
+    out.extend(err);
+    let log = piron_process::plain(&String::from_utf8_lossy(&out));
+    Err(InstallError {
+        message,
+        log: (!log.trim().is_empty()).then_some(log),
+    })
 }
 
 #[cfg(unix)]

@@ -29,7 +29,7 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 
 The desktop app captures microphone audio. The engine owns the Sten child, so on Windows capture runs natively and transcription runs in WSL. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
-Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting and records its PID and version so `piron connect` replaces an older engine after an upgrade. The Windows app runs the same command in the default WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
+Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting and records its PID and version so `piron connect` replaces an older engine after an upgrade. The Windows app runs the same command in the selected WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
 
 ## Sources of truth
 
@@ -117,7 +117,7 @@ The app talks to the engine over a Unix socket (`engine.sock`, mode 0600) with J
 
 ## Releases
 
-The Windows MSIX package carries both Linux engine architectures, built without the default `desktop` feature so WSL doesn't need GUI libraries. Setup changes only the current user's Piron files in the approved WSL distribution, not pi, its settings, or its sessions. The app connects only to a matching engine version. Consent to engine installation and later upgrades is tied to the distribution, so changing WSL's default requires new consent before installing there.
+The Windows MSIX package carries both Linux engine architectures, built without the default `desktop` feature so WSL doesn't need GUI libraries. Setup changes only the current user's Piron files in the approved WSL distribution, not pi, its settings, or its sessions. The app connects only to a matching engine version. Piron pins the selected distribution for all commands, independently of WSL's default. Selecting a distribution does not grant consent to install or upgrade the engine. The bundled Linux binary resolves pi in the same login environment for setup and execution.
 
 Windows is distributed exclusively through the Microsoft Store, which signs the package and manages updates. The app never checks GitHub releases for Windows updates and opens the engine archive itself to stream it to WSL, which need not have access to the package directory. Process package identity is still checked at launch so unpackaged local dev builds register their own notification identity.
 

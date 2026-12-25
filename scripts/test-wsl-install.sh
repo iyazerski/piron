@@ -25,6 +25,40 @@ HOME="$work/home" sh -c "$(cat scripts/wsl-install.sh)" sh "$version" < "$work/e
 share="$work/home/.local/share/piron"
 test -s "$share/sten-notices.txt"
 STEN_MODEL_DIR="$work/empty-models" "$share/sten" status | grep -Fx '{"installed":false}'
+# Like a version manager, put pi on PATH only in the login shell. Startup
+# chatter must not hide it, and clicking install again must not reinstall it.
+mkdir "$work/home/node tools"
+printf 'echo "shell banner"\nexport PATH="$HOME/node tools:$PATH"\n' > "$work/home/.bash_profile"
+printf '#!/bin/sh\necho 1.2.3\n' > "$work/home/node tools/pi"
+chmod +x "$work/home/node tools/pi"
+setup() {
+  HOME="$work/home" "$work/home/.local/bin/piron" pi-setup "$1"
+}
+test "$(setup find)" = "$work/home/node tools/pi"
+test "$(setup version)" = "$(printf '%s\n1.2.3' "$work/home/node tools/pi")"
+setup install
+
+# Closing the Windows input pipe must stop a stuck npm update inside Linux.
+printf '#!/bin/sh\necho $$ > "$HOME/updating"\nexec sleep 60\n' > "$work/home/node tools/pi"
+mkfifo "$work/input"
+HOME="$work/home" timeout 10 sh scripts/wsl-pi-setup.sh update < "$work/input" &
+supervisor=$!
+exec 3>"$work/input"
+for attempt in $(seq 1 50); do
+  [ -s "$work/home/updating" ] && break
+  sleep 0.1
+done
+exec 3>&-
+status=0
+wait "$supervisor" || status=$?
+test "$status" = 137
+test -s "$work/home/updating"
+if kill -0 "$(cat "$work/home/updating")" 2>/dev/null; then
+  echo "The cancelled update is still running." >&2
+  exit 1
+fi
+
+rm "$work/home/.bash_profile"
 # An idle engine never calls pi. Stand in for that external executable at discovery only.
 ln -s /bin/false "$work/home/.local/bin/pi"
 HOME="$work/home" PIRON_DIR="$work/state" PI_CODING_AGENT_DIR="$work/home/.pi/agent" \

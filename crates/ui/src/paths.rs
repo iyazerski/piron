@@ -21,6 +21,7 @@ pub async fn to_wsl(path: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} isn't valid Unicode", path.display()))?;
     let script = r#"printf '%s\n' "$WSL_DISTRO_NAME" && wslpath -a -u "$1""#;
     let out = crate::wsl::command()
+        .map_err(|e| e.to_string())?
         .args(["--exec", "sh", "-c", script, "sh", picked])
         .output()
         .await

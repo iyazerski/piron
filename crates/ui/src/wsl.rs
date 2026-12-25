@@ -8,36 +8,27 @@ use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
 
 use crate::setup::{PiInfo, Status, parse_version};
 
-const FIND_PI_SNIPPET: &str = r#"
-find_pi() {
-    agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
-    for candidate in \
-        "$agent_dir/bin/pi" \
-        "$HOME/.pi/agent/bin/pi" \
-        "$HOME/.local/bin/pi" \
-        "$HOME/.bun/bin/pi" \
-        "$HOME/.npm-global/bin/pi" \
-        "/opt/homebrew/bin/pi" \
-        "/usr/local/bin/pi"; do
-        if [ -x "$candidate" ]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-    if found=$("${SHELL:-/bin/sh}" -ilc 'command -v pi' </dev/null 2>/dev/null) && [ -n "$found" ] && [ -x "$found" ]; then
-        case "$(wslpath -w "$found" 2>/dev/null || true)" in
-            [A-Za-z]:\\*) ;;
-            *) printf '%s\n' "$found"; return 0 ;;
-        esac
-    fi
-    return 1
-}
-"#;
+// Both windows and the reconnect loop must use the same distribution for the
+// lifetime of the app, even if the user changes WSL's default mid-install.
+static DISTRIBUTION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-pub fn command() -> Command {
+pub fn distribution() -> Option<&'static str> {
+    DISTRIBUTION.get().map(String::as_str)
+}
+
+fn wsl() -> Command {
     let mut command = Command::from(rune::process::command("wsl.exe"));
     command.kill_on_drop(true);
     command
+}
+
+pub fn command() -> Result<Command> {
+    let mut command = wsl();
+    command.args([
+        "--distribution",
+        distribution().context("Choose a WSL distribution first")?,
+    ]);
+    Ok(command)
 }
 
 fn detail(output: &Output) -> String {
@@ -46,6 +37,10 @@ fn detail(output: &Output) -> String {
     } else {
         &output.stderr
     };
+    decode(bytes)
+}
+
+fn decode(bytes: &[u8]) -> String {
     if bytes.contains(&0) {
         String::from_utf16_lossy(
             &bytes
@@ -63,9 +58,9 @@ fn detail(output: &Output) -> String {
     }
 }
 
-/// Map both mounted drives and Linux folders through the engine's default distribution.
+/// Map both mounted drives and Linux folders through the engine's distribution.
 pub async fn windows_folder(path: &str) -> Result<std::path::PathBuf> {
-    let output = command()
+    let output = command()?
         .args(["--exec", "wslpath", "-w", path])
         .output()
         .await?;
@@ -80,30 +75,67 @@ pub async fn windows_folder(path: &str) -> Result<std::path::PathBuf> {
     Ok(folder)
 }
 
-pub async fn inspect() -> Result<Status> {
-    let script = format!(
-        "set -eu\n{FIND_PI_SNIPPET}\n{}",
-        r#"
-printf '%s\n' "$WSL_DISTRO_NAME"
-if [ "$("$HOME/.local/bin/piron" --version 2>/dev/null || true)" != "$1" ]; then
-    echo engine
-elif find_pi >/dev/null; then
-    echo ready
-else
-    echo pi
-fi
-"#
-    );
+pub async fn inspect(preferred: Option<&str>) -> Result<Status> {
+    if let Some(name) = distribution() {
+        return probe(name).await;
+    }
     let output = tokio::time::timeout(
         Duration::from_secs(30),
-        command()
+        wsl().args(["--list", "--quiet"]).output(),
+    )
+    .await
+    .context("Listing WSL distributions timed out")?;
+    let output = match output {
+        Ok(output) => output,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Status::NeedsWsl(String::new()));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if !output.status.success() {
+        return Ok(Status::NeedsWsl(detail(&output)));
+    }
+    let names: Vec<_> = decode(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if names.is_empty() {
+        return Ok(Status::NeedsWsl(String::new()));
+    }
+    if let Some(name) = preferred.filter(|name| names.iter().any(|n| n == name)) {
+        return probe(name).await;
+    }
+    if names.len() == 1 && preferred.is_none() {
+        return probe(&names[0]).await;
+    }
+    Ok(Status::ChooseWsl(names))
+}
+
+pub async fn probe(name: &str) -> Result<Status> {
+    let script = r#"
+set -eu
+piron="$HOME/.local/bin/piron"
+if [ "$("$piron" --version 2>/dev/null || true)" != "$1" ]; then
+    echo engine
+else
+    pi=$("$piron" pi-setup find)
+    if [ -n "$pi" ]; then echo ready; else echo pi; fi
+fi
+"#;
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        wsl()
             .args([
+                "--distribution",
+                name,
                 "--cd",
                 "~",
                 "--exec",
                 "sh",
                 "-c",
-                &script,
+                script,
                 "sh",
                 crate::VERSION,
             ])
@@ -112,72 +144,52 @@ fi
     .await
     .context(
         "WSL didn't answer within 30 seconds. Finish setting up its Linux user, then try again",
-    )?;
-    let output = match output {
-        Ok(output) => output,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Status::NeedsWsl(String::new()));
-        }
-        Err(error) => return Err(error).context("checking WSL"),
-    };
+    )??;
     if !output.status.success() {
         return Ok(Status::NeedsWsl(detail(&output)));
     }
-    let text = String::from_utf8(output.stdout).context("reading WSL's response")?;
-    let mut lines = text.lines();
-    let distribution = lines
-        .next()
-        .filter(|s| !s.is_empty())
-        .context("WSL didn't name its distribution")?
-        .to_owned();
-    match lines.next() {
-        Some("engine") => Ok(Status::NeedsEngine(distribution)),
-        Some("pi") => Ok(Status::NeedsPi(Some(distribution))),
-        Some("ready") => Ok(Status::Ready),
+    let status = match std::str::from_utf8(&output.stdout)?.trim() {
+        "engine" => return Ok(Status::NeedsEngine(name.to_owned())),
+        "pi" => Status::NeedsPi(Some(name.to_owned())),
+        "ready" => Status::Ready,
         _ => bail!("unexpected WSL setup response"),
+    };
+    if DISTRIBUTION.get_or_init(|| name.to_owned()) != name {
+        bail!("Restart Piron to change WSL distributions");
     }
+    Ok(status)
 }
 
 pub async fn inspect_pi() -> Result<Option<PiInfo>> {
-    let script = format!(
-        "set -eu\n{FIND_PI_SNIPPET}\n{}",
-        r#"
-printf '%s\n' "$WSL_DISTRO_NAME"
-if PIRON_PI=$(find_pi); then
-    printf '%s\n' "$PIRON_PI"
-    export PIRON_PI
-    "$PIRON_PI" --version 2>/dev/null || "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" --version' </dev/null
-fi
-"#
-    );
+    let mut cmd = command()?;
     let output = tokio::time::timeout(
         Duration::from_secs(30),
-        command()
-            .args(["--cd", "~", "--exec", "sh", "-c", &script])
-            .output(),
+        cmd.args([
+            "--cd",
+            "~",
+            "--exec",
+            "sh",
+            "-c",
+            r#"exec "$HOME/.local/bin/piron" pi-setup version"#,
+        ])
+        .output(),
     )
     .await
-    .context("checking pi in WSL timed out")?
-    .context("checking pi in WSL")?;
+    .context("checking pi in WSL timed out")??;
     if !output.status.success() {
         bail!("couldn't check pi in WSL: {}", detail(&output));
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut lines = text.splitn(3, '\n');
-    let distribution = lines.next().unwrap_or("").trim();
-    let Some(path) = lines.next().map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(None);
+    let Some((path, version)) = text.split_once('\n') else {
+        if text.is_empty() {
+            return Ok(None);
+        }
+        bail!("pi --version printed no version");
     };
-    let version = lines
-        .next()
-        .and_then(parse_version)
-        .context("pi --version printed no version")?;
-    let location = if distribution.is_empty() {
-        path.to_owned()
-    } else {
-        format!("{distribution} · {path}")
-    };
-    Ok(Some(PiInfo { version, location }))
+    Ok(Some(PiInfo {
+        version: parse_version(version).context("pi --version printed no version")?,
+        location: format!("{} · {}", distribution().unwrap(), path.trim()),
+    }))
 }
 
 pub async fn install(distribution: &str) -> Result<Status> {
@@ -186,7 +198,7 @@ pub async fn install(distribution: &str) -> Result<Status> {
     let distro = ["--distribution", distribution, "--cd", "~", "--exec"];
     let output = tokio::time::timeout(
         Duration::from_secs(30),
-        command().args(distro).args(["uname", "-m"]).output(),
+        wsl().args(distro).args(["uname", "-m"]).output(),
     )
     .await
     .context("checking WSL architecture timed out")??;
@@ -205,7 +217,7 @@ pub async fn install(distribution: &str) -> Result<Status> {
     let file = std::fs::File::open(archive).context("opening the bundled WSL engine")?;
     let output = tokio::time::timeout(
         Duration::from_secs(180),
-        command()
+        wsl()
             .args(distro)
             .args([
                 "sh",
@@ -222,37 +234,36 @@ pub async fn install(distribution: &str) -> Result<Status> {
     if !output.status.success() {
         bail!("couldn't install the engine: {}", detail(&output));
     }
-    inspect().await
-}
-
-pub fn pi_shell(distribution: Option<&str>) -> Command {
-    let mut cmd = command();
-    if let Some(distro) = distribution {
-        cmd.args(["--distribution", distro]);
+    match probe(distribution).await? {
+        Status::NeedsEngine(_) => {
+            bail!("The installed engine doesn't match this version of Piron.")
+        }
+        status => Ok(status),
     }
-    cmd.args(["--cd", "~", "--exec", "sh", "-s"]);
-    cmd
 }
 
-pub fn pi_update_script() -> String {
-    // A login shell puts npm or Bun on PATH for a pi they installed. pi's path goes in the
-    // environment, which fish reads like sh, unlike positional arguments.
-    format!(
-        "set -eu\n{FIND_PI_SNIPPET}\n{}",
-        r#"
-if ! PIRON_PI=$(find_pi); then
-    echo "Piron couldn't find pi to update." >&2
-    exit 1
-fi
-export PIRON_PI
-exec "${SHELL:-/bin/sh}" -ilc 'exec "$PIRON_PI" update --self' </dev/null
-"#
-    )
+pub fn pi_setup(action: &str) -> Result<Command> {
+    let mut cmd = command()?;
+    cmd.args([
+        "--cd",
+        "~",
+        "--exec",
+        "sh",
+        "-c",
+        include_str!("../../../scripts/wsl-pi-setup.sh"),
+        "sh",
+        action,
+    ]);
+    Ok(cmd)
 }
 
 pub fn open_terminal() -> Result<()> {
     // A visible Linux shell lets the user install pi and sign in themselves.
     std::process::Command::new("wsl.exe")
+        .args([
+            "--distribution",
+            distribution().context("Choose a WSL distribution first")?,
+        ])
         .creation_flags(CREATE_NEW_CONSOLE)
         .spawn()
         .context("opening the WSL terminal")?;

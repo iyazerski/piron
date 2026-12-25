@@ -15,6 +15,7 @@ $stage = "target/msix"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory "$stage/Assets", "$stage/wsl" | Out-Null
 Copy-Item "target/$BuildProfile/piron.exe" "$stage/Piron.exe"
+Copy-Item -Recurse target/pi "$stage/pi"
 Copy-Item LICENSE, THIRD_PARTY_LICENSES.md $stage
 Copy-Item "assets/windows/msix/*.png" "$stage/Assets"
 foreach ($arch in "x86_64", "aarch64") {

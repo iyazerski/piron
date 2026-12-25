@@ -30,7 +30,7 @@ pub struct EngineStart {
 #[cfg(not(windows))]
 pub const DOWN: &str = "Piron's engine isn't running";
 #[cfg(windows)]
-pub const DOWN: &str = "Piron's engine in WSL isn't running. Open the main window to check setup.";
+pub const DOWN: &str = "Piron's engine isn't running. Open the main window to check setup.";
 
 /// How the app reaches the engine: its socket, which launchd keeps served.
 #[cfg(target_os = "macos")]
@@ -58,9 +58,15 @@ impl Link {
         })
     }
 
-    /// The engine runs in the selected WSL distribution, where scripts/wsl-install.sh puts it in ~/.local.
+    /// Both Windows backends speak the same line protocol over private pipes.
     #[cfg(windows)]
     pub fn new(_state_dir: &Path) -> std::io::Result<Self> {
+        if crate::native_windows() {
+            return Ok(Self {
+                program: std::env::current_exe()?,
+                args: &["engine"],
+            });
+        }
         Ok(Self {
             program: PathBuf::from("wsl.exe"),
             args: &[
@@ -104,7 +110,12 @@ impl Link {
     async fn connect(&self) -> Option<Connection> {
         let mut command = tokio::process::Command::from(rune::process::command(&self.program));
         #[cfg(windows)]
-        command.args(["--distribution", crate::wsl::distribution()?]);
+        if crate::native_windows() {
+            // Don't repeatedly launch an engine that cannot start before setup.
+            piron_process::find_pi()?;
+        } else {
+            command.args(["--distribution", crate::wsl::distribution()?]);
+        }
         let mut bridge = command
             .args(self.args)
             .stdin(std::process::Stdio::piped())

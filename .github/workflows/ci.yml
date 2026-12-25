@@ -148,7 +148,6 @@ jobs:
           test -s target/Piron.app/Contents/Resources/sten-notices.txt
           STEN_MODEL_DIR="$RUNNER_TEMP/empty-models" target/Piron.app/Contents/Helpers/sten status | grep -Fx '{"installed":false}'
 
-  # Windows runs only the app; its engine is the Linux one, in WSL.
   windows:
     needs: changes
     if: *run-ci
@@ -167,14 +166,24 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2.9.3
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build pi extensions
+        working-directory: extensions
+        run: |
+          bun install --frozen-lockfile
+          bun run build ../target/pi
       - name: Clippy
-        run: cargo clippy -p piron -p piron-ui --all-targets --locked -- -D warnings
+        run: cargo clippy -p piron -p piron-ui -p piron-git --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test -p piron-ui --locked
+        run: cargo test -p piron-ui -p piron-git --lib --locked
       - name: Test Windows app and reopen
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           cargo build --locked -p piron
+          node scripts/test-windows-engine.mjs
           $resources = llvm-readobj --coff-resources target/debug/piron.exe
           if (!($resources | Select-String 'Type: GROUP_ICON \(ID 14\)')) {
             throw "Missing icon resource in target/debug/piron.exe"
@@ -188,7 +197,7 @@ jobs:
           ./scripts/windows-msix.ps1 -Version 0.6.1 -BuildProfile debug
           $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path target/Piron.msix))
           try {
-            foreach ($path in "Piron.exe", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
+            foreach ($path in "Piron.exe", "pi/chat.js", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
               if (!$package.GetEntry($path)) { throw "Missing $path in MSIX" }
             }
             $manifest = [xml]::new()

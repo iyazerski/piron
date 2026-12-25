@@ -4,7 +4,9 @@
 //! its state. A run copies the blobs it changed into its chat's own object store.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, btree_map};
-use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
+use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -555,6 +557,23 @@ impl Turns {
     }
 }
 
+#[cfg(windows)]
+fn alternate_dirs(dirs: &[&Path]) -> OsString {
+    let mut list = OsString::new();
+    for (i, dir) in dirs.iter().enumerate() {
+        if i > 0 {
+            list.push(";");
+        }
+        if dir.as_os_str().as_encoded_bytes().contains(&b';') {
+            list.push(format!(r#""{}""#, dir.to_string_lossy().replace('\\', "/")));
+        } else {
+            list.push(dir);
+        }
+    }
+    list
+}
+
+#[cfg(unix)]
 fn alternate_dirs(dirs: &[&Path]) -> OsString {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let mut out = Vec::new();
@@ -966,8 +985,13 @@ fn apply_undo(
     to_remove: Vec<String>,
     to_restore: Vec<(String, String, Vec<u8>)>,
 ) -> Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
+    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+
+    #[cfg(windows)]
+    if to_restore.iter().any(|(_, mode, _)| mode == "120000") {
+        bail!("Can't restore symbolic links on Windows. No files were changed.");
+    }
 
     // Delete created files before restoring so file/folder replacements don't collide.
     for path in to_remove {
@@ -997,13 +1021,16 @@ fn apply_undo(
         {
             std::fs::remove_file(&full).with_context(|| format!("removing {}", full.display()))?;
         }
+        #[cfg(unix)]
         if mode == "120000" {
             std::os::unix::fs::symlink(OsStr::from_bytes(&bytes), &full)
                 .with_context(|| format!("restoring symlink {}", full.display()))?;
             continue;
         }
         std::fs::write(&full, &bytes).with_context(|| format!("restoring {}", full.display()))?;
+        #[cfg(unix)]
         let mode = if mode == "100755" { 0o755 } else { 0o644 };
+        #[cfg(unix)]
         std::fs::set_permissions(&full, std::fs::Permissions::from_mode(mode))
             .with_context(|| format!("setting mode on {}", full.display()))?;
     }
@@ -1078,7 +1105,12 @@ mod tests {
         git_cmd(&repo, &["add", "-A"]);
         git_cmd(&repo, &["commit", "-qm", "init"]);
 
-        let turns = Turns::new(dir.path().join("turns:archive")).unwrap();
+        let turns = Turns::new(dir.path().join(if cfg!(windows) {
+            "turns;archive"
+        } else {
+            "turns:archive"
+        }))
+        .unwrap();
         let before1 = turns.before(&repo).await.unwrap().unwrap();
         std::fs::write(repo.join("config/default"), "v2\n").unwrap();
         let run1 = turns.after("s1", &before1).await.unwrap();
@@ -1195,6 +1227,7 @@ mod tests {
 
     #[tokio::test]
     async fn undo_restores_turn_and_chat_changes() {
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();
@@ -1214,6 +1247,7 @@ mod tests {
         let before1 = turns.before(&repo).await.unwrap().unwrap();
         std::fs::write(repo.join("text.txt"), "v1\n").unwrap();
         std::fs::write(repo.join("bin.dat"), [1u8, 2, 3]).unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(
             repo.join("text.txt"),
             std::fs::Permissions::from_mode(0o755),
@@ -1255,6 +1289,7 @@ mod tests {
             std::fs::read_to_string(repo.join("text.txt")).unwrap(),
             "v0\n"
         );
+        #[cfg(unix)]
         assert_eq!(
             std::fs::symlink_metadata(repo.join("text.txt"))
                 .unwrap()

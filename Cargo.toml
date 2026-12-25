@@ -17,12 +17,12 @@ desktop = ["dep:piron-ui"]
 [dependencies]
 anyhow.workspace = true
 piron-ui = { workspace = true, optional = true }
-
-[target.'cfg(unix)'.dependencies]
-nix = { workspace = true, features = ["poll", "signal"] }
 piron-process.workspace = true
 piron-engine = { path = "crates/engine" }
 tokio = { workspace = true, features = ["io-std"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["poll", "signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist.workspace = true

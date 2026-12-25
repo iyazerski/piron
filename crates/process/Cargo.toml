@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 anstream = { version = "1", default-features = false }
+which.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
-which.workspace = true

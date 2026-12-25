@@ -1,3 +1,7 @@
+mod group;
+pub use group::Group;
+#[cfg(unix)]
+pub use rpc::kill_group;
 pub mod import;
 pub mod instructions;
 mod jsonl;
@@ -16,9 +20,7 @@ mod text;
 pub mod transcript;
 
 pub use print::generate;
-pub use rpc::{
-    Composer, Delivery, Event, Input, Options, Pi, Reply, Session, UiMethod, kill_group,
-};
+pub use rpc::{Composer, Delivery, Event, Input, Options, Pi, Reply, Session, UiMethod};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+#[cfg(unix)]
 use nix::sys::signal::{Signal, killpg};
+#[cfg(unix)]
 use nix::unistd::Pid;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -59,7 +61,7 @@ impl Options {
 /// Dropping pi kills its process group; `stop` permits a clean exit first.
 #[derive(Debug)]
 pub struct Pi {
-    pid: u32,
+    group: crate::Group,
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
     pending: Pending,
     next_id: AtomicU64,
@@ -207,16 +209,14 @@ impl Pi {
         for extension in &options.extensions {
             command.arg("--extension").arg(extension);
         }
-        let mut child = command
+        command
             .envs(options.env.iter().map(|(k, v)| (k, v)))
             .current_dir(&options.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .process_group(0)
-            .spawn()
+            .stderr(Stdio::inherit());
+        let (mut child, group) = crate::Group::spawn(&mut command)
             .with_context(|| format!("starting {}", options.program.display()))?;
-        let pid = child.id().expect("a child that was just started has a pid");
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
@@ -225,7 +225,7 @@ impl Pi {
         let (exited, exit) = watch::channel(None);
         tokio::spawn(reap(child, exited));
         let pi = Self {
-            pid,
+            group,
             stdin: tokio::sync::Mutex::new(Some(stdin)),
             pending,
             next_id: AtomicU64::new(1),
@@ -262,7 +262,7 @@ impl Pi {
     }
 
     pub fn pid(&self) -> u32 {
-        self.pid
+        self.group.pid
     }
 
     async fn call(&self, command: Value) -> Result<Value> {
@@ -322,7 +322,7 @@ impl Pi {
         if let Ok(status) = tokio::time::timeout(grace, graceful).await {
             return status;
         }
-        kill_group(self.pid);
+        self.group.kill();
         self.wait().await
     }
 
@@ -339,18 +339,20 @@ impl Pi {
 impl Drop for Pi {
     fn drop(&mut self) {
         if self.exit.borrow().is_none() {
-            kill_group(self.pid);
+            self.group.kill();
         }
     }
 }
 
 async fn reap(mut child: Child, exited: watch::Sender<Option<Option<ExitStatus>>>) {
+    #[cfg(unix)]
     let pid = child.id();
     let status = child.wait().await;
     if let Err(e) = &status {
         eprintln!("waiting for pi: {e}");
     }
     // Kill crashed tools before their process-group id can be reused; clean exits may leave dev servers.
+    #[cfg(unix)]
     if let Some(pid) = pid
         && !status.as_ref().is_ok_and(ExitStatus::success)
     {
@@ -429,6 +431,7 @@ fn respond(pending: &Pending, record: &[u8]) {
 }
 
 /// Stop the entire child process group, including any tools it started.
+#[cfg(unix)]
 pub fn kill_group(pid: u32) {
     // Group 0 would be our own.
     if let Ok(pid) = i32::try_from(pid)

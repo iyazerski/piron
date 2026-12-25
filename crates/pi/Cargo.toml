@@ -14,7 +14,6 @@ workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 memchr.workspace = true
-nix = { workspace = true, features = ["signal"] }
 piron-json-file.workspace = true
 piron-prompt.workspace = true
 pulldown-cmark.workspace = true
@@ -26,3 +25,9 @@ tokio.workspace = true
 url.workspace = true
 uuid.workspace = true
 walkdir.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["signal"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_Security"] }

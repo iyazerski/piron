@@ -17,6 +17,11 @@ mod view;
 #[cfg(windows)]
 mod wsl;
 
+#[cfg(windows)]
+fn native_windows() -> bool {
+    std::env::var_os("PIRON_NATIVE_WINDOWS").is_some_and(|mode| mode == "1")
+}
+
 use std::cell::{Cell, OnceCell, RefCell};
 #[cfg(not(windows))]
 use std::fs::File;

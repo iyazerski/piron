@@ -289,6 +289,12 @@ jobs:
           pattern: wsl-engine-*
           path: target/wsl
           merge-multiple: true
+      - uses: oven-sh/setup-bun@v2
+      - name: Build native pi extensions
+        working-directory: extensions
+        run: |
+          bun install --frozen-lockfile
+          bun run build ../target/pi
       - name: Build Microsoft Store package
         env:
           VERSION: ${{ needs.version.outputs.version }}

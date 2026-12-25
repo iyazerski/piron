@@ -138,14 +138,15 @@ impl Engine {
         }
         let (extensions, mut env) =
             agent_tools::pi_options(&self.0.config.extensions, &self.settings());
+        let state = &self.0.config.state_dir;
+        #[cfg(unix)]
+        let socket = state.join("engine.sock").to_string_lossy().into_owned();
+        #[cfg(windows)]
+        let socket = crate::server::PIPE.to_string();
+        env.push(("PIRON_ENGINE_SOCKET".to_owned(), socket));
         env.push((
-            "PIRON_ENGINE_SOCKET".to_owned(),
-            self.0
-                .config
-                .state_dir
-                .join("engine.sock")
-                .to_string_lossy()
-                .into_owned(),
+            "PIRON_SETTINGS_PATH".to_owned(),
+            state.join("settings.json").to_string_lossy().into_owned(),
         ));
         let options = Options {
             program: self.0.config.pi.clone(),

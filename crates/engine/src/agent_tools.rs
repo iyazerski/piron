@@ -1,4 +1,5 @@
 use std::fmt;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -157,6 +158,7 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
         .find(|entry| entry.file_type().is_file() && entry.file_name() == tool.binary)
         .map(walkdir::DirEntry::into_path)
         .with_context(|| format!("{} not found inside {asset}", tool.binary))?;
+    #[cfg(unix)]
     std::fs::set_permissions(&found, std::fs::Permissions::from_mode(0o755))
         .with_context(|| format!("marking {} executable", tool.binary))?;
     std::fs::rename(&found, bin_dir.join(tool.binary))

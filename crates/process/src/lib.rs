@@ -1,6 +1,5 @@
 #[cfg(unix)]
 use std::ffi::{OsStr, OsString};
-#[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
@@ -57,6 +56,30 @@ pub fn parse_login_env(out: &[u8]) -> Option<Vec<(OsString, OsString)>> {
             })
             .collect(),
     )
+}
+
+#[cfg(windows)]
+pub fn git_bash() -> Option<PathBuf> {
+    let git = which::which_global("git.exe").ok()?;
+    git.ancestors()
+        .skip(2)
+        .map(|root| root.join("bin/bash.exe"))
+        .find(|path| path.is_file())
+}
+
+#[cfg(windows)]
+pub fn find_pi() -> Option<PathBuf> {
+    let agent = std::env::var_os("PI_CODING_AGENT_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".pi/agent")));
+    ["pi.exe", "pi.cmd"].into_iter().find_map(|name| {
+        which::which_global(name).ok().or_else(|| {
+            agent
+                .as_ref()
+                .map(|dir| dir.join("bin").join(name))
+                .filter(|path| path.is_file())
+        })
+    })
 }
 
 /// GUI sessions may not include Pi's installer directories on PATH.

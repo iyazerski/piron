@@ -16,7 +16,6 @@ base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 libc.workspace = true
-nix = { workspace = true, features = ["signal"] }
 piron-git.workspace = true
 piron-json-file.workspace = true
 piron-pi.workspace = true
@@ -43,8 +42,15 @@ objc2-core-foundation.workspace = true
 objc2-core-graphics.workspace = true
 objc2-core-services.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["signal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 notify.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security_Authorization"] }
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true

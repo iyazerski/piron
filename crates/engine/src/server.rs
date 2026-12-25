@@ -1,14 +1,27 @@
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::PIPE;
+#[cfg(windows)]
+pub use windows::serve_stdio;
+
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::io::ErrorKind;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+#[cfg(unix)]
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+#[cfg(unix)]
+use anyhow::Context;
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+#[cfg(unix)]
+use tokio::net::UnixListener;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 
@@ -24,6 +37,7 @@ const OUT_QUEUE: usize = 64;
 pub const MAX_LINE: u64 = 64 << 20;
 const MAX_RETAINED_LINE: usize = 64 << 10;
 
+#[cfg(unix)]
 pub fn bind(path: &Path) -> Result<UnixListener> {
     match std::os::unix::net::UnixStream::connect(path) {
         Ok(_) => bail!("an engine is already running at {}", path.display()),
@@ -42,10 +56,12 @@ pub fn bind(path: &Path) -> Result<UnixListener> {
     Ok(listener)
 }
 
+#[cfg(unix)]
 pub async fn serve(engine: Engine, listener: UnixListener) -> Result<()> {
     loop {
         let (stream, _) = listener.accept().await.context("accepting a client")?;
-        tokio::spawn(connection(engine.clone(), stream));
+        let (read, write) = stream.into_split();
+        tokio::spawn(connection(engine.clone(), read, write));
     }
 }
 
@@ -65,8 +81,11 @@ fn encode_line<T: Serialize>(record: &T) -> Vec<u8> {
     line
 }
 
-async fn connection(engine: Engine, stream: UnixStream) {
-    let (read, mut write) = stream.into_split();
+async fn connection(
+    engine: Engine,
+    read: impl tokio::io::AsyncRead + Unpin,
+    mut write: impl tokio::io::AsyncWrite + Unpin + Send + 'static,
+) {
     let (out, mut queue) = mpsc::channel::<Vec<u8>>(OUT_QUEUE);
     let writer = tokio::spawn(async move {
         while let Some(line) = queue.recv().await {

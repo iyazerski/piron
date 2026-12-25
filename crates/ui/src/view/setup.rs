@@ -449,11 +449,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 } else {
                     "Checking for pi"
                 },
-                if cfg!(windows) {
-                    "Looking for Piron's engine and pi in WSL."
-                } else {
-                    "Looking for pi on your machine."
-                },
+                "Looking for Piron's engine and pi.",
                 k,
             ))
             .child(busy_card(k, "Checking…")),

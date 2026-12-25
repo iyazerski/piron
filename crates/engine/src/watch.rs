@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 #[cfg_attr(target_os = "macos", path = "watch/fsevents.rs")]
-#[cfg_attr(target_os = "linux", path = "watch/inotify.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "watch/notify.rs")]
 mod backend;
 
 pub use backend::Watcher;

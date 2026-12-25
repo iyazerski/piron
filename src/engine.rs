@@ -4,6 +4,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use piron_engine::engine::{Config, Engine, SecretStore};
 use piron_engine::server;
+#[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 
 const IDLE: Duration = Duration::from_secs(5 * 60);
@@ -42,8 +43,8 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     };
     std::fs::create_dir_all(&config.state_dir)
         .with_context(|| format!("creating {}", config.state_dir.display()))?;
-    // launchd runs one engine on macOS. Elsewhere each `piron connect` may start one.
-    // Record PID and version after acquiring the lock so `piron connect` restarts an older engine.
+    // Only one engine may write the index. On Linux, piron connect also reads
+    // the PID and version to replace an older engine after an upgrade.
     #[cfg(not(target_os = "macos"))]
     let _lock = {
         use std::io::Write;
@@ -68,20 +69,29 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
             .with_context(|| format!("writing {}", path.display()))?;
         lock
     };
-    let socket = config.state_dir.join("engine.sock");
-    let listener = server::bind(&socket)?;
-    let engine = Engine::start(config).await?;
-    tokio::spawn(piron_engine::agent_tools::ensure_search_tools(agent_dir));
-    let mut term = signal(SignalKind::terminate())?;
-    let mut int = signal(SignalKind::interrupt())?;
-    let served = tokio::select! {
-        result = server::serve(engine.clone(), listener) => result,
-        _ = term.recv() => Ok(()),
-        _ = int.recv() => Ok(()),
-    };
-    // New clients get refused at once, rather than wait on a stopping engine.
-    drop(std::fs::remove_file(&socket));
-    served.and(engine.shutdown().await)
+    #[cfg(windows)]
+    {
+        let engine = Engine::start(config).await?;
+        let served = server::serve_stdio(engine.clone()).await;
+        served.and(engine.shutdown().await)
+    }
+    #[cfg(unix)]
+    {
+        let socket = config.state_dir.join("engine.sock");
+        let listener = server::bind(&socket)?;
+        let engine = Engine::start(config).await?;
+        tokio::spawn(piron_engine::agent_tools::ensure_search_tools(agent_dir));
+        let mut term = signal(SignalKind::terminate())?;
+        let mut int = signal(SignalKind::interrupt())?;
+        let served = tokio::select! {
+            result = server::serve(engine.clone(), listener) => result,
+            _ = term.recv() => Ok(()),
+            _ = int.recv() => Ok(()),
+        };
+        // New clients get refused at once, rather than wait on a stopping engine.
+        drop(std::fs::remove_file(&socket));
+        served.and(engine.shutdown().await)
+    }
 }
 
 pub fn bundle_of(exe: &Path) -> Option<&Path> {
@@ -98,6 +108,10 @@ fn extensions_dir(exe: &Path) -> Result<PathBuf> {
         return Ok(bundle.join("Contents/Resources/pi"));
     }
     let dir = exe.parent().context("finding the binary's folder")?;
+    #[cfg(windows)]
+    if dir.join("pi").is_dir() {
+        return Ok(dir.join("pi"));
+    }
     if dir.ends_with("bin") {
         return Ok(dir.with_file_name("share/piron/pi"));
     }

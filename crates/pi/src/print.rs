@@ -25,7 +25,7 @@ pub async fn generate(
         .arg(extensions.join("context-window.js"))
         .envs([crate::models::context_window_env(context_window_limit)]);
     // Load no tools or user extensions: the sidecar must not act on the supplied text.
-    let mut child = command
+    command
         .args(["--thinking", "low"])
         .args([
             "--no-session",
@@ -46,9 +46,8 @@ pub async fn generate(
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
+        .stderr(Stdio::piped());
+    let (mut child, _group) = crate::Group::spawn(&mut command)
         .with_context(|| format!("running {}", program.display()))?;
     let mut stdin = child.stdin.take().context("pi has no stdin")?;
     // Own stdin so pi gets EOF as soon as the write finishes.

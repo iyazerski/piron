@@ -163,7 +163,9 @@ fn computer_name() -> String {
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok());
     // WSL names itself after the Windows computer.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(target_os = "linux")]
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
     let name: String = name
         .as_deref()

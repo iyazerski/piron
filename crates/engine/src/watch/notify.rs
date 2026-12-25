@@ -11,7 +11,7 @@ use super::Changes;
 
 #[derive(Debug)]
 pub struct Watcher {
-    _inotify: RecommendedWatcher,
+    _watcher: RecommendedWatcher,
     shared: Arc<Shared>,
     latency: Duration,
 }
@@ -26,9 +26,9 @@ impl Watcher {
     pub fn start(dir: &Path, latency: Duration) -> Result<Self> {
         let shared = Arc::new(Shared::default());
         let events = shared.clone();
-        // Exclude access events at the kernel level so the engine's own reads never wake inotify.
+        // Exclude access events at the kernel level so the engine's own reads never wake the watcher.
         let config = Config::default().with_event_kinds(EventKindMask::CORE);
-        let mut inotify = RecommendedWatcher::new(
+        let mut watcher = RecommendedWatcher::new(
             move |event: notify::Result<notify::Event>| {
                 let mut pending = events.pending.lock().expect("lock poisoned");
                 match event {
@@ -50,12 +50,12 @@ impl Watcher {
             },
             config,
         )
-        .context("starting inotify")?;
-        inotify
+        .context("starting watcher")?;
+        watcher
             .watch(dir, RecursiveMode::Recursive)
             .with_context(|| format!("watching {}", dir.display()))?;
         Ok(Self {
-            _inotify: inotify,
+            _watcher: watcher,
             shared,
             latency,
         })

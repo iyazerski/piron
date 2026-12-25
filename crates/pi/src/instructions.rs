@@ -1,4 +1,8 @@
 use std::io::ErrorKind;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+#[cfg(windows)]
+use std::os::windows::fs::symlink_file as symlink;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -130,7 +134,7 @@ pub fn link(agent_dir: &Path, home: &Path, agent: &str) -> Result<Instructions> 
     };
     std::fs::create_dir_all(agent_dir)?;
     let path = agent_dir.join("AGENTS.md");
-    match std::os::unix::fs::symlink(&other, &path) {
+    match symlink(&other, &path) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {
             bail!("{} already exists, but pi can't read it.", path.display())
         }
@@ -189,7 +193,7 @@ mod tests {
         std::fs::create_dir_all(&agent).unwrap();
         let path = agent.join("AGENTS.md");
         let target = home.path().join(".agents/AGENTS.md");
-        std::os::unix::fs::symlink(&target, &path).unwrap();
+        symlink(&target, &path).unwrap();
 
         assert!(save(&agent, home.path(), "New.", None).is_err());
         assert_eq!(std::fs::read_link(path).unwrap(), target);

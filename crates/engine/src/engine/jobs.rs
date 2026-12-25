@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use super::{AlertKind, Engine, State, cwd_of, known};
 use crate::runtime::Runtime;
-use piron_pi::kill_group;
+use piron_pi::Group;
 
 const MAX_RUNNING: usize = 8;
 const MAX_RETAINED: usize = 32;
@@ -370,7 +370,8 @@ impl Engine {
                     outcome: Outcome::Running,
                     hook: None,
                 };
-                let (mut child, pid) = spawn(&mut registry.runtime, &info.id, &cwd, &command)?;
+                let (mut child, group) = spawn(&mut registry.runtime, &info.id, &cwd, &command)?;
+                let pid = group.pid;
                 let deadline = Instant::now() + Duration::from_secs(timeout_seconds);
                 if registry.jobs.len() >= MAX_RETAINED
                     && let Some(oldest) = registry
@@ -402,7 +403,7 @@ impl Engine {
                 tokio::spawn(async move {
                     let jobs = &engine.0.jobs;
                     let outcome =
-                        run(jobs, &task.id, &mut child, pid, &mut cancelled, deadline).await;
+                        run(jobs, &task.id, &mut child, group, &mut cancelled, deadline).await;
                     let command = match outcome {
                         Outcome::Succeeded => success_hook.as_deref(),
                         Outcome::Failed { .. } => failure_hook.as_deref(),
@@ -426,9 +427,10 @@ impl Engine {
                             }
                         };
                         Some(match started {
-                            Ok((mut child, pid)) => {
-                                last_pid = pid;
-                                run(jobs, &task.id, &mut child, pid, &mut cancelled, deadline).await
+                            Ok((mut child, group)) => {
+                                last_pid = group.pid;
+                                run(jobs, &task.id, &mut child, group, &mut cancelled, deadline)
+                                    .await
                             }
                             Err(outcome) => outcome,
                         })
@@ -474,37 +476,44 @@ impl Engine {
     }
 }
 
-fn spawn(runtime: &mut Runtime, id: &str, cwd: &Path, command: &str) -> Result<(Child, u32)> {
+fn spawn(runtime: &mut Runtime, id: &str, cwd: &Path, command: &str) -> Result<(Child, Group)> {
     // Keep even short commands alive until their PID is recorded. If the engine
     // dies before releasing the gate, read sees EOF and the job never runs.
     let script = format!("IFS= read -r || exit 1\nexec </dev/null 2>&1\n{command}");
-    let mut child = Command::new("bash")
-        .args(["-o", "pipefail", "-c", &script])
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
-        .context("starting the background command")?;
-    let pid = child.id().expect("a new child has a pid");
+    #[cfg(unix)]
+    let bash = "bash";
+    #[cfg(windows)]
+    let bash = piron_process::git_bash().context("Install Git for Windows to run jobs")?;
+    let (mut child, group) = Group::spawn(
+        Command::new(bash)
+            .args(["-o", "pipefail", "-c", &script])
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    )
+    .context("starting the background command")?;
+    let pid = group.pid;
     let gate = child.stdin.take().expect("job start gate is piped");
     let started = runtime
         .add(id, pid)
         .context("recording the background command")
         .and_then(|()| {
             // One byte in an empty pipe cannot block.
-            gate.into_owned_fd()
+            #[cfg(unix)]
+            let handle = gate.into_owned_fd();
+            #[cfg(windows)]
+            let handle = gate.into_owned_handle();
+            handle
                 .and_then(|fd| File::from(fd).write_all(b"\n"))
                 .context("releasing the background command")
         });
     if let Err(error) = started {
-        kill_group(pid);
+        group.kill();
         let _ = runtime.remove(id, pid);
         return Err(error);
     }
-    Ok((child, pid))
+    Ok((child, group))
 }
 
 fn jobs_error(id: &str, action: &str, error: &anyhow::Error) -> Outcome {
@@ -516,7 +525,7 @@ async fn run(
     jobs: &Jobs,
     id: &str,
     child: &mut Child,
-    pid: u32,
+    group: Group,
     cancelled: &mut oneshot::Receiver<()>,
     deadline: Instant,
 ) -> Outcome {
@@ -548,7 +557,7 @@ async fn run(
             }
         }
     };
-    kill_group(pid);
+    group.kill();
     let _ = child.wait().await;
     outcome
 }

@@ -16,6 +16,12 @@ pub fn expand_home(path: &str) -> PathBuf {
 /// runs in, which knows where drives are mounted. A folder in another distribution isn't there.
 #[cfg(windows)]
 pub async fn to_wsl(path: &Path) -> Result<String, String> {
+    if crate::native_windows() {
+        return path
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "Invalid Windows path".to_owned());
+    }
     let picked = path
         .to_str()
         .ok_or_else(|| format!("{} isn't valid Unicode", path.display()))?;

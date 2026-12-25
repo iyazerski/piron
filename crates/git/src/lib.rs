@@ -45,6 +45,8 @@ async fn git(cwd: &Path, args: &[&str]) -> Option<String> {
 /// Git in `cwd`, ignoring any repository the environment names.
 fn git_command(cwd: &Path) -> Command {
     let mut cmd = Command::new("git");
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
     cmd.arg("-C")
         .arg(cwd)
         .env_remove("GIT_DIR")

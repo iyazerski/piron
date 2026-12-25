@@ -1,19 +1,16 @@
+use std::ffi::OsStr;
 #[cfg(unix)]
-use std::ffi::{OsStr, OsString};
-#[cfg(unix)]
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use anyhow::Result;
-#[cfg(unix)]
-use anyhow::{Context, bail};
+use anyhow::{Context, Result, bail};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 #[cfg(unix)]
 const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
-#[cfg(unix)]
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -85,7 +82,6 @@ fn running_from_ephemeral_bundle() -> bool {
         .is_some_and(is_ephemeral_bundle)
 }
 
-#[cfg(unix)]
 pub async fn inspect() -> Result<Status> {
     #[cfg(target_os = "macos")]
     if running_from_ephemeral_bundle() {
@@ -93,26 +89,26 @@ pub async fn inspect() -> Result<Status> {
     }
     match find_pi().await {
         Some(_) => Ok(Status::Ready),
+        #[cfg(windows)]
+        None => bail!("Install pi for Windows from pi.dev, then restart Piron."),
+        #[cfg(unix)]
         None => Ok(Status::NeedsPi(None)),
     }
 }
 
 pub async fn inspect_pi() -> Result<Option<PiInfo>> {
     #[cfg(windows)]
-    {
-        crate::wsl::inspect_pi().await
+    if !crate::native_windows() {
+        return crate::wsl::inspect_pi().await;
     }
-    #[cfg(unix)]
-    {
-        let Some(pi) = find_pi().await else {
-            return Ok(None);
-        };
-        let version = read_pi_version(&pi).await?;
-        Ok(Some(PiInfo {
-            version,
-            location: pi.display().to_string(),
-        }))
-    }
+    let Some(pi) = find_pi().await else {
+        return Ok(None);
+    };
+    let version = read_pi_version(&pi).await?;
+    Ok(Some(PiInfo {
+        version,
+        location: pi.display().to_string(),
+    }))
 }
 
 #[cfg(windows)]
@@ -128,7 +124,14 @@ pub async fn install_pi(
     progress: impl FnMut(String),
 ) -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
-    let command = wsl_setup("install")?;
+    let command = if crate::native_windows() {
+        return Err(InstallError {
+            message: "Install pi for Windows from pi.dev, then restart Piron.".into(),
+            log: None,
+        });
+    } else {
+        wsl_setup("install")?
+    };
     #[cfg(unix)]
     let command = {
         let mut command = Command::new("/bin/sh");
@@ -150,14 +153,21 @@ pub async fn install_pi(
 /// command the user set up.
 pub async fn update_pi() -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
-    let command = wsl_setup("update")?;
-    #[cfg(unix)]
+    if !crate::native_windows() {
+        return run_pi_setup(
+            wsl_setup("update")?,
+            "pi update",
+            std::future::pending(),
+            |_| {},
+        )
+        .await;
+    }
     let command = {
         let pi = find_pi().await.ok_or_else(|| InstallError {
             message: "Piron couldn't find pi to update.".to_owned(),
             log: None,
         })?;
-        let mut command = Command::new(pi);
+        let mut command = Command::from(rune::process::command(pi));
         command.args(["update", "--self"]);
         command
     };
@@ -224,12 +234,12 @@ async fn run_pi_setup(
             });
         }
     }
+    command.stdin(Stdio::null());
+    #[cfg(windows)]
+    if !crate::native_windows() {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command
-        .stdin(if cfg!(windows) {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -291,6 +301,16 @@ async fn run_pi_setup(
     })
 }
 
+#[cfg(windows)]
+async fn find_pi() -> Option<PathBuf> {
+    piron_process::find_pi()
+}
+
+#[cfg(windows)]
+async fn read_pi_version(pi: &Path) -> Result<String> {
+    run_pi_version(pi, None).await
+}
+
 #[cfg(unix)]
 async fn find_pi() -> Option<PathBuf> {
     if let Some(pi) = piron_process::find_pi() {
@@ -309,9 +329,8 @@ async fn read_pi_version(pi: &Path) -> Result<String> {
     run_pi_version(pi, path.as_deref()).await
 }
 
-#[cfg(unix)]
 async fn run_pi_version(pi: &Path, path: Option<&OsStr>) -> Result<String> {
-    let mut command = Command::new(pi);
+    let mut command = Command::from(rune::process::command(pi));
     command
         .arg("--version")
         .stdin(Stdio::null())

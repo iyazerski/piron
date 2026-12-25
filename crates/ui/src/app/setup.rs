@@ -132,8 +132,9 @@ impl State {
         self.api.run(
             move |_| async move {
                 #[cfg(windows)]
-                return crate::wsl::inspect(preferred.as_deref()).await;
-                #[cfg(unix)]
+                if !crate::native_windows() {
+                    return crate::wsl::inspect(preferred.as_deref()).await;
+                }
                 setup::inspect().await
             },
             |s, result, _| s.setup_result(result),

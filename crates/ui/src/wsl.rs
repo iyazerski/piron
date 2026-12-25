@@ -60,6 +60,9 @@ fn decode(bytes: &[u8]) -> String {
 
 /// Map both mounted drives and Linux folders through the engine's distribution.
 pub async fn windows_folder(path: &str) -> Result<std::path::PathBuf> {
+    if crate::native_windows() {
+        return Ok(path.into());
+    }
     let output = command()?
         .args(["--exec", "wslpath", "-w", path])
         .output()

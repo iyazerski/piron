@@ -1,6 +1,9 @@
 use std::io::ErrorKind;
 use std::num::NonZeroU32;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -145,14 +148,20 @@ impl Available {
 
 /// File identities and write times, without keeping credentials in memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sources([Option<(u64, u64, i64, i64)>; 3]);
+pub struct Sources([Option<(u64, u64, std::time::SystemTime)>; 3]);
 
 impl Sources {
     fn read(files: &[PathBuf; 3]) -> Result<Self> {
         let mut revisions = [None; 3];
         for (slot, path) in revisions.iter_mut().zip(files) {
             match std::fs::metadata(path) {
-                Ok(meta) => *slot = Some((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec())),
+                Ok(meta) => {
+                    #[cfg(windows)]
+                    let identity = meta.creation_time();
+                    #[cfg(unix)]
+                    let identity = meta.ino();
+                    *slot = Some((identity, meta.len(), meta.modified()?));
+                }
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
             }

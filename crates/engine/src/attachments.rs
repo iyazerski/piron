@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -104,17 +105,16 @@ pub(crate) fn save(root: &Path, session: &str, images: Vec<Attachment>) -> Resul
         .collect::<Result<Vec<_>>>()?;
     for (path, bytes) in files.into_iter().flatten() {
         let parent = path.parent().context("attachment has no directory")?;
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
+        let mut dir = DirBuilder::new();
+        #[cfg(unix)]
+        dir.mode(0o700);
+        dir.recursive(true)
             .create(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        match options.write(true).create_new(true).open(&path) {
             Ok(mut file) => {
                 if let Err(error) = file.write_all(&bytes) {
                     let _ = std::fs::remove_file(&path);

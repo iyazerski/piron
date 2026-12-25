@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type Model = NonNullable<ExtensionContext["model"]>;
@@ -10,8 +9,7 @@ export default function (pi: ExtensionAPI) {
 }
 
 export function installContextWindow(pi: ExtensionAPI) {
-	const socket = process.env.PIRON_ENGINE_SOCKET;
-	const settings = socket && join(dirname(socket), "settings.json");
+	const settings = process.env.PIRON_SETTINGS_PATH;
 	const original = new WeakMap<Model, number>();
 	let limit = Number(process.env.PIRON_CONTEXT_WINDOW_LIMIT);
 

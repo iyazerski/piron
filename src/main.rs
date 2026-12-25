@@ -5,7 +5,6 @@
 mod agent;
 #[cfg(target_os = "linux")]
 mod connect;
-#[cfg(unix)]
 mod engine;
 #[cfg(unix)]
 mod shell;
@@ -20,7 +19,7 @@ const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron 
 #[cfg(target_os = "linux")]
 const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron connect";
 #[cfg(windows)]
-const USAGE: &str = "usage: piron [--hidden]";
+const USAGE: &str = "usage: piron [--hidden]\n       piron engine";
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -41,6 +40,10 @@ fn main() -> ExitCode {
                 option_env!("PIRON_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
             );
             Ok(())
+        }
+        #[cfg(windows)]
+        (Some(arg), None) if arg == "engine" => {
+            state_dir().and_then(|dir| engine::run(dir.join("native")))
         }
         #[cfg(unix)]
         // The state folder comes first, so the login shell can't move it away from
@@ -122,6 +125,11 @@ fn uninstall() -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn home() -> Result<PathBuf> {
+    std::env::home_dir().context("finding the Windows user profile")
+}
+
 #[cfg(unix)]
 fn home() -> Result<PathBuf> {
     Ok(PathBuf::from(
@@ -141,7 +149,6 @@ fn state_dir() -> Result<PathBuf> {
         _ => home()?.join(".local/state"),
     }
     .join("piron");
-    // The app's own state: the engine and its state are in WSL.
     #[cfg(windows)]
     let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA isn't set")?)
         .join("Piron");

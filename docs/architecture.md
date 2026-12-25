@@ -6,7 +6,7 @@ How Piron fits together, and the rules that hold across modules. Module details 
 
 A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Piron accounts, sync, terminals, or worktrees.
 
-Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (computer use, Open at login, the Keychain and idle checks for the phone) is left out rather than rebuilt. Windows runs only the app, because pi and the tools it runs belong in WSL. Linux installs updates outside the app.
+Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (computer use, Open at login, the Keychain and idle checks for the phone) is left out rather than rebuilt. Windows defaults to WSL. With `PIRON_NATIVE_WINDOWS=1`, the desktop instead starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
 
 ## Processes
 
@@ -116,6 +116,8 @@ The snapshots span the run, not background work that outlives it. Snapshots must
 The app talks to the engine over a Unix socket (`engine.sock`, mode 0600) with JSON lines: calls with an `id`, and subscriptions that push changes. Pushing instead of polling keeps hidden windows at 0% CPU. The phone calls the same tools through the relay, but the engine allows only the phone's subset, and it checks that itself, not the relay.
 
 ## Releases
+
+The native Windows engine serves the desktop over inherited pipes and exits on EOF. Pi extensions reach the same API through an owner-only, local named pipe with a fresh name per engine. Job Objects stop pi and background command trees when their handles close, so recovery marks interrupted turns without signalling old PIDs.
 
 The Windows MSIX package carries both Linux engine architectures, built without the default `desktop` feature so WSL doesn't need GUI libraries. Setup changes only the current user's Piron files in the approved WSL distribution, not pi, its settings, or its sessions. The app connects only to a matching engine version. Piron pins the selected distribution for all commands, independently of WSL's default. Selecting a distribution does not grant consent to install or upgrade the engine. The bundled Linux binary resolves pi in the same login environment for setup and execution.
 

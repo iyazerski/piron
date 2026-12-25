@@ -58,7 +58,7 @@ impl Link {
         })
     }
 
-    /// The engine runs in the default WSL distribution, where scripts/wsl-install.sh puts it in ~/.local.
+    /// The engine runs in the selected WSL distribution, where scripts/wsl-install.sh puts it in ~/.local.
     #[cfg(windows)]
     pub fn new(_state_dir: &Path) -> std::io::Result<Self> {
         Ok(Self {
@@ -102,7 +102,10 @@ impl Link {
 
     #[cfg(not(target_os = "macos"))]
     async fn connect(&self) -> Option<Connection> {
-        let mut bridge = tokio::process::Command::from(rune::process::command(&self.program))
+        let mut command = tokio::process::Command::from(rune::process::command(&self.program));
+        #[cfg(windows)]
+        command.args(["--distribution", crate::wsl::distribution()?]);
+        let mut bridge = command
             .args(self.args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

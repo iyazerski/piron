@@ -9,7 +9,7 @@ pub enum PiState {
     Checking,
     Installed(PiInfo),
     Missing,
-    Installing,
+    Installing(String),
     Failed {
         message: String,
         log: Option<String>,
@@ -55,6 +55,7 @@ impl Tour {
 pub struct SetupState {
     pub status: Option<Status>,
     pub pi: PiState,
+    pub(super) cancel_install: Option<tokio::sync::oneshot::Sender<()>>,
     /// None until pi's version is known. Kept here, not on the settings page, so an update
     /// outlives the page and a reopened page can't start a second one.
     pub pi_update: Option<Update>,
@@ -126,9 +127,31 @@ impl State {
         if !silent {
             self.setup.status = Some(Status::Checking);
         }
+        #[cfg(windows)]
+        let preferred = self.prefs.borrow().wsl_distribution.clone();
         self.api.run(
-            |_| async { setup::inspect().await },
+            move |_| async move {
+                #[cfg(windows)]
+                return crate::wsl::inspect(preferred.as_deref()).await;
+                #[cfg(unix)]
+                setup::inspect().await
+            },
             |s, result, _| s.setup_result(result),
+        );
+    }
+
+    #[cfg(windows)]
+    pub fn choose_wsl(&mut self, name: String) {
+        self.setup.status = Some(Status::Checking);
+        self.api.run(
+            move |_| async move { crate::wsl::probe(&name).await },
+            |s, result, _| {
+                if let Some(name) = crate::wsl::distribution() {
+                    s.prefs.borrow_mut().wsl_distribution = Some(name.to_owned());
+                    s.save_prefs();
+                }
+                s.setup_result(result);
+            },
         );
     }
 
@@ -137,8 +160,8 @@ impl State {
         if matches!(self.setup.status, Some(Status::InstallingEngine)) {
             return true;
         }
-        matches!(self.setup.status, Some(Status::InstallingPi))
-            || matches!(self.setup.pi, PiState::Installing)
+        matches!(self.setup.status, Some(Status::InstallingPi(_)))
+            || matches!(self.setup.pi, PiState::Installing(_))
             || self.pi_updating()
     }
 
@@ -193,23 +216,41 @@ impl State {
         if self.is_setup_installing() {
             return;
         }
-        let distribution = match &self.setup.status {
-            Some(Status::NeedsPi(distro)) => distro.clone(),
-            _ => None,
-        };
         let on_setup_screen = self.setup.tour.is_some()
             || matches!(
                 self.setup.status,
                 Some(Status::NeedsPi(_) | Status::Failed { .. })
             );
-        self.setup.pi = PiState::Installing;
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
+        self.setup.cancel_install = Some(cancel);
+        let stage = "Looking for pi…".to_owned();
+        self.setup.pi = PiState::Installing(stage.clone());
         if on_setup_screen {
-            self.setup.status = Some(Status::InstallingPi);
+            self.setup.status = Some(Status::InstallingPi(stage));
         }
+        let app = self.api.app().clone();
         self.api.run(
-            move |_| async move { setup::install_pi(distribution.as_deref()).await },
+            move |_| async move {
+                setup::install_pi(cancelled, move |stage| {
+                    app.update(move |s, _| {
+                        if let PiState::Installing(label) = &mut s.setup.pi {
+                            label.clone_from(&stage);
+                        }
+                        if let Some(Status::InstallingPi(label)) = &mut s.setup.status {
+                            *label = stage;
+                        }
+                    })
+                })
+                .await
+            },
             move |s, result, _| s.pi_install_finished(result, on_setup_screen),
         );
+    }
+
+    pub fn cancel_pi_install(&mut self) {
+        if let Some(cancel) = self.setup.cancel_install.take() {
+            let _ = cancel.send(());
+        }
     }
 
     fn pi_install_finished(
@@ -217,6 +258,7 @@ impl State {
         result: Result<PiInfo, setup::InstallError>,
         on_setup_screen: bool,
     ) {
+        self.setup.cancel_install = None;
         match result {
             Ok(info) => {
                 self.setup.pi = PiState::Installed(info);
@@ -242,7 +284,8 @@ impl State {
     }
 
     pub fn check_pi_info(&mut self) {
-        if matches!(self.setup.pi, PiState::Checking | PiState::Installing) || self.pi_updating() {
+        if matches!(self.setup.pi, PiState::Checking | PiState::Installing(_)) || self.pi_updating()
+        {
             return;
         }
         self.setup.pi = PiState::Checking;
@@ -406,6 +449,10 @@ impl State {
     }
 
     pub(super) fn on_engine_up_for_setup(&mut self) {
+        // The engine can see a newly created pi executable before npm finishes.
+        if matches!(self.setup.pi, PiState::Installing(_)) {
+            return;
+        }
         self.setup.status = Some(Status::Ready);
         if matches!(self.setup.pi, PiState::Missing) {
             self.setup.pi = PiState::Unknown;
@@ -485,34 +532,16 @@ impl State {
             return;
         };
         let distribution = distribution.clone();
-        self.prefs.borrow_mut().managed_wsl = Some(distribution.clone());
+        {
+            let mut prefs = self.prefs.borrow_mut();
+            prefs.managed_wsl = Some(distribution.clone());
+            prefs.wsl_distribution = Some(distribution.clone());
+        }
         self.save_prefs();
         self.setup.status = Some(Status::InstallingEngine);
         self.api.run(
             move |_| async move { crate::wsl::install(&distribution).await },
-            |s, result, _| {
-                // Don't automatically loop if the default distribution changed during setup.
-                let status = result.unwrap_or_else(|e| Status::Failed {
-                    message: format!("{e:#}"),
-                    log: None,
-                });
-                s.setup.status = Some(status);
-                match &s.setup.status {
-                    Some(Status::NeedsPi(_)) if s.prefs.borrow().needs_onboarding() => {
-                        s.setup.pi = PiState::Missing;
-                        if s.setup.tour.is_none() {
-                            s.setup.tour = Some(Tour::new(TourStep::Pi));
-                        }
-                    }
-                    Some(Status::Ready)
-                        if s.prefs.borrow().needs_onboarding() && s.setup.tour.is_none() =>
-                    {
-                        s.setup.tour = Some(Tour::new(TourStep::Accounts));
-                        s.load_tour_data();
-                    }
-                    _ => {}
-                }
-            },
+            |s, result, _| s.setup_result(result),
         );
     }
 

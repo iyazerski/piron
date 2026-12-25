@@ -10,6 +10,14 @@ use crate::client::EngineState;
 fn setup_explains_engine_consent_and_pi_steps() {
     use crate::setup::Status;
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.setup.status = Some(Status::ChooseWsl(vec!["Debian".into(), "Ubuntu".into()]))
+    });
+    settle(&mut ui);
+    for distro in ["Debian", "Ubuntu"] {
+        assert!(has_label(&ui.elements(), distro));
+    }
+
     ui.update(|s, _| s.setup.status = Some(Status::NeedsEngine("Ubuntu".into())));
     settle(&mut ui);
     let elements = ui.elements();
@@ -32,6 +40,25 @@ fn setup_explains_engine_consent_and_pi_steps() {
     ] {
         assert!(has_label(&elements, label), "missing setup action: {label}");
     }
+}
+
+#[test]
+fn setup_keeps_progress_and_cancel_available_until_pi_finishes() {
+    use crate::setup::Status;
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    let (cancel, mut cancelled) = tokio::sync::oneshot::channel();
+    ui.update(|s, _| {
+        let stage = "Downloading Node.js 22... 45%".to_owned();
+        s.setup.status = Some(Status::InstallingPi(stage.clone()));
+        s.setup.pi = PiState::Installing(stage);
+        s.setup.cancel_install = Some(cancel);
+        s.setup.tour = Some(Tour::new(TourStep::Pi));
+        s.on_engine_up_for_setup();
+    });
+    settle(&mut ui);
+    assert!(has_text(&ui.elements(), "Downloading Node.js 22... 45%"));
+    click_label(&mut ui, "Cancel");
+    assert_eq!(cancelled.try_recv(), Ok(()));
 }
 
 #[test]

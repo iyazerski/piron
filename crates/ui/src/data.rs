@@ -461,43 +461,6 @@ pub fn levels_of<'a>(models: &'a [Model], model: &str) -> &'a [String] {
         .map_or(&[], |m| m.reasoning_levels.as_slice())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_chat_picks_use_available_history_or_pis_defaults() {
-        let mut models: Models = serde_json::from_value(serde_json::json!({
-            "models": [
-                {"id":"openai/gpt","reasoningLevels":["off","medium","high"]},
-                {"id":"fake/quick","reasoningLevels":["off"]}
-            ],
-            "default":"openai/gpt","defaultReasoning":"medium"
-        }))
-        .unwrap();
-        for (model, level, expected) in [
-            (Some("openai/gpt"), Some("high"), ("openai/gpt", "high")),
-            (None, None, ("openai/gpt", "medium")),
-            (
-                Some("anthropic/opus"),
-                Some("high"),
-                ("openai/gpt", "medium"),
-            ),
-            (Some("fake/quick"), Some("high"), ("fake/quick", "off")),
-            (Some("openai/gpt"), None, ("openai/gpt", "medium")),
-        ] {
-            let got = models.fitted(model, level);
-            assert_eq!(
-                (got.0.as_deref(), got.1.as_deref()),
-                (Some(expected.0), Some(expected.1))
-            );
-        }
-        models.default_reasoning = "high".to_owned();
-        let got = models.fitted(None, None);
-        assert_eq!(got.1.as_deref(), Some("high"));
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
@@ -905,4 +868,41 @@ pub struct ImportReport {
 pub struct ImportResponse {
     pub report: ImportReport,
     pub harnesses: Vec<HarnessImport>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_chat_picks_use_available_history_or_pis_defaults() {
+        let mut models: Models = serde_json::from_value(serde_json::json!({
+            "models": [
+                {"id":"openai/gpt","reasoningLevels":["off","medium","high"]},
+                {"id":"fake/quick","reasoningLevels":["off"]}
+            ],
+            "default":"openai/gpt","defaultReasoning":"medium"
+        }))
+        .unwrap();
+        for (model, level, expected) in [
+            (Some("openai/gpt"), Some("high"), ("openai/gpt", "high")),
+            (None, None, ("openai/gpt", "medium")),
+            (
+                Some("anthropic/opus"),
+                Some("high"),
+                ("openai/gpt", "medium"),
+            ),
+            (Some("fake/quick"), Some("high"), ("fake/quick", "off")),
+            (Some("openai/gpt"), None, ("openai/gpt", "medium")),
+        ] {
+            let got = models.fitted(model, level);
+            assert_eq!(
+                (got.0.as_deref(), got.1.as_deref()),
+                (Some(expected.0), Some(expected.1))
+            );
+        }
+        models.default_reasoning = "high".to_owned();
+        let got = models.fitted(None, None);
+        assert_eq!(got.1.as_deref(), Some("high"));
+    }
 }

@@ -30,6 +30,8 @@ pub struct Prefs {
     pub onboarding_done: Option<bool>,
     #[cfg(windows)]
     pub managed_wsl: Option<String>,
+    #[cfg(windows)]
+    pub wsl_distribution: Option<String>,
 }
 
 /// A window's place, in physical pixels, as Rune reads and takes it.
@@ -59,6 +61,8 @@ impl Default for Prefs {
             onboarding_done: None,
             #[cfg(windows)]
             managed_wsl: None,
+            #[cfg(windows)]
+            wsl_distribution: None,
         }
     }
 }

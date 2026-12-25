@@ -9,6 +9,10 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
+download() {
+  curl -fSL --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 240 "$@"
+}
+
 node_base="${XDG_DATA_HOME:-$HOME/.local/share}/pi-node"
 if [ -d "$node_base/current/bin" ]; then
   PATH="$node_base/current/bin:$PATH"
@@ -63,8 +67,8 @@ install_node() {
   base_url="https://nodejs.org/dist/latest-v22.x"
   mkdir -p "$node_base"
 
-  echo "Resolving Node.js 22 for $platform-$arch..."
-  curl -fsSL "$base_url/SHASUMS256.txt" -o "$work/SHASUMS256.txt"
+  echo "Piron: Resolving Node.js 22 for $platform-$arch..."
+  download -sS "$base_url/SHASUMS256.txt" -o "$work/SHASUMS256.txt"
   archive=$(awk -v suffix="-$platform-$arch.tar.gz" '
     index($2, "node-v") == 1 && length($2) >= length(suffix) && substr($2, length($2) - length(suffix) + 1) == suffix { print $2; exit }
   ' "$work/SHASUMS256.txt")
@@ -73,8 +77,9 @@ install_node() {
     return 1
   fi
 
-  echo "Downloading $archive..."
-  curl -fsSL "$base_url/$archive" -o "$work/$archive"
+  echo "Piron: Downloading Node.js 22..."
+  download --progress-bar "$base_url/$archive" -o "$work/$archive" 2>&1
+  echo "Piron: Verifying Node.js..."
   awk -v file="$archive" '$2 == file { print }' "$work/SHASUMS256.txt" >"$work/checksum.txt"
   if [ ! -s "$work/checksum.txt" ]; then
     echo "Missing SHA-256 checksum for $archive." >&2
@@ -91,6 +96,7 @@ install_node() {
 
   node_name=${archive%.tar.gz}
   mkdir -p "$work/extract"
+  echo "Piron: Extracting Node.js..."
   tar -xzf "$work/$archive" -C "$work/extract"
   rm -rf "$node_base/$node_name"
   mv "$work/extract/$node_name" "$node_base/$node_name"
@@ -100,6 +106,7 @@ install_node() {
   export PATH
 }
 
+echo "Piron: Checking Node.js and npm..."
 if ! node_ok; then
   install_node
   if ! node_ok; then
@@ -108,9 +115,11 @@ if ! node_ok; then
   fi
 fi
 
-echo "Downloading pi installer..."
-curl -fsSL https://pi.dev/install.sh -o "$work/pi-install.sh"
+echo "Piron: Downloading pi installer..."
+download -sS https://pi.dev/install.sh -o "$work/pi-install.sh"
+echo "Piron: Running pi's installer..."
 sh "$work/pi-install.sh" </dev/null
+echo "Piron: Checking pi's version..."
 
 agent_dir="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 pi_bin=""

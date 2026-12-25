@@ -21,7 +21,10 @@ pub fn view(s: &State, theme: &'static Theme, layer: &mut Vec<El>) -> El {
         #[cfg(windows)]
         (
             Some(
-                status @ (Status::NeedsWsl(_) | Status::NeedsEngine(_) | Status::InstallingEngine),
+                status @ (Status::NeedsWsl(_)
+                | Status::ChooseWsl(_)
+                | Status::NeedsEngine(_)
+                | Status::InstallingEngine),
             ),
             _,
         ) => standalone(status, k),
@@ -283,7 +286,7 @@ fn busy_card(k: &Kit, label: &str) -> El {
 }
 
 fn pi_stage(s: &State, k: &Kit) -> El {
-    if s.pi_ready() && !matches!(s.setup.status, Some(Status::InstallingPi)) {
+    if s.pi_ready() && !matches!(s.setup.status, Some(Status::InstallingPi(_))) {
         let (title, detail) = match &s.setup.pi {
             PiState::Installed(info) => (format!("pi {}", info.version), info.location.clone()),
             _ => ("pi".to_owned(), "Ready on this machine.".to_owned()),
@@ -340,7 +343,7 @@ fn pi_stage(s: &State, k: &Kit) -> El {
     match &s.setup.status {
         Some(
             status @ (Status::Checking
-            | Status::InstallingPi
+            | Status::InstallingPi(_)
             | Status::NeedsPi(_)
             | Status::Failed { .. }),
         ) => status_stage(status, true, k),
@@ -447,7 +450,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                     "Checking for pi"
                 },
                 if cfg!(windows) {
-                    "Looking for Piron's engine and pi in your default Linux distribution."
+                    "Looking for Piron's engine and pi in WSL."
                 } else {
                     "Looking for pi on your machine."
                 },
@@ -525,6 +528,23 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 )
         }
         #[cfg(windows)]
+        Status::ChooseWsl(names) => col()
+            .w_full()
+            .gap(12.0)
+            .child(hero(
+                &icons::TERMINAL,
+                None,
+                "Choose a WSL distribution",
+                "Pick the distribution where you use pi. Piron will remember it without changing your Windows default.",
+                k,
+            ))
+            .children(names.iter().map(|name| {
+                let name = name.clone();
+                Button::new(name.clone())
+                    .on_press(move |s: &mut State| s.choose_wsl(name.clone()))
+                    .build(k)
+            })),
+        #[cfg(windows)]
         Status::NeedsEngine(distribution) => col()
             .w_full()
             .gap(16.0)
@@ -540,7 +560,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
             .child(action_card(
                 k,
                 format!("Piron engine ({distribution})"),
-                "Installs to ~/.local/bin inside your default WSL distribution.",
+                "Installs to ~/.local/bin inside this WSL distribution.",
                 Button::new("Install engine")
                     .variant(ButtonVariant::Contrast)
                     .on_press(State::setup_engine)
@@ -596,17 +616,18 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 ))
                 .child(links)
         }
-        Status::InstallingPi => col()
+        Status::InstallingPi(stage) => col()
             .w_full()
             .gap(16.0)
             .child(hero(
                 &icons::TERMINAL,
                 None,
                 "Installing pi",
-                "Downloading Node.js 22 if needed and running pi's official installer from pi.dev.",
+                "Piron uses pi's official installer from pi.dev.",
                 k,
             ))
-            .child(busy_card(k, "This may take a minute…")),
+            .child(busy_card(k, stage))
+            .child(row().w_full().justify_center().child(quiet("Cancel", State::cancel_pi_install))),
         Status::Failed { message, log } => {
             let primary = if in_tour || log.is_some() {
                 Button::new("Install pi")

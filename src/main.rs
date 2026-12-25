@@ -25,6 +25,12 @@ const USAGE: &str = "usage: piron [--hidden]";
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let result = match (args.next().as_deref(), args.next()) {
+        #[cfg(target_os = "linux")]
+        (Some(arg), Some(action)) if arg == "pi-setup" && args.next().is_none() => {
+            // SAFETY: as for engine startup, there are no other threads yet.
+            unsafe { shell::adopt_login_env() };
+            shell::pi_setup(&action)
+        }
         #[cfg(feature = "desktop")]
         (None, None) => app(false),
         #[cfg(feature = "desktop")]

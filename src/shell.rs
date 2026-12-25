@@ -44,6 +44,44 @@ pub unsafe fn adopt_login_env() {
     }
 }
 
+/// The Windows app delegates discovery and setup to the bundled Linux binary so
+/// pi, Node, npm and proxies resolve exactly as they do when the engine starts.
+#[cfg(target_os = "linux")]
+pub fn pi_setup(action: &OsStr) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let pi = piron_process::find_pi();
+    match action.to_str() {
+        Some("find") => {
+            if let Some(pi) = pi {
+                println!("{}", pi.display());
+            }
+        }
+        Some("version") => {
+            if let Some(pi) = pi {
+                println!("{}", pi.display());
+                return Err(Command::new(pi).arg("--version").exec().into());
+            }
+        }
+        Some("install") => {
+            // A manual install may have finished while the setup screen was open.
+            if pi.is_none() {
+                return Err(Command::new("/bin/sh")
+                    .args(["-c", include_str!("../scripts/pi-install.sh")])
+                    .exec()
+                    .into());
+            }
+        }
+        Some("update") => {
+            let pi = pi.context("Piron couldn't find pi to update.")?;
+            return Err(Command::new(pi).args(["update", "--self"]).exec().into());
+        }
+        _ => bail!("expected pi-setup find, version, install or update"),
+    }
+    Ok(())
+}
+
 fn augmented_path(
     current: Option<&OsStr>,
     xdg_bin: Option<&OsStr>,

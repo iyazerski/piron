@@ -1,3 +1,6 @@
+#[cfg(windows)]
+pub mod windows;
+
 #[cfg(unix)]
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;

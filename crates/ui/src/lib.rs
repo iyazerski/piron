@@ -18,8 +18,11 @@ mod view;
 mod wsl;
 
 #[cfg(windows)]
+static ENVIRONMENT: std::sync::OnceLock<prefs::Environment> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
 fn native_windows() -> bool {
-    std::env::var_os("PIRON_NATIVE_WINDOWS").is_some_and(|mode| mode == "1")
+    ENVIRONMENT.get().copied().unwrap_or_default() == prefs::Environment::Windows
 }
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -180,6 +183,15 @@ pub fn run(opts: Opts) -> Result<()> {
         .note_launch_version(VERSION, existed)
         .then(|| VERSION.to_owned());
     let onboarding_changed = prefs.note_onboarding_default(existed);
+    #[cfg(windows)]
+    let onboarding_changed = {
+        let migrated =
+            prefs.migrate_environment(existed, opts.state_dir.join("native/index.json").is_file());
+        if let Some(environment) = prefs.environment {
+            let _ = ENVIRONMENT.set(environment);
+        }
+        onboarding_changed || migrated
+    };
     if (prefs.last_version != previous_version || onboarding_changed)
         && let Err(e) = piron_json_file::save_compact(&prefs_path, &prefs)
     {
@@ -222,6 +234,10 @@ pub fn run(opts: Opts) -> Result<()> {
             if !focused {
                 s.popup_menu = None;
             }
+            #[cfg(windows)]
+            if focused && s.settings_page().is_some_and(|page| page.startup.is_some()) {
+                s.refresh_startup();
+            }
         })
         .on_popup_menu(|s, req, _| s.popup_menu = Some(req))
     };
@@ -254,6 +270,11 @@ pub fn run(opts: Opts) -> Result<()> {
     quick_handle.update(|s, _| s.register_saved_shortcut());
     if !opts.hidden {
         main_handle.update(|s, _| s.open());
+    }
+    #[cfg(windows)]
+    if opts.hidden && !native_windows() {
+        // The WSL bridge needs a selected distribution even before a window is shown.
+        main_handle.update(|s, _| s.check_setup_on_open());
     }
     let quick = {
         let (shared, prefs, hotkey) = (shared.clone(), prefs.clone(), hotkey.clone());

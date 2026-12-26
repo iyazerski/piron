@@ -2,7 +2,9 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap rescap">
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         IgnorableNamespaces="uap rescap desktop uap10">
   <Identity Name="IharYazerski.Piron" Publisher="CN=21C6DCF9-42DA-498D-9432-01D4F907765B"
             Version="@VERSION@" ProcessorArchitecture="x64" />
   <Properties>
@@ -18,9 +20,15 @@
   </Resources>
   <Applications>
     <Application Id="Piron" Executable="Piron.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Piron" Description="A native desktop app for pi coding agents in WSL"
+      <uap:VisualElements DisplayName="Piron" Description="Run pi coding agents on Windows or in WSL"
                           BackgroundColor="transparent" Square44x44Logo="Assets\Logo44.png"
                           Square150x150Logo="Assets\Logo150.png" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="Piron.exe"
+                           EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--hidden">
+          <desktop:StartupTask TaskId="PironStartup" Enabled="false" DisplayName="Piron" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

@@ -6,7 +6,7 @@ How Piron fits together, and the rules that hold across modules. Module details 
 
 A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Piron accounts, sync, terminals, or worktrees.
 
-Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (computer use, Open at login, the Keychain and idle checks for the phone) is left out rather than rebuilt. Windows defaults to WSL. With `PIRON_NATIVE_WINDOWS=1`, the desktop instead starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
+Linux and Windows omit macOS-only computer use, Keychain storage and idle checks for the phone. Windows recommends native execution on first launch and keeps existing WSL installations on WSL. The choice is fixed for the process lifetime. Native mode never probes or starts WSL. The desktop starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
 
 ## Processes
 
@@ -22,14 +22,14 @@ Linux, and Windows with the engine in WSL, get a reduced app: what needs macOS (
 - **Engine** (`piron engine`): a launchd job with no UI. It owns the pi processes, the index, settings, turn changes, and the relay link. It's a separate process so agents and the phone keep working when the app quits, crashes, or updates.
   - Its plist is `engine.plist` in the state folder, not in `~/Library/LaunchAgents`. The app loads it for the login session on each start. So nothing starts at login unless **Open at login** is on.
   - launchd's environment is bare, so the engine reads the login shell's (`$SHELL -i -l -c env`, 10 s limit), as VS Code does. Without that, pi wouldn't see the tools, API keys, and proxy settings a terminal does.
-- **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The login item runs `open -g -a Piron.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
+- **App**: one process for both windows. It's an accessory app, with a Dock icon only while the main window is open. `app.lock` keeps a second copy from fighting over the shortcut on macOS and Linux. On Windows, Rune's single-instance handoff forwards another launch to the running app and restores the main window. Its identity is scoped to the canonical state folder, so development state doesn't activate the installed app. The Store app owns an opt-in Windows startup task that passes `--hidden` to the desktop. Windows, not the selected engine, owns its enabled state. The macOS login item runs `open -g -a Piron.app --args --hidden` through LaunchServices, so opening the app later reaches the running copy.
 - **Relay** (`relay`): a small server the user hosts. It routes sealed messages it can't read.
 
 `piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. `piron-relay-client` owns phone links and authenticated transport. These three crates depend on neither the engine nor each other. The engine decides which tools a phone can call, what chat data to send and when to notify. The engine must finish the initial snapshot before it sends the prompt.
 
-The desktop app captures microphone audio. The engine owns the Sten child, so on Windows capture runs natively and transcription runs in WSL. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
+The desktop app captures microphone audio. The engine owns the Sten child, so native Windows and WSL use separate workers and model stores. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
-Outside macOS there's no launchd. The app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting and records its PID and version so `piron connect` replaces an older engine after an upgrade. The Windows app runs the same command in the selected WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
+On Linux and in WSL, the app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting and records its PID and version so `piron connect` replaces an older engine after an upgrade. The Windows app runs the same command in the selected WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
 
 ## Sources of truth
 
@@ -113,7 +113,7 @@ The snapshots span the run, not background work that outlives it. Snapshots must
 
 ## Engine API
 
-The app talks to the engine over a Unix socket (`engine.sock`, mode 0600) with JSON lines: calls with an `id`, and subscriptions that push changes. Pushing instead of polling keeps hidden windows at 0% CPU. The phone calls the same tools through the relay, but the engine allows only the phone's subset, and it checks that itself, not the relay.
+On Unix the app talks to the engine over a Unix socket (`engine.sock`, mode 0600) with JSON lines: calls with an `id`, and subscriptions that push changes. Pushing instead of polling keeps hidden windows at 0% CPU. The phone calls the same tools through the relay, but the engine allows only the phone's subset, and it checks that itself, not the relay.
 
 ## Releases
 

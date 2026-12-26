@@ -43,6 +43,13 @@ pub struct SettingsPage {
     pub section: Section,
     pub settings: Option<Settings>,
     pub dictation: Option<crate::data::DictationStatus>,
+    #[cfg(windows)]
+    pub startup: Option<
+        windows::core::Result<(
+            windows::ApplicationModel::StartupTask,
+            windows::ApplicationModel::StartupTaskState,
+        )>,
+    >,
     dictation_timer: Option<crate::api::Timer>,
     pub error: Option<String>,
     pub shortcut: ShortcutRecorderState,
@@ -421,6 +428,8 @@ impl SettingsPage {
             section,
             settings: None,
             dictation: None,
+            #[cfg(windows)]
+            startup: None,
             dictation_timer: None,
             error: None,
             shortcut,
@@ -547,6 +556,8 @@ impl State {
                 Update::Checking,
                 previous,
             )));
+            #[cfg(windows)]
+            self.refresh_startup();
             self.check_update();
             self.check_pi_info();
             self.load_settings();
@@ -575,6 +586,8 @@ impl State {
         page.close_open_picker();
         page.section = section;
         match section {
+            #[cfg(windows)]
+            Section::General if page.startup.is_some() => self.refresh_startup(),
             Section::Models if page.accounts.list.is_none() => self.load_accounts(),
             Section::Instructions if page.instructions.loaded.is_none() => self.load_instructions(),
             Section::Resources if page.resources.is_none() => {

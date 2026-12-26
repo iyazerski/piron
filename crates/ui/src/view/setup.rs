@@ -21,7 +21,8 @@ pub fn view(s: &State, theme: &'static Theme, layer: &mut Vec<El>) -> El {
         #[cfg(windows)]
         (
             Some(
-                status @ (Status::NeedsWsl(_)
+                status @ (Status::ChooseEnvironment
+                | Status::NeedsWsl(_)
                 | Status::ChooseWsl(_)
                 | Status::NeedsEngine(_)
                 | Status::InstallingEngine),
@@ -101,6 +102,8 @@ fn top_bar(standalone: Option<&Status>, k: &Kit) -> El {
     let action = match standalone {
         #[cfg(target_os = "macos")]
         Some(Status::NeedsApplications) => el(),
+        #[cfg(windows)]
+        Some(Status::ChooseEnvironment) => el(),
         None | Some(Status::NeedsPi(_) | Status::Failed { .. }) => Button::new("Skip")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
@@ -444,11 +447,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
             .child(hero(
                 &icons::TERMINAL,
                 None,
-                if cfg!(windows) {
-                    "Checking WSL"
-                } else {
-                    "Checking for pi"
-                },
+                "Checking for pi",
                 "Looking for Piron's engine and pi.",
                 k,
             ))
@@ -482,6 +481,34 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                         .build(k),
                 ),
             ),
+        #[cfg(windows)]
+        Status::ChooseEnvironment => col()
+            .w_full()
+            .gap(16.0)
+            .child(hero(
+                &icons::TERMINAL,
+                None,
+                "Where do you want to run pi?",
+                "Choose where your projects and tools live. Each environment keeps its own chats and accounts. You can switch in Settings.",
+                k,
+            ))
+            .child(action_card(
+                k,
+                "Windows (recommended)",
+                "Use Windows tools directly. No WSL required.",
+                Button::new("Use Windows")
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(|s: &mut State| s.select_environment(crate::prefs::Environment::Windows))
+                    .build(k),
+            ))
+            .child(action_card(
+                k,
+                "Windows Subsystem for Linux",
+                "Use pi, projects and tools in a Linux distribution.",
+                Button::new("Use WSL")
+                    .on_press(|s: &mut State| s.select_environment(crate::prefs::Environment::Wsl))
+                    .build(k),
+            )),
         #[cfg(windows)]
         Status::NeedsWsl(detail) => {
             let subtitle = if detail.is_empty() {
@@ -596,7 +623,14 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 .child(quiet("Check again", State::check_setup))
                 .child(pi_instructions());
             #[cfg(windows)]
-            let links = links.child(quiet("Open WSL terminal", State::open_wsl_terminal));
+            let links = links.children(distribution.as_ref().map(|_| {
+                quiet("Open WSL terminal", State::open_wsl_terminal)
+            }));
+            let detail = match distribution {
+                #[cfg(windows)]
+                None => "Opens pi's installer in PowerShell. Accept Node.js and Git Bash if prompted.",
+                _ => "Downloads Node.js 22 if needed and runs pi's official installer.",
+            };
             col()
                 .w_full()
                 .gap(16.0)
@@ -604,7 +638,7 @@ fn status_stage(status: &Status, in_tour: bool, k: &Kit) -> El {
                 .child(action_card(
                     k,
                     "pi coding agent",
-                    "Downloads Node.js 22 if needed and runs pi's official installer.",
+                    detail,
                     Button::new("Install pi")
                         .variant(ButtonVariant::Contrast)
                         .on_press(State::install_pi)

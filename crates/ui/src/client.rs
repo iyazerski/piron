@@ -58,28 +58,36 @@ impl Link {
         })
     }
 
-    /// Both Windows backends speak the same line protocol over private pipes.
     #[cfg(windows)]
     pub fn new(_state_dir: &Path) -> std::io::Result<Self> {
-        if crate::native_windows() {
-            return Ok(Self {
-                program: std::env::current_exe()?,
-                args: &["engine"],
-            });
-        }
         Ok(Self {
-            program: PathBuf::from("wsl.exe"),
-            args: &[
-                "--cd",
-                "~",
-                "--exec",
-                "sh",
-                "-c",
-                r#"test "$("$HOME/.local/bin/piron" --version 2>/dev/null)" = "$1" && exec "$HOME/.local/bin/piron" connect"#,
-                "sh",
-                crate::VERSION,
-            ],
+            program: std::env::current_exe()?,
+            args: &["engine"],
         })
+    }
+
+    #[cfg(windows)]
+    fn command(&self) -> Option<tokio::process::Command> {
+        match crate::ENVIRONMENT.get()? {
+            crate::prefs::Environment::Windows => {
+                piron_process::find_pi()?;
+                let mut command =
+                    tokio::process::Command::from(rune::process::command(&self.program));
+                command
+                    .args(self.args)
+                    .env("PATH", piron_process::windows::tool_path().ok()?);
+                Some(command)
+            }
+            crate::prefs::Environment::Wsl => {
+                let mut command = crate::wsl::command().ok()?;
+                command.args([
+                    "--cd", "~", "--exec", "sh", "-c",
+                    r#"test "$("$HOME/.local/bin/piron" --version 2>/dev/null)" = "$1" && exec "$HOME/.local/bin/piron" connect"#,
+                    "sh", crate::VERSION,
+                ]);
+                Some(command)
+            }
+        }
     }
 
     /// A link to no engine, for tests.
@@ -108,16 +116,15 @@ impl Link {
 
     #[cfg(not(target_os = "macos"))]
     async fn connect(&self) -> Option<Connection> {
-        let mut command = tokio::process::Command::from(rune::process::command(&self.program));
         #[cfg(windows)]
-        if crate::native_windows() {
-            // Don't repeatedly launch an engine that cannot start before setup.
-            piron_process::find_pi()?;
-        } else {
-            command.args(["--distribution", crate::wsl::distribution()?]);
-        }
+        let mut command = self.command()?;
+        #[cfg(target_os = "linux")]
+        let mut command = {
+            let mut cmd = tokio::process::Command::from(rune::process::command(&self.program));
+            cmd.args(self.args);
+            cmd
+        };
         let mut bridge = command
-            .args(self.args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .kill_on_drop(true)
@@ -348,6 +355,11 @@ async fn run(
                 request = queue.recv() => match request {
                     None => return,
                     Some(Request::Kickstart) => {
+                        #[cfg(windows)]
+                        if start_engine.is_none() {
+                            wait = RETRY_MIN;
+                            break;
+                        }
                         if start_rx.is_none()
                             && let Some(engine) = &start_engine
                         {

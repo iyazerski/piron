@@ -321,7 +321,11 @@ fn engine_log_hint() -> &'static str {
     }
     #[cfg(windows)]
     {
-        "Its log is in WSL (~/.local/state/piron)"
+        if crate::native_windows() {
+            r"Check %LOCALAPPDATA%\Piron\app.log"
+        } else {
+            "Its log is in WSL (~/.local/state/piron)"
+        }
     }
 }
 

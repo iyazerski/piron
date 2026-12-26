@@ -25,6 +25,8 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         Some(app) => app.join("Contents/Helpers/sten"),
         None => extensions.with_file_name("sten"),
     };
+    #[cfg(windows)]
+    let speech = speech.with_extension("exe");
     let config = Config {
         pi: piron_process::find_pi().context("can't find pi: install it from https://pi.dev")?,
         sessions_dir: agent_dir.join("sessions"),

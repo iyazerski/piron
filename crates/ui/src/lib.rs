@@ -234,6 +234,10 @@ pub fn run(opts: Opts) -> Result<()> {
             if !focused {
                 s.popup_menu = None;
             }
+            #[cfg(windows)]
+            if focused && s.settings_page().is_some_and(|page| page.startup.is_some()) {
+                s.refresh_startup();
+            }
         })
         .on_popup_menu(|s, req, _| s.popup_menu = Some(req))
     };
@@ -266,6 +270,11 @@ pub fn run(opts: Opts) -> Result<()> {
     quick_handle.update(|s, _| s.register_saved_shortcut());
     if !opts.hidden {
         main_handle.update(|s, _| s.open());
+    }
+    #[cfg(windows)]
+    if opts.hidden && !native_windows() {
+        // The WSL bridge needs a selected distribution even before a window is shown.
+        main_handle.update(|s, _| s.check_setup_on_open());
     }
     let quick = {
         let (shared, prefs, hotkey) = (shared.clone(), prefs.clone(), hotkey.clone());

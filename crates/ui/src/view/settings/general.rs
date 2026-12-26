@@ -1,14 +1,11 @@
 use rune::{Color, Cursor, El, col, el, row};
 use rune_kit::{Kit, SegmentedControl, ShortcutRecorder, Switch, shortcut_error_message};
 
-use super::{CONTROL, section, setting_row, switch_setting, wide_row};
+use super::{CONTROL, section, setting_row, wide_row};
 use crate::app::{SettingsPage, State};
 use crate::data::SendBehavior;
 use crate::prefs::{Accent, TextSize};
 use crate::view::theme;
-
-/// Only Piron.app has a login item.
-const LOGIN_ITEM: bool = cfg!(target_os = "macos");
 
 pub(super) fn appearance(s: &State, k: &Kit) -> El {
     section(
@@ -105,8 +102,9 @@ pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
         .width(CONTROL)
         .build(k),
     );
-    let login = LOGIN_ITEM.then(|| {
-        switch_setting(
+    #[cfg(not(windows))]
+    let login = cfg!(target_os = "macos").then(|| {
+        super::switch_setting(
             k,
             "Open at login",
             "Starts Piron in the background so your phone can connect without opening the app.",
@@ -114,6 +112,8 @@ pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
             |v| v.open_at_login = !v.open_at_login,
         )
     });
+    #[cfg(windows)]
+    let login = crate::is_msix().then(|| startup_row(s, page, k));
     let tools = wide_row(
         k,
         "Tool calls",
@@ -197,20 +197,15 @@ fn shortcut_conflict(s: &State, page: &SettingsPage) -> bool {
 
 fn dictation_row(page: &SettingsPage, k: &Kit) -> El {
     use crate::data::DictationStatus;
-
     #[cfg(windows)]
-    if crate::native_windows() {
-        return setting_row(
-            k,
-            "Dictation",
-            Some("Dictation on Windows is available only in WSL."),
-            el(),
-        );
-    }
+    let (size, requirement) = if crate::native_windows() {
+        ("508 MB", "Runs locally on Windows.")
+    } else {
+        ("508 MB", "Requires x64 WSL with glibc 2.38 or newer.")
+    };
+    #[cfg(not(windows))]
     let (size, requirement) = if cfg!(target_os = "macos") {
         ("556 MB", "Requires macOS 14 or newer.")
-    } else if cfg!(windows) {
-        ("508 MB", "Requires x64 WSL with glibc 2.38 or newer.")
     } else {
         ("508 MB", "Requires x64 Linux with glibc 2.38 or newer.")
     };
@@ -246,4 +241,34 @@ fn dictation_row(page: &SettingsPage, k: &Kit) -> El {
         })
         .build(k);
     setting_row(k, "Dictation", Some(&description), toggle)
+}
+
+#[cfg(windows)]
+fn startup_row(s: &State, page: &SettingsPage, k: &Kit) -> El {
+    use windows::ApplicationModel::StartupTaskState as Startup;
+
+    let (description, control) = match &page.startup {
+        None => ("Checking Windows startup settings…", el()),
+        Some(Err(_)) => ("Couldn't read Windows startup settings.", el()),
+        Some(Ok((_, Startup::DisabledByUser))) => (
+            "Disabled in Windows. Enable Piron in Settings → Apps → Startup.",
+            el(),
+        ),
+        Some(Ok((_, Startup::EnabledByPolicy))) => ("Enabled by your organization.", el()),
+        Some(Ok((_, Startup::DisabledByPolicy))) => ("Disabled by your organization.", el()),
+        Some(Ok((_, state))) => {
+            let hint = if s.prefs.borrow().environment == Some(crate::prefs::Environment::Wsl) {
+                "Starts Piron and WSL in the background when you sign in."
+            } else {
+                "Starts Piron in the background when you sign in."
+            };
+            let toggle = Switch::new(*state == Startup::Enabled)
+                .hide_label()
+                .label("Open at login")
+                .on_toggle(State::toggle_startup)
+                .build(k);
+            (hint, toggle)
+        }
+    };
+    setting_row(k, "Open at login", Some(description), control)
 }

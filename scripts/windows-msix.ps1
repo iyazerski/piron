@@ -22,6 +22,18 @@ foreach ($arch in "x86_64", "aarch64") {
     Copy-Item "target/wsl/piron-engine-linux-$arch.tar.gz" "$stage/wsl"
 }
 
+# Use the same attested Sten release as scripts/sten.sh, without the model.
+$archive = "target/v0.2.0-sten-windows-x64.zip"
+if (!(Test-Path $archive)) {
+    curl.exe -fsSL --retry 3 "https://github.com/iyazerski/sten/releases/download/v0.2.0/sten-windows-x64.zip" -o $archive
+}
+if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "12c1632dc450445f0506308fce20613fe0aefe2137795b88685d7565dfe494a9") {
+    throw "Unexpected checksum for $archive"
+}
+Expand-Archive $archive -DestinationPath target/sten-windows -Force
+Copy-Item target/sten-windows/sten.exe $stage
+Copy-Item target/sten-windows/NOTICES.txt "$stage/sten-notices.txt"
+
 $manifest = Get-Content -Raw assets/windows/msix/AppxManifest.xml
 $manifest.Replace("@VERSION@", $packageVersion.ToString()) | Set-Content -Encoding utf8NoBOM "$stage/AppxManifest.xml"
 

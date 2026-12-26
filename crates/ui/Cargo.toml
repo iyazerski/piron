@@ -50,6 +50,7 @@ objc2-foundation.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-icons.workspace = true
+windows = { version = "0.62.2", features = ["ApplicationModel"] }
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Console"] }
 
 # Keep the software startup and GPU-less fallback on Windows and Linux.

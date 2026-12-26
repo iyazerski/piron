@@ -180,12 +180,7 @@ fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {
     });
     settle(&mut ui);
     if cfg!(windows) {
-        assert!(has_text(
-            &ui.elements(),
-            "Dictation on Windows is available only in WSL."
-        ));
         assert!(has_text(&ui.elements(), "Run pi in"));
-        return;
     }
     assert!(super::has_label(&ui.elements(), "Dictation"));
     let size = if cfg!(target_os = "macos") {

@@ -189,19 +189,27 @@ jobs:
             throw "Missing icon resource in target/debug/piron.exe"
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-windows-reopen.ps1 -App target/debug/piron.exe
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/test-windows-reopen.ps1 -App target/debug/piron.exe -Hidden
       - name: Test Microsoft Store package
         run: |
           # Real WSL engine packaging and install are verified in the Linux job.
           New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-x86_64.tar.gz -Value "test" | Out-Null
           New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-aarch64.tar.gz -Value "test" | Out-Null
           ./scripts/windows-msix.ps1 -Version 0.6.1 -BuildProfile debug
+          $env:STEN_MODEL_DIR = Join-Path $env:RUNNER_TEMP "empty-models"
+          if ((& ./target/msix/sten.exe status) -ne '{"installed":false}') { throw "Can't run Windows Sten" }
           $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path target/Piron.msix))
           try {
-            foreach ($path in "Piron.exe", "pi/chat.js", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
+            foreach ($path in "Piron.exe", "sten.exe", "sten-notices.txt", "pi/chat.js", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
               if (!$package.GetEntry($path)) { throw "Missing $path in MSIX" }
             }
             $manifest = [xml]::new()
             $manifest.Load($package.GetEntry("AppxManifest.xml").Open())
+            $startup = $manifest.Package.Applications.Application.Extensions.Extension
+            if ($startup.Category -ne "windows.startupTask" -or $startup.Parameters -ne "--hidden" -or
+                $startup.StartupTask.TaskId -ne "PironStartup" -or $startup.StartupTask.Enabled -ne "false") {
+              throw "Expected an opt-in hidden startup task"
+            }
             if ($manifest.Package.Identity.Version -ne "1.6.1.0") { throw "Wrong Store version" }
           } finally {
             $package.Dispose()

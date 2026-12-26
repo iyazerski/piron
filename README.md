@@ -65,13 +65,15 @@ Choose **Link new phone** in Settings and scan the QR code to sign in with a pas
 Turn on **Settings → General → Dictation**. [Sten](https://github.com/iyazerski/sten) downloads [Ribbon 1 Clean](https://huggingface.co/OpenWhispr/ribbon-1) if needed. Your computer transcribes up to five minutes at a time, including audio from a linked phone. Turning dictation off stops the worker and keeps the model for other apps.
 
 - **Mac:** Apple silicon, macOS 14 or newer (~556 MB).
-- **Linux and Windows with WSL:** x64 Linux or WSL with glibc 2.38 or newer, such as Ubuntu 24.04 (~508 MB). On Windows, dictation requires WSL. Piron records from your Windows microphone and transcribes in WSL.
+- **Windows:** x64 Windows (~508 MB). No WSL required.
+- **Linux and WSL:** x64 Linux with glibc 2.38 or newer, such as Ubuntu 24.04 (~508 MB).
 
 </details>
 <details>
 <summary><b>What's different on Linux and Windows?</b></summary>
 
-Computer use and Open at login are only available on macOS. On Windows, choose **Use Windows** to run pi natively. If pi isn't installed, follow the PowerShell prompts to install pi, Node.js and Git Bash. Choose **Use WSL** instead if your projects and tools live in Linux.
+Computer use is only available on macOS. **Open at login** is available on macOS and in the Windows Store app. If you choose WSL, opening at login starts WSL too.
+ On Windows, choose **Use Windows** to run pi natively. If pi isn't installed, follow the PowerShell prompts to install pi, Node.js and Git Bash. Choose **Use WSL** instead if your projects and tools live in Linux.
 
 Existing WSL installs stay on WSL. To switch, go to **Settings → General → Run pi in**, quit with Ctrl+Q and reopen Piron. Each environment keeps its own chats, accounts and settings.
 

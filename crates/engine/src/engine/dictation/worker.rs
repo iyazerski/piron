@@ -29,7 +29,10 @@ pub(super) async fn serve(
 }
 
 fn launch(binary: &Path, mode: &str) -> Result<(Child, Lines<BufReader<ChildStdout>>)> {
-    let mut child = Command::new(binary)
+    let mut command = Command::new(binary);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child = command
         .arg(mode)
         .kill_on_drop(true)
         .stdin(Stdio::piped())

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$App)
+param([Parameter(Mandatory)][string]$App, [switch]$Hidden)
 
 $ErrorActionPreference = "Stop"
 $previousState = $env:PIRON_DIR
@@ -50,10 +50,23 @@ function Wait-For([scriptblock]$Condition, [string]$Failure) {
 try {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     New-Item -ItemType Directory -Path $env:PIRON_DIR | Out-Null
-    $first = Start-Process $App -RedirectStandardError $stderr -PassThru
+    $options = @{}
+    if ($Hidden) { $options.ArgumentList = "--hidden" }
+    $first = Start-Process $App @options -RedirectStandardError $stderr -PassThru
     # Windows PowerShell needs a retained process handle to read ExitCode after a crash.
     $null = $first.Handle
     if (!$first.WaitForInputIdle(30000)) { throw "The app did not finish starting its message loop" }
+    if ($Hidden) {
+        if ([PironReopenWindow]::Find($first.Id) -ne [IntPtr]::Zero) {
+            throw "Startup showed the main window"
+        }
+        $second = Start-Process $App -PassThru
+        if (!$second.WaitForExit(30000) -or $second.ExitCode -ne 0) {
+            throw "Couldn't open the hidden instance"
+        }
+        $second.Dispose()
+        $second = $null
+    }
     Wait-For {
         $first.Refresh()
         if ($first.HasExited) { throw "First launch exited with $($first.ExitCode)" }

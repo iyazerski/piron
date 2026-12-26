@@ -194,3 +194,61 @@ impl State {
         }
     }
 }
+
+#[cfg(windows)]
+impl State {
+    // The startup task belongs to the Store app, not to either engine.
+    pub(crate) fn refresh_startup(&mut self) {
+        use windows::ApplicationModel::StartupTask;
+        if !crate::is_msix() || self.settings_page().is_none() {
+            return;
+        }
+        let nav = self.nav;
+        self.api.run(
+            |_| async {
+                let task =
+                    StartupTask::GetAsync(&windows::core::HSTRING::from("PironStartup"))?.await?;
+                let state = task.State()?;
+                Ok((task, state))
+            },
+            move |s, result, _| {
+                if s.nav == nav
+                    && let Some(page) = s.settings_page_mut()
+                {
+                    page.startup = Some(result);
+                }
+            },
+        );
+    }
+
+    pub fn toggle_startup(&mut self) {
+        use windows::ApplicationModel::StartupTaskState as Startup;
+        let Some(page) = self.settings_page_mut() else {
+            return;
+        };
+        let Some(Ok((task, state))) = &page.startup else {
+            return;
+        };
+        // Start the request on the UI thread in response to a user gesture.
+        let result = match *state {
+            Startup::Enabled => task.Disable().map(|()| None),
+            Startup::Disabled => task.RequestEnableAsync().map(Some),
+            _ => return,
+        };
+        page.startup = None;
+        self.api.run(
+            move |_| async move {
+                if let Some(request) = result? {
+                    request.await?;
+                }
+                windows::core::Result::Ok(())
+            },
+            |s, result, _| {
+                if let Err(error) = result {
+                    s.fail("Couldn't change Open at login", error.to_string());
+                }
+                s.refresh_startup();
+            },
+        );
+    }
+}

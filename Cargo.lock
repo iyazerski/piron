@@ -2504,6 +2504,7 @@ dependencies = [
  "url",
  "uuid",
  "which",
+ "windows",
  "windows-icons",
  "windows-sys 0.101.0",
 ]

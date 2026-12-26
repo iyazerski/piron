@@ -37,8 +37,6 @@ const CONTROL: f32 = 280.0;
 /// The sidecar picker's id for pi's default model, which follows pi's
 /// settings; a model's id has a `/`.
 const DEFAULT_MODEL: &str = "default";
-/// Cua Driver sets up on macOS only, and macOS runs the app and the engine together.
-const COMPUTER_USE: bool = cfg!(target_os = "macos");
 
 pub fn view(s: &State, page: &SettingsPage, k: &'static Kit, layer: &mut Vec<El>) -> El {
     let mut header_action = None;

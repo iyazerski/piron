@@ -1,6 +1,17 @@
 use std::io;
 use std::path::PathBuf;
-use tokio::process::Child;
+use tokio::process::{Child, Command};
+
+pub fn powershell(script: &str) -> io::Result<Command> {
+    let root = std::env::var_os("SystemRoot")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Can't find Windows PowerShell."))?;
+    let mut command =
+        Command::new(PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+    command
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    Ok(command)
+}
 
 /// Refresh the child environment without changing this multithreaded app's PATH.
 /// pi's installer may have added Node or portable Git since Piron started.

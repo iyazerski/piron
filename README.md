@@ -72,7 +72,7 @@ Turn on **Settings → General → Dictation**. [Sten](https://github.com/iyazer
 <details>
 <summary><b>What's different on Linux and Windows?</b></summary>
 
-Computer use is only available on macOS. **Open at login** is available on macOS and in the Windows Store app. If you choose WSL, opening at login starts WSL too.
+Computer use is available on macOS and native Windows, but not in WSL or on Linux. **Open at login** is available on macOS and in the Windows Store app. If you choose WSL, opening at login starts WSL too.
  On Windows, choose **Use Windows** to run pi natively. If pi isn't installed, follow the PowerShell prompts to install pi, Node.js and Git Bash. Choose **Use WSL** instead if your projects and tools live in Linux.
 
 Existing WSL installs stay on WSL. To switch, go to **Settings → General → Run pi in**, quit with Ctrl+Q and reopen Piron. Each environment keeps its own chats, accounts and settings.

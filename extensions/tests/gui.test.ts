@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -13,20 +14,22 @@ afterEach(() => {
 });
 
 test("stages explicit GUI inputs privately, exports outputs, and cleans staging", async () => {
-	const root = await mkdtemp(join("/tmp", "pi-gui-test-"));
+	const root = await mkdtemp(join(tmpdir(), "pi-gui-test-"));
 	let exported: string | undefined;
 	try {
 		await writeFile(join(root, "upload.txt"), "upload");
 		const artifacts = await GuiArtifacts.create(["upload.txt"], root, join(root, "bridge"));
 		try {
 			expect(await readFile(artifacts.inputs[0].staged, "utf8")).toBe("upload");
-			expect((await stat(artifacts.directory)).mode & 0o777).toBe(0o700);
-			expect((await stat(artifacts.inputs[0].staged)).mode & 0o777).toBe(0o600);
+			if (process.platform !== "win32") {
+				expect((await stat(artifacts.directory)).mode & 0o777).toBe(0o700);
+				expect((await stat(artifacts.inputs[0].staged)).mode & 0o777).toBe(0o600);
+			}
 			const screenshot = join(artifacts.directory, "outputs", "price-$$.png");
 			await writeFile(screenshot, "image");
 			const report = await artifacts.exportReport("Status: done\nEvidence: " + screenshot);
 			exported = report.split("Artifacts:\n")[1].trim();
-			expect(exported.startsWith(join("/tmp", "pi-gui-"))).toBe(true);
+			expect(exported.startsWith(join(tmpdir(), "pi-gui-"))).toBe(true);
 			expect(await readFile(exported, "utf8")).toBe("image");
 			expect(report).toContain(`Evidence: ${exported}\n`);
 			expect(report).not.toContain(artifacts.directory);

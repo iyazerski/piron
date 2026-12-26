@@ -233,7 +233,7 @@ impl State {
         let to_check: Vec<AgentTool> = [AgentTool::Web, AgentTool::Browser, AgentTool::Computer]
             .into_iter()
             .filter(|&tool| {
-                let available = tool != AgentTool::Computer || cfg!(target_os = "macos");
+                let available = tool != AgentTool::Computer || crate::supports_computer_use();
                 let enabled = available && page.tool_enabled(tool);
                 let entry = page.tools.update(tool);
                 enabled && (force || (entry.state.is_none() && !entry.missing))

@@ -30,10 +30,13 @@ Notes: side effects, blockers, or other essential caveats.`;
 
 const SAFETY = `Never send messages, post, submit forms, buy, delete, or change settings or accounts unless the task explicitly asks for it. Stop and report \`needs_input\` when a login, 2FA, CAPTCHA, permission prompt, or an unclear choice blocks you. Don't guess.`;
 
+const desktop = process.platform === "win32" ? "Windows" : "macOS";
+
 interface Role {
 	tool: string;
 	label: string;
 	server: string;
+	command: string;
 	description: string;
 	prompt: string;
 	/** Extra guidance for the main agent, given the name it reaches the role's tools by. */
@@ -46,15 +49,17 @@ const ROLES: Record<string, Role> = {
 		tool: "computer_use",
 		label: "Computer Use",
 		server: "cua-driver",
+		command: process.env.PIRON_CUA_DRIVER || "cua-driver",
 		description: [
-			"Delegate macOS app, window, menu, and dialog tasks to a cua-driver subagent on the user's desktop.",
+			`Delegate ${desktop} app, window, menu, and dialog tasks to a cua-driver subagent on the user's desktop.`,
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
 		].join(" "),
 		serverExposure: "codemode",
 		// Main agents fell back to osascript, which hung on a macOS automation permission prompt.
-		mainRule: (name) =>
-			`For macOS UI, prefer CLI/API/files; otherwise use ${name}, not osascript/AppleScript/JXA (permission prompts can block).`,
-		prompt: `Use cua-driver on the user's macOS desktop: query windows narrowly, act by element token with run_steps, and verify at checkpoints. Call get_guide when unsure. Don't quit apps or close windows you didn't open.
+		mainRule: (name) => desktop === "Windows"
+			? `For Windows UI, prefer CLI/API/files; otherwise use ${name}.`
+			: `For macOS UI, prefer CLI/API/files; otherwise use ${name}, not osascript/AppleScript/JXA (permission prompts can block).`,
+		prompt: `Use cua-driver on the user's ${desktop} desktop: query windows narrowly, act by element token with run_steps, and verify at checkpoints. Call get_guide when unsure. Don't quit apps or close windows you didn't open.
 
 ${SAFETY}
 
@@ -64,6 +69,7 @@ ${REPORT_FORMAT}`,
 		tool: "browser_use",
 		label: "Browser Use",
 		server: "browse",
+		command: process.env.PIRON_BROWSE || "browse",
 		description: [
 			"Delegate interactive Chrome tasks, including forms, console/network inspection, and debugging, to a browse subagent in the user's running Chrome.",
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
@@ -108,7 +114,7 @@ function guiModel(ctx: ExtensionContext, requested: string): string {
 }
 
 function setUpSubagent(pi: ExtensionAPI, role: Role): void {
-	pi.registerMcpServer(role.server, { command: role.server, args: ["mcp"], exposure: role.serverExposure });
+	pi.registerMcpServer(role.server, { command: role.command, args: ["mcp"], exposure: role.serverExposure });
 	const namespace = serverNamespace(role.server);
 	const prefix = toolPrefix(role.server);
 
@@ -223,7 +229,7 @@ function setUpDelegation(pi: ExtensionAPI, roles: Record<string, Role>, extensio
 /** Connect the chat's pi to the servers. Codemode exposure keeps their schemas out of its context. */
 function setUpDirect(pi: ExtensionAPI, roles: Record<string, Role>): void {
 	for (const role of Object.values(roles)) {
-		pi.registerMcpServer(role.server, { command: role.server, args: ["mcp"], exposure: "codemode" });
+		pi.registerMcpServer(role.server, { command: role.command, args: ["mcp"], exposure: "codemode" });
 	}
 
 	// Pi activates codemode once a server connects, which can be after this event, so don't check for it.

@@ -25,6 +25,13 @@ fn native_windows() -> bool {
     ENVIRONMENT.get().copied().unwrap_or_default() == prefs::Environment::Windows
 }
 
+fn supports_computer_use() -> bool {
+    #[cfg(windows)]
+    return native_windows();
+    #[cfg(not(windows))]
+    cfg!(target_os = "macos")
+}
+
 use std::cell::{Cell, OnceCell, RefCell};
 #[cfg(not(windows))]
 use std::fs::File;

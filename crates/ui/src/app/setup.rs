@@ -111,8 +111,7 @@ impl State {
         if self.window != Window::Main || self.setup.status.is_some() {
             return;
         }
-        // On Windows, WSL must be inspected before connecting. On macOS/Linux, check quietly so
-        // users who already have pi never see a setup flash.
+        // Windows first checks the saved environment or offers both choices.
         self.check_setup_inner(!cfg!(windows));
     }
 
@@ -122,6 +121,11 @@ impl State {
 
     fn check_setup_inner(&mut self, silent: bool) {
         if self.window != Window::Main || self.is_setup_installing() {
+            return;
+        }
+        #[cfg(windows)]
+        if crate::ENVIRONMENT.get().is_none() {
+            self.setup.status = Some(Status::ChooseEnvironment);
             return;
         }
         if !silent {
@@ -139,6 +143,16 @@ impl State {
             },
             |s, result, _| s.setup_result(result),
         );
+    }
+
+    #[cfg(windows)]
+    pub fn select_environment(&mut self, environment: crate::prefs::Environment) {
+        self.prefs.borrow_mut().environment = Some(environment);
+        self.save_prefs();
+        // Never retarget a live engine or its subscriptions. Later changes apply on restart.
+        if crate::ENVIRONMENT.set(environment).is_ok() {
+            self.check_setup();
+        }
     }
 
     #[cfg(windows)]

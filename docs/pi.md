@@ -49,6 +49,7 @@ The Codex and Antigravity sources aren't documented, so either may change withou
 
 ## Updates
 
+- On Windows, pi's PowerShell installer only offers Node and Git Bash with an interactive console. It can install them under `%LOCALAPPDATA%\pi-node\current` and `~/.pi/agent/win-git-bash` without updating the running desktop's PATH.
 - `pi update --self` updates pi however it was installed: pi's installer, npm, Bun, or a `selfUpdateCommand`. It exits 0 when pi is already up to date and 1 when it can't update this install, such as a Nix one, with the reason in its output.
 - An install by pi's installer updates by adding the new release next to the current one, so pis that are running keep their files. An npm or Bun update replaces the files in place.
 - `GET https://pi.dev/api/latest-version` returns `{"version": ...}`, the release `pi update` installs. pi's docs don't list it. pi uses it in `version-check.js`.

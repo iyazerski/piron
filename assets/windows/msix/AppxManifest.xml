@@ -18,7 +18,7 @@
   </Resources>
   <Applications>
     <Application Id="Piron" Executable="Piron.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Piron" Description="A native desktop app for pi coding agents in WSL"
+      <uap:VisualElements DisplayName="Piron" Description="Run pi coding agents on Windows or in WSL"
                           BackgroundColor="transparent" Square44x44Logo="Assets\Logo44.png"
                           Square150x150Logo="Assets\Logo150.png" />
     </Application>

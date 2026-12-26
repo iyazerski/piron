@@ -146,15 +146,38 @@ pub(super) fn general(s: &State, page: &SettingsPage, k: &'static Kit) -> El {
         .build(k),
     );
 
+    let window = col().w_full().pt(4.0).child(shortcut).children(login);
+    #[cfg(windows)]
+    let window = {
+        use crate::prefs::Environment;
+        let selected = s.prefs.borrow().environment.unwrap_or_default();
+        let description = if crate::ENVIRONMENT
+            .get()
+            .is_some_and(|active| *active != selected)
+        {
+            "Press Ctrl+Q and reopen Piron to switch. Your chats stay where they are."
+        } else {
+            "Windows and WSL have separate projects, chats and accounts."
+        };
+        window.child(wide_row(
+            k,
+            "Run pi in",
+            Some(description),
+            SegmentedControl::new(
+                &["Windows", "WSL"],
+                Some(usize::from(selected == Environment::Wsl)),
+            )
+            .width(Some(CONTROL))
+            .on_pick(|s: &mut State, i, _| {
+                s.select_environment([Environment::Windows, Environment::Wsl][i])
+            })
+            .build(k),
+        ))
+    };
     col()
         .w_full()
         .gap(28.0)
-        .child(section(
-            k,
-            "Window",
-            None,
-            col().w_full().pt(4.0).child(shortcut).children(login),
-        ))
+        .child(section(k, "Window", None, window))
         .child(section(
             k,
             "Chat",
@@ -175,6 +198,15 @@ fn shortcut_conflict(s: &State, page: &SettingsPage) -> bool {
 fn dictation_row(page: &SettingsPage, k: &Kit) -> El {
     use crate::data::DictationStatus;
 
+    #[cfg(windows)]
+    if crate::native_windows() {
+        return setting_row(
+            k,
+            "Dictation",
+            Some("Dictation on Windows is available only in WSL."),
+            el(),
+        );
+    }
     let (size, requirement) = if cfg!(target_os = "macos") {
         ("556 MB", "Requires macOS 14 or newer.")
     } else if cfg!(windows) {

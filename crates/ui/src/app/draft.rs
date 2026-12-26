@@ -437,12 +437,12 @@ impl State {
         draft.project_menu.search.focused = false;
         let options = FileDialogOptions {
             title: "Choose project folder".into(),
-            // On Windows the project is a path inside WSL, which the dialog can't start in.
+            // The Windows picker can't start in a Linux path.
             directory: draft
                 .project
                 .as_ref()
-                .filter(|_| cfg!(not(windows)))
-                .map(PathBuf::from),
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute()),
             ..Default::default()
         };
         tx.open_folder(options, move |s: &mut State, result, _| {

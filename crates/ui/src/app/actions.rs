@@ -642,6 +642,11 @@ impl State {
         match page.voice {
             Voice::Authorizing | Voice::Transcribing => return,
             Voice::Listening(_) | Voice::Note(_) => return self.stop_dictating(),
+            #[cfg(windows)]
+            Voice::Idle if crate::native_windows() => {
+                page.voice = Voice::Note("Dictation on Windows is available only in WSL.".into());
+                return;
+            }
             Voice::Idle => page.voice = Voice::Authorizing,
         }
         page.next_dictation += 1;

@@ -13,9 +13,9 @@ Piron has no accounts, analytics, ads, or crash reporting. It doesn't collect da
 
 ## What stays on your computer
 
-- Your chats stay in pi's own session files; Piron keeps only a small index and settings in its app data folder (`~/Library/Application Support/Piron` on macOS, `~/.local/state/piron` and `~/.config/piron` on Linux/WSL).
+- Your chats stay in pi's own session files; Piron keeps only a small index and settings in its app data folder (`~/Library/Application Support/Piron` on macOS, `~/.local/state/piron` and `~/.config/piron` on Linux/WSL and `%LOCALAPPDATA%\Piron\native` on native Windows).
 - Sten shares models across apps. On Linux and in WSL, it uses `$XDG_DATA_HOME/sten/models` (default `~/.local/share/sten/models`). On Mac, it uses `~/Library/Application Support/Sten/models` and can reuse an existing download in `~/Library/Application Support/Quill Speech/models`. Turning dictation off leaves the files in place.
-- Linked phone encryption secrets stay in the macOS Keychain on macOS, or in a user-only (`0600`) file in the state folder on Linux/WSL.
+- Linked phone encryption secrets stay in the macOS Keychain on macOS, or in a user-only (`0600`) file in the state folder on Linux/WSL. Native Windows uses a file in your user profile's local app data folder.
 
 ## The website
 

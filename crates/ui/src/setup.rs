@@ -32,12 +32,14 @@ pub enum Status {
     #[cfg(target_os = "macos")]
     NeedsApplications,
     #[cfg(windows)]
+    ChooseEnvironment,
+    #[cfg(windows)]
     NeedsWsl(String),
     #[cfg(windows)]
     ChooseWsl(Vec<String>),
     #[cfg(windows)]
     NeedsEngine(String),
-    /// On Windows, the WSL distribution name. On macOS and Linux, `None`.
+    /// Only WSL has a distribution name.
     NeedsPi(Option<String>),
     #[cfg(windows)]
     InstallingEngine,
@@ -89,9 +91,6 @@ pub async fn inspect() -> Result<Status> {
     }
     match find_pi().await {
         Some(_) => Ok(Status::Ready),
-        #[cfg(windows)]
-        None => bail!("Install pi for Windows from pi.dev, then restart Piron."),
-        #[cfg(unix)]
         None => Ok(Status::NeedsPi(None)),
     }
 }
@@ -125,10 +124,26 @@ pub async fn install_pi(
 ) -> Result<PiInfo, InstallError> {
     #[cfg(windows)]
     let command = if crate::native_windows() {
-        return Err(InstallError {
-            message: "Install pi for Windows from pi.dev, then restart Piron.".into(),
+        if let Some(info) = inspect_pi().await.map_err(|e| InstallError {
+            message: e.to_string(),
             log: None,
-        });
+        })? {
+            return Ok(info);
+        }
+        let system = PathBuf::from(std::env::var_os("SystemRoot").ok_or_else(|| InstallError {
+            message: "Can't find Windows PowerShell.".into(),
+            log: None,
+        })?);
+        let mut command = Command::from(rune::process::command(
+            system.join("System32/WindowsPowerShell/v1.0/powershell.exe"),
+        ));
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("../../../scripts/windows-pi-install.ps1"),
+        ]);
+        command
     } else {
         wsl_setup("install")?
     };
@@ -234,6 +249,12 @@ async fn run_pi_setup(
             });
         }
     }
+    #[cfg(windows)]
+    if crate::native_windows()
+        && let Ok(path) = piron_process::windows::tool_path()
+    {
+        command.env("PATH", path);
+    }
     command.stdin(Stdio::null());
     #[cfg(windows)]
     if !crate::native_windows() {
@@ -247,6 +268,17 @@ async fn run_pi_setup(
             message: format!("running {what}: {e}"),
             log: None,
         })?;
+    #[cfg(windows)]
+    let _job = if crate::native_windows() {
+        Some(
+            piron_process::windows::job(&child).map_err(|error| InstallError {
+                message: format!("Supervising {what}: {error}"),
+                log: None,
+            })?,
+        )
+    } else {
+        None
+    };
     // Keep the WSL supervisor's stdin open until cancellation or exit.
     let lease = child.stdin.take();
     let stdout = child.stdout.take().expect("piped stdout");
@@ -335,6 +367,8 @@ async fn run_pi_version(pi: &Path, path: Option<&OsStr>) -> Result<String> {
         .arg("--version")
         .stdin(Stdio::null())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    command.env("PATH", piron_process::windows::tool_path()?);
     if let Some(path) = path {
         command.env("PATH", path);
     }

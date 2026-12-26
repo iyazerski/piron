@@ -7,6 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use super::data::Chat;
 
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Environment {
+    #[default]
+    Windows,
+    Wsl,
+}
+
 const SHORTCUT: &str = "ctrl+alt+space";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -28,6 +37,8 @@ pub struct Prefs {
     pub dismissed_release: Option<String>,
     pub last_version: Option<String>,
     pub onboarding_done: Option<bool>,
+    #[cfg(windows)]
+    pub environment: Option<Environment>,
     #[cfg(windows)]
     pub managed_wsl: Option<String>,
     #[cfg(windows)]
@@ -59,6 +70,8 @@ impl Default for Prefs {
             dismissed_release: None,
             last_version: None,
             onboarding_done: None,
+            #[cfg(windows)]
+            environment: None,
             #[cfg(windows)]
             managed_wsl: None,
             #[cfg(windows)]
@@ -174,6 +187,23 @@ impl Prefs {
         }
     }
 
+    #[cfg(windows)]
+    pub fn migrate_environment(&mut self, existed: bool, native_index: bool) -> bool {
+        if !existed || self.environment.is_some() {
+            return false;
+        }
+        // Older versions ran only in WSL, except for native preview builds.
+        if native_index {
+            self.environment = Some(Environment::Windows);
+        } else if self.managed_wsl.is_some()
+            || self.wsl_distribution.is_some()
+            || !self.needs_onboarding()
+        {
+            self.environment = Some(Environment::Wsl);
+        }
+        self.environment.is_some()
+    }
+
     pub fn note_launch_version(&mut self, current: &str, existed: bool) -> bool {
         self.available_release
             .take_if(|v| cfg!(windows) || !crate::update::newer(v, current).unwrap_or(false));
@@ -271,6 +301,29 @@ impl Prefs {
 #[cfg(test)]
 mod tests {
     use super::Prefs;
+
+    #[cfg(windows)]
+    #[test]
+    fn preserve_existing_windows_environments_without_assuming_a_fresh_install_uses_wsl() {
+        use super::Environment::{Windows, Wsl};
+        let mut fresh = Prefs::default();
+        fresh.note_onboarding_default(false);
+        assert!(!fresh.migrate_environment(true, false));
+        assert_eq!(fresh.environment, None);
+
+        let mut old: Prefs = serde_json::from_str(r#"{"managed_wsl":"Ubuntu"}"#).unwrap();
+        assert!(old.migrate_environment(true, false));
+        assert_eq!(old.environment, Some(Wsl));
+        old.environment = Some(Windows);
+        let mut saved: Prefs = serde_json::from_value(serde_json::to_value(old).unwrap()).unwrap();
+        assert!(!saved.migrate_environment(true, false));
+        assert_eq!(saved.environment, Some(Windows));
+        assert_eq!(saved.managed_wsl.as_deref(), Some("Ubuntu"));
+
+        let mut preview = Prefs::default();
+        assert!(preview.migrate_environment(true, true));
+        assert_eq!(preview.environment, Some(Windows));
+    }
 
     #[test]
     fn note_launch_version_announces_only_upgrades() {

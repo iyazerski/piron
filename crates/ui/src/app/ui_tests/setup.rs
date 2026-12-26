@@ -10,6 +10,16 @@ use crate::client::EngineState;
 fn setup_explains_engine_consent_and_pi_steps() {
     use crate::setup::Status;
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| s.setup.status = Some(Status::ChooseEnvironment));
+    settle(&mut ui);
+    for label in ["Use Windows", "Use WSL"] {
+        assert!(has_label(&ui.elements(), label));
+    }
+    ui.update(|s, _| s.setup.status = Some(Status::NeedsPi(None)));
+    settle(&mut ui);
+    assert!(has_label(&ui.elements(), "Install pi"));
+    assert!(!has_label(&ui.elements(), "Open WSL terminal"));
+
     ui.update(|s, _| {
         s.setup.status = Some(Status::ChooseWsl(vec!["Debian".into(), "Ubuntu".into()]))
     });

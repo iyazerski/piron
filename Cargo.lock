@@ -2387,6 +2387,7 @@ dependencies = [
  "memchr",
  "nix",
  "piron-json-file",
+ "piron-process",
  "piron-prompt",
  "pulldown-cmark",
  "rustc-hash",
@@ -2406,7 +2407,9 @@ version = "0.2.0"
 dependencies = [
  "anstream",
  "nix",
+ "tokio",
  "which",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

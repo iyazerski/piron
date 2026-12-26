@@ -6,7 +6,7 @@ How Piron fits together, and the rules that hold across modules. Module details 
 
 A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Piron accounts, sync, terminals, or worktrees.
 
-Linux and Windows omit Keychain storage and idle checks for the phone. Computer use requires a macOS or native Windows engine on the user's desktop. Windows recommends native execution on first launch and keeps existing WSL installations on WSL. The choice is fixed for the process lifetime. Native mode never probes or starts WSL. The desktop starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
+Linux and WSL skip input idle checks. Native Windows uses user-scoped DPAPI for phone links and checks input in the current session. Computer use requires a macOS or native Windows engine on the user's desktop. Windows recommends native execution on first launch and keeps existing WSL installations on WSL. The choice is fixed for the process lifetime. Native mode never probes or starts WSL. The desktop starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
 
 ## Processes
 

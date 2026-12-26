@@ -178,7 +178,7 @@ jobs:
       - name: Clippy
         run: cargo clippy -p piron -p piron-ui -p piron-git --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test -p piron-ui -p piron-git --lib --locked
+        run: cargo test -p piron-ui -p piron-git -p piron-relay-client --lib --locked
       - name: Test Windows app and reopen
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

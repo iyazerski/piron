@@ -76,7 +76,9 @@ fn is_offline() -> bool {
 }
 
 const fn search_tool_target() -> Option<&'static str> {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    if cfg!(all(windows, target_arch = "x86_64")) {
+        Some("x86_64-pc-windows-msvc")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("aarch64-apple-darwin")
     } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
         Some("x86_64-apple-darwin")
@@ -100,7 +102,8 @@ fn parse_github_release_tag(redirect_url: &str) -> Option<String> {
 }
 
 fn search_tool_url(tool: &SearchTool, version: &str, target: &str) -> (String, String) {
-    let asset = format!("{}{version}-{target}.tar.gz", tool.asset_prefix);
+    let archive = if cfg!(windows) { "zip" } else { "tar.gz" };
+    let asset = format!("{}{version}-{target}.{archive}", tool.asset_prefix);
     let url = format!(
         "https://github.com/{}/releases/download/{}{version}/{asset}",
         tool.repo, tool.tag_prefix
@@ -109,7 +112,9 @@ fn search_tool_url(tool: &SearchTool, version: &str, target: &str) -> (String, S
 }
 
 async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> Result<()> {
-    if which::which(bin_dir.join(tool.binary)).is_ok() || which::which_global(tool.binary).is_ok() {
+    let binary = format!("{}{}", tool.binary, std::env::consts::EXE_SUFFIX);
+    let destination = bin_dir.join(&binary);
+    if which::which(&destination).is_ok() || which::which_global(&binary).is_ok() {
         return Ok(());
     }
     // Newer fd releases dropped macOS x86_64 binaries; match pi's pinned version.
@@ -120,7 +125,7 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
         let redirect = run(Command::new("curl").args([
             "-fsSI",
             "-o",
-            "/dev/null",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
             "-w",
             "%{redirect_url}",
             "--max-time",
@@ -145,8 +150,14 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
 
     let extract = work.path().join("extract");
     std::fs::create_dir(&extract).context("creating extract dir")?;
-    run(Command::new("tar")
-        .arg("-xzf")
+    // Windows ships bsdtar. Git Bash's tar may come first on PATH and can't unpack ZIP.
+    #[cfg(windows)]
+    let tar = PathBuf::from(std::env::var_os("SystemRoot").context("missing SystemRoot")?)
+        .join("System32/tar.exe");
+    #[cfg(unix)]
+    let tar = "tar";
+    run(Command::new(tar)
+        .arg("-xf")
         .arg(&archive)
         .arg("-C")
         .arg(&extract))
@@ -156,13 +167,13 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
     let found = walkdir::WalkDir::new(&extract)
         .into_iter()
         .flatten()
-        .find(|entry| entry.file_type().is_file() && entry.file_name() == tool.binary)
+        .find(|entry| entry.file_type().is_file() && entry.file_name() == binary.as_str())
         .map(walkdir::DirEntry::into_path)
         .with_context(|| format!("{} not found inside {asset}", tool.binary))?;
     #[cfg(unix)]
     std::fs::set_permissions(&found, std::fs::Permissions::from_mode(0o755))
         .with_context(|| format!("marking {} executable", tool.binary))?;
-    std::fs::rename(&found, bin_dir.join(tool.binary))
+    std::fs::rename(&found, destination)
         .with_context(|| format!("installing {} into {}", tool.binary, bin_dir.display()))?;
     Ok(())
 }

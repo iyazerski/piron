@@ -9,6 +9,9 @@ use security_framework::passwords::{
 };
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+mod dpapi;
+
 pub const DEFAULT_RELAY: &str = "https://piron.iyazerski.dev";
 
 /// Namespace Keychain accounts by engine folder to isolate development engines.
@@ -21,7 +24,7 @@ const NOT_FOUND: i32 = -25300;
 pub enum SecretStore {
     #[cfg(target_os = "macos")]
     Keychain,
-    /// The private state file: for tests, and outside macOS, which has no Keychain.
+    /// The private state file, protected with user-scoped DPAPI on Windows.
     File,
 }
 
@@ -87,7 +90,11 @@ impl Store {
     }
 
     pub fn load(&self) -> Result<Option<Link>> {
-        let Some(saved) = piron_json_file::load::<Saved>(&self.path())? else {
+        #[cfg(windows)]
+        let saved = dpapi::load(&self.path())?;
+        #[cfg(not(windows))]
+        let saved = piron_json_file::load::<Saved>(&self.path())?;
+        let Some(saved) = saved else {
             return Ok(None);
         };
         let secrets = match self.secrets {
@@ -130,6 +137,9 @@ impl Store {
             relay: link.relay.clone(),
             secrets,
         };
+        #[cfg(windows)]
+        return dpapi::save(&self.path(), &saved);
+        #[cfg(not(windows))]
         piron_json_file::save_compact(&self.path(), &saved)
     }
 

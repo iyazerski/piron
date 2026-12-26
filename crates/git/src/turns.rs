@@ -980,6 +980,66 @@ fn check_rel_path(path: &str) -> Result<()> {
     Ok(())
 }
 
+fn remove_leaf(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+        if path.symlink_metadata()?.file_type().is_symlink_dir() {
+            return std::fs::remove_dir(path);
+        }
+    }
+    std::fs::remove_file(path)
+}
+
+// Stage the actual links on the worktree volume. A missing privilege, unsupported
+// filesystem or invalid target must fail before undo removes any worktree files.
+#[cfg(windows)]
+fn stage_links(
+    top: &Path,
+    restore: &[(String, String, Vec<u8>)],
+) -> Result<Option<tempfile::TempDir>> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+
+    let mut links = restore
+        .iter()
+        .filter(|(_, mode, _)| mode == "120000")
+        .peekable();
+    if links.peek().is_none() {
+        return Ok(None);
+    }
+    let staged = tempfile::tempdir_in(top)?;
+    let parents: BTreeSet<_> = restore
+        .iter()
+        .filter_map(|(path, _, _)| Path::new(path).parent().map(|p| top.join(p)))
+        .collect();
+    for (i, (path, _, bytes)) in links.enumerate() {
+        let link = staged.path().join(i.to_string());
+        let target =
+            Path::new(std::str::from_utf8(bytes).context("invalid Windows symlink target")?);
+        // Git stores only the target text. Resolve relative to the final link, not staging.
+        let resolved = top.join(path).with_file_name(target);
+        // Don't trigger network access by probing UNC targets from Git blobs.
+        let local = match target.components().next() {
+            Some(std::path::Component::Prefix(p)) => matches!(p.kind(), std::path::Prefix::Disk(_)),
+            _ => true,
+        };
+        let is_dir = parents
+            .range(resolved.clone()..)
+            .next()
+            .is_some_and(|p| p.starts_with(&resolved))
+            || (local && resolved.is_dir());
+        if is_dir {
+            symlink_dir(target, link)
+        } else {
+            symlink_file(target, link)
+        }
+        .with_context(|| {
+            format!("Can't restore symbolic link {path}. Check Developer Mode or symlink permissions. No files were changed.")
+        })?;
+    }
+    Ok(Some(staged))
+}
+
 fn apply_undo(
     top: &Path,
     to_remove: Vec<String>,
@@ -989,14 +1049,16 @@ fn apply_undo(
     use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
 
     #[cfg(windows)]
-    if to_restore.iter().any(|(_, mode, _)| mode == "120000") {
-        bail!("Can't restore symbolic links on Windows. No files were changed.");
-    }
+    let staged = stage_links(top, &to_restore)?;
+    #[cfg(windows)]
+    let mut links = staged
+        .iter()
+        .flat_map(|dir| (0..).map(|i| dir.path().join(i.to_string())));
 
     // Delete created files before restoring so file/folder replacements don't collide.
     for path in to_remove {
         let full = top.join(&path);
-        match std::fs::remove_file(&full) {
+        match remove_leaf(&full) {
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 return Err(e).with_context(|| format!("removing {}", full.display()));
             }
@@ -1019,12 +1081,14 @@ fn apply_undo(
         if let Ok(meta) = std::fs::symlink_metadata(&full)
             && (meta.file_type().is_symlink() || mode == "120000")
         {
-            std::fs::remove_file(&full).with_context(|| format!("removing {}", full.display()))?;
+            remove_leaf(&full).with_context(|| format!("removing {}", full.display()))?;
         }
-        #[cfg(unix)]
         if mode == "120000" {
-            std::os::unix::fs::symlink(OsStr::from_bytes(&bytes), &full)
-                .with_context(|| format!("restoring symlink {}", full.display()))?;
+            #[cfg(unix)]
+            let result = std::os::unix::fs::symlink(OsStr::from_bytes(&bytes), &full);
+            #[cfg(windows)]
+            let result = std::fs::rename(links.next().expect("staged link"), &full);
+            result.with_context(|| format!("restoring symlink {}", full.display()))?;
             continue;
         }
         std::fs::write(&full, &bytes).with_context(|| format!("restoring {}", full.display()))?;
@@ -1092,6 +1156,49 @@ mod tests {
             "{args:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[tokio::test]
+    async fn undo_restores_file_and_directory_links_without_touching_targets() {
+        #[cfg(unix)]
+        use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+        #[cfg(windows)]
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(repo.join("folder")).unwrap();
+        git_cmd(&repo, &["init", "-q"]);
+        git_cmd(&repo, &["config", "core.symlinks", "true"]);
+        std::fs::write(repo.join("folder/item"), "keep").unwrap();
+        let file = repo.join("folder/link");
+        let folder = repo.join("shortcut");
+        let created = repo.join("new-link");
+        symlink_file("item", &file).unwrap();
+        symlink_dir("folder", &folder).unwrap();
+        git_cmd(&repo, &["add", "-A"]);
+        git_cmd(&repo, &["commit", "-qm", "init"]);
+
+        let turns = Turns::new(dir.path().join("turns")).unwrap();
+        let before = turns.before(&repo).await.unwrap().unwrap();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::write(&file, "replacement").unwrap();
+        #[cfg(windows)]
+        std::fs::remove_dir(&folder).unwrap();
+        #[cfg(unix)]
+        std::fs::remove_file(&folder).unwrap();
+        symlink_dir("folder", &created).unwrap();
+        let run = turns.after("links", &before).await.unwrap();
+        turns.save("links", 1, &run).unwrap();
+
+        assert_eq!(turns.undo("links", &repo, Some(1)).await.unwrap(), 3);
+        assert_eq!(std::fs::read_link(file).unwrap(), Path::new("item"));
+        assert_eq!(std::fs::read_link(&folder).unwrap(), Path::new("folder"));
+        assert_eq!(
+            std::fs::read_to_string(folder.join("link")).unwrap(),
+            "keep"
+        );
+        assert!(!created.is_symlink());
     }
 
     #[tokio::test]

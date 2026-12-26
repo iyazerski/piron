@@ -20,7 +20,7 @@ pub struct Index {
     /// Match the last activity: pi records the same abort for Stop and engine shutdown.
     interrupted: BTreeMap<String, DateTime<Utc>>,
     /// The newest copy is first, with path as a deterministic tie-breaker.
-    by_id: FxHashMap<String, SmallVec<[PathBuf; 1]>>,
+    by_id: FxHashMap<String, SmallVec<PathBuf, 1>>,
 }
 
 impl Index {

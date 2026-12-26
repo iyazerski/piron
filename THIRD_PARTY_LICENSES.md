@@ -1177,21 +1177,33 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## Apache License 2.0
 
 Used by:
+- windows-collections 0.101.0
 - windows-collections 0.3.2
+- windows-core 0.101.0
 - windows-core 0.62.2
+- windows-future 0.101.0
 - windows-future 0.3.2
+- windows-implement 0.101.0
 - windows-implement 0.60.2
+- windows-interface 0.101.0
 - windows-interface 0.59.3
 - windows-link 0.101.0
 - windows-link 0.2.1
+- windows-numerics 0.101.0
 - windows-numerics 0.3.1
+- windows-reference 0.101.0
+- windows-result 0.101.0
 - windows-result 0.4.1
+- windows-strings 0.101.0
 - windows-strings 0.5.1
 - windows-sys 0.101.0
 - windows-sys 0.48.0
 - windows-sys 0.61.2
 - windows-targets 0.48.5
+- windows-threading 0.101.0
 - windows-threading 0.2.1
+- windows-time 0.101.0
+- windows 0.101.0
 - windows 0.62.2
 - windows_x86_64_gnu 0.48.5
 - windows_x86_64_msvc 0.48.5
@@ -1617,7 +1629,7 @@ Used by:
 
 Used by:
 - moxcms 0.8.2
-- pxfm 0.2.2
+- pxfm 0.2.4
 
 ```text
                                  Apache License
@@ -1830,8 +1842,8 @@ Used by:
 - cpal 0.18.2
 - crypto-primes 0.7.2
 - rustls-platform-verifier 0.7.1
-- zune-core 0.5.5
-- zune-jpeg 0.5.17
+- zune-core 0.5.6
+- zune-jpeg 0.5.19
 
 ```text
                                  Apache License
@@ -5467,7 +5479,7 @@ Used by:
 - tungstenite 0.30.0
 - unicase 2.10.0
 - url 2.5.9
-- uuid 1.29.3
+- uuid 1.30.0
 - xdg 2.5.2
 
 ```text
@@ -7500,7 +7512,7 @@ Used by:
 - objc2-core-graphics 0.3.2
 - objc2-core-services 0.3.2
 - pin-project-lite 0.2.19
-- proc-macro2 1.0.107
+- proc-macro2 1.0.109
 - quote 1.0.47
 - rand 0.10.5
 - rand 0.9.5
@@ -7521,9 +7533,9 @@ Used by:
 - syn 3.0.10
 - sync_wrapper 1.0.3
 - thiserror-impl 1.0.69
-- thiserror-impl 2.0.21
+- thiserror-impl 2.0.24
 - thiserror 1.0.69
-- thiserror 2.0.21
+- thiserror 2.0.24
 - time-core 0.1.9
 - time-macros 0.2.32
 - time 0.3.55
@@ -9244,6 +9256,40 @@ Used by:
 
 ```text
 Copyright (c) 2018 Carl Lerche
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
+- smallvec 2.0.0
+
+```text
+Copyright (c) 2018 The Servo Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

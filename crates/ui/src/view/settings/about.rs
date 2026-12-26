@@ -1,7 +1,7 @@
 use rune::{Color, El, Link, LinkPaint, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 
-use super::{ActionLink, COMPUTER_USE, copy_log_link, divided_rows, link_sep};
+use super::{ActionLink, copy_log_link, divided_rows, link_sep};
 use crate::app::{PiState, Section, SettingsPage, State, Update};
 use crate::data::AgentTool;
 use crate::view::icons;
@@ -10,7 +10,7 @@ use crate::view::widgets::busy;
 pub(super) fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
     let tools = [AgentTool::Web, AgentTool::Browser, AgentTool::Computer]
         .into_iter()
-        .filter(|&tool| tool != AgentTool::Computer || COMPUTER_USE)
+        .filter(|&tool| tool != AgentTool::Computer || crate::supports_computer_use())
         .filter(|&tool| page.tool_enabled(tool))
         .map(|tool| agent_tool_about(page, tool, k));
     let components = std::iter::once(pi_about(s, k)).chain(tools).collect();

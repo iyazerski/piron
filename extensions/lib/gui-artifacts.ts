@@ -46,7 +46,7 @@ export class GuiArtifacts {
 		const entries = await readdir(output, { withFileTypes: true });
 		if (!entries.length) return report;
 		if (entries.some((entry) => !entry.isFile())) throw new Error("GUI outputs must be regular files, not directories or symlinks");
-		const destination = await mkdtemp(join("/tmp", "pi-gui-"));
+		const destination = await mkdtemp(join(tmpdir(), "pi-gui-"));
 		const paths: string[] = [];
 		try {
 			for (const entry of entries) {

@@ -24,6 +24,7 @@ const WEB_ACCESS_PACKAGE: &str = "pi-web-access";
 const WEB_ACCESS_SOURCE: &str = "npm:pi-web-access";
 const WEB_ACCESS_REGISTRY: &str = "https://registry.npmjs.org/pi-web-access/latest";
 
+const COMPUTER_USE: bool = cfg!(any(target_os = "macos", windows));
 const CHECK_FAILED: &str = "Couldn't check for updates";
 
 struct SearchTool {
@@ -187,13 +188,29 @@ pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String
             ));
         }
     }
-    let gui: Vec<&str> = [
-        (settings.browser_use, "browser"),
-        (settings.computer_use, "computer"),
-    ]
-    .into_iter()
-    .filter_map(|(on, role)| on.then_some(role))
-    .collect();
+    let mut gui = Vec::new();
+    for (enabled, role, command, key) in [
+        (settings.browser_use, "browser", "browse", "PIRON_BROWSE"),
+        (
+            settings.computer_use && COMPUTER_USE,
+            "computer",
+            "cua-driver",
+            "PIRON_CUA_DRIVER",
+        ),
+    ] {
+        if !enabled {
+            continue;
+        }
+        // The parent PATH predates installation. Both MCP modes need the exact
+        // executable we probed, not a similarly named program in the project.
+        if cfg!(windows) {
+            let Ok(path) = gui_program(command) else {
+                continue;
+            };
+            env.push((key.to_owned(), path.to_string_lossy().into_owned()));
+        }
+        gui.push(role);
+    }
     if !gui.is_empty() {
         extensions.push(dir.join("gui.js"));
         env.push(("PIRON_GUI_TOOLS".to_owned(), gui.join(",")));
@@ -263,14 +280,11 @@ pub struct ToolStatuses {
 /// Check every agent tool independently so one failing probe doesn't hide the others.
 pub async fn statuses(ctx: &Installation) -> ToolStatuses {
     let mut out = ToolStatuses::default();
-    #[cfg(target_os = "macos")]
     let (web, browser, computer) = tokio::join!(
         AgentTool::Web.status(ctx),
         AgentTool::Browser.status(ctx),
         AgentTool::Computer.status(ctx),
     );
-    #[cfg(not(target_os = "macos"))]
-    let (web, browser) = tokio::join!(AgentTool::Web.status(ctx), AgentTool::Browser.status(ctx));
 
     fn split(result: Result<Status>) -> (Option<Status>, Option<String>) {
         match result {
@@ -280,8 +294,7 @@ pub async fn statuses(ctx: &Installation) -> ToolStatuses {
     }
     (out.web, out.errors.web) = split(web);
     (out.browser, out.errors.browser) = split(browser);
-    #[cfg(target_os = "macos")]
-    {
+    if COMPUTER_USE {
         (out.computer, out.errors.computer) = split(computer);
     }
     out
@@ -408,12 +421,45 @@ struct CuaUpdateCheck {
     error: Option<String>,
 }
 
+fn gui_program(command: &str) -> Result<PathBuf> {
+    if command == "cua-driver" && !COMPUTER_USE {
+        bail!("Computer use requires macOS or native Windows");
+    }
+    #[cfg(not(windows))]
+    return Ok(which::which_global(command)?);
+
+    #[cfg(windows)]
+    {
+        let exe = format!("{command}.exe");
+        if let Ok(path) = which::which_global(&exe) {
+            return Ok(path);
+        }
+        // Match the installers' per-user defaults and overrides without waiting for a restart.
+        let absolute = |name| {
+            std::env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        let dir = match command {
+            "browse" => absolute("XDG_BIN_HOME")
+                .or_else(|| absolute("USERPROFILE").map(|p| p.join(".local/bin"))),
+            "cua-driver" => absolute("CUA_DRIVER_RS_INSTALL_DIR").or_else(|| {
+                absolute("LOCALAPPDATA").map(|p| p.join("Programs/Cua/cua-driver/bin"))
+            }),
+            _ => None,
+        };
+        dir.map(|p| p.join(exe))
+            .filter(|p| p.is_file())
+            .context("executable not found")
+    }
+}
+
 impl AgentTool {
     pub async fn status(self, ctx: &Installation) -> Result<Status> {
         match self {
             Self::Web => Ok(web_status(&ctx.agent_dir)),
             Self::Browser => {
-                let Ok(program) = which::which_global("browse") else {
+                let Ok(program) = gui_program("browse") else {
                     return Ok(Status::Missing);
                 };
                 let paired = run_for(
@@ -429,9 +475,15 @@ impl AgentTool {
                 })
             }
             Self::Computer => {
-                let Ok(program) = which::which_global("cua-driver") else {
+                let Ok(program) = gui_program("cua-driver") else {
                     return Ok(Status::Missing);
                 };
+                if cfg!(windows) {
+                    run_for(Command::new(program).arg("--version"), PROBE_TIMEOUT)
+                        .await
+                        .context("cua-driver couldn't start")?;
+                    return Ok(Status::Ready);
+                }
                 let output = run_for(
                     Command::new(program).args(["permissions", "status", "--json"]),
                     PROBE_TIMEOUT,
@@ -454,7 +506,7 @@ impl AgentTool {
     }
 
     async fn try_set_up(self, ctx: &Installation) -> Result<Setup> {
-        let (command, installer) = match self {
+        let command = match self {
             Self::Web => {
                 let mut status = web_status(&ctx.agent_dir);
                 if status == Status::Missing {
@@ -470,24 +522,36 @@ impl AgentTool {
                 }
                 return Ok(Setup::Done(status));
             }
-            // The extension runs browse in a subagent, so no agent's config gets it; pairing runs below.
-            Self::Browser => (
-                "browse",
-                "curl -fsSL https://opencode.ai/browse/install | bash -s -- --agent none --no-wait --no-open",
-            ),
-            Self::Computer => (
-                "cua-driver",
-                "curl -fsSL https://cua.ai/driver/install.sh | bash",
-            ),
+            Self::Browser => "browse",
+            Self::Computer if COMPUTER_USE => "cua-driver",
+            Self::Computer => bail!("Computer use requires macOS or native Windows"),
         };
-        if which::which_global(command).is_err() {
-            run(Command::new("/bin/bash").args(["-c", installer]))
+        if gui_program(command).is_err() {
+            #[cfg(windows)]
+            let mut installer = {
+                let mut cmd = piron_process::windows::powershell(include_str!(
+                    "../../../scripts/windows-gui-install.ps1"
+                ))?;
+                cmd.env("PIRON_GUI_INSTALL", command);
+                cmd
+            };
+            #[cfg(unix)]
+            let mut installer = {
+                let mut cmd = Command::new("/bin/bash");
+                cmd.args(["-c", if self == Self::Browser {
+                    "curl -fsSL https://opencode.ai/browse/install | bash -s -- --agent none --no-wait --no-open"
+                } else {
+                    "curl -fsSL https://cua.ai/driver/install.sh | bash"
+                }]);
+                cmd
+            };
+            run(&mut installer)
                 .await
                 .with_context(|| format!("{command}'s installer failed"))?;
         }
-        let Ok(program) = which::which_global(command) else {
+        let Ok(program) = gui_program(command) else {
             bail!(
-                "{command} installed, but it isn't on PATH. Add its folder to PATH in your shell profile, then restart Piron."
+                "{command} installed, but it isn't on PATH. Add its folder to PATH, then restart Piron."
             );
         };
         let status = match self.status(ctx).await? {
@@ -499,7 +563,7 @@ impl AgentTool {
             }
             // In WSL, the browser runs on Windows, where browse can't find or open it. Its
             // extension still reaches the relay inside WSL, which forwards localhost.
-            Status::Unpaired if !cfg!(target_os = "macos") => {
+            Status::Unpaired if cfg!(target_os = "linux") => {
                 let output =
                     match run(Command::new(program).args(["pair", "--wait-seconds", "0"])).await {
                         Ok(stdout) => stdout,
@@ -555,7 +619,7 @@ impl AgentTool {
         match self {
             Self::Web => check_web_update(&ctx.agent_dir).await,
             Self::Browser => {
-                let Ok(program) = which::which_global("browse") else {
+                let Ok(program) = gui_program("browse") else {
                     return UpdateCheck::default();
                 };
                 let installed = cli_version_of(&program, "browse").await;
@@ -572,7 +636,7 @@ impl AgentTool {
                 UpdateCheck::new(installed, available)
             }
             Self::Computer => {
-                let Ok(program) = which::which_global("cua-driver") else {
+                let Ok(program) = gui_program("cua-driver") else {
                     return UpdateCheck::default();
                 };
                 let installed = cli_version_of(&program, "cua-driver").await;
@@ -628,14 +692,13 @@ impl AgentTool {
                     .context("pi-web-access update failed")?;
             }
             Self::Browser => {
-                let program = which::which_global("browse").context("browse isn't installed")?;
+                let program = gui_program("browse").context("browse isn't installed")?;
                 run(Command::new(&program).arg("update"))
                     .await
                     .context("browse update failed")?;
             }
             Self::Computer => {
-                let program =
-                    which::which_global("cua-driver").context("cua-driver isn't installed")?;
+                let program = gui_program("cua-driver").context("cua-driver isn't installed")?;
                 run(Command::new(&program).args(["update", "--apply"]))
                     .await
                     .context("cua-driver update failed")?;
@@ -659,7 +722,7 @@ fn failure_parts(mut e: anyhow::Error) -> (String, Option<String>) {
 }
 
 async fn cli_version(command: &str) -> Option<String> {
-    let program = which::which_global(command).ok()?;
+    let program = gui_program(command).ok()?;
     cli_version_of(&program, command).await
 }
 
@@ -905,6 +968,8 @@ async fn run(command: &mut Command) -> Result<String> {
 }
 
 async fn run_for(command: &mut Command, timeout: Duration) -> Result<String> {
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     let run = command.stdin(Stdio::null()).kill_on_drop(true).output();
     let output = tokio::time::timeout(timeout, run).await.with_context(|| {
         if timeout >= Duration::from_secs(60) {

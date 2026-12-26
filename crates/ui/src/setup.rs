@@ -130,20 +130,11 @@ pub async fn install_pi(
         })? {
             return Ok(info);
         }
-        let system = PathBuf::from(std::env::var_os("SystemRoot").ok_or_else(|| InstallError {
-            message: "Can't find Windows PowerShell.".into(),
-            log: None,
-        })?);
-        let mut command = Command::from(rune::process::command(
-            system.join("System32/WindowsPowerShell/v1.0/powershell.exe"),
-        ));
-        command.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            include_str!("../../../scripts/windows-pi-install.ps1"),
-        ]);
-        command
+        piron_process::windows::powershell(include_str!("../../../scripts/windows-pi-install.ps1"))
+            .map_err(|e| InstallError {
+                message: e.to_string(),
+                log: None,
+            })?
     } else {
         wsl_setup("install")?
     };

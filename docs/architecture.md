@@ -6,7 +6,7 @@ How Piron fits together, and the rules that hold across modules. Module details 
 
 A Mac app for pi only, and an alternative to pi's terminal UI: it aims for the same features and controls, through pi's RPC mode. Chats grouped by project, a main window, a quick window on a global shortcut, and a phone web app through a self-hosted relay. No other agents, Piron accounts, sync, terminals, or worktrees.
 
-Linux and Windows omit macOS-only computer use, Keychain storage and idle checks for the phone. Windows recommends native execution on first launch and keeps existing WSL installations on WSL. The choice is fixed for the process lifetime. Native mode never probes or starts WSL. The desktop starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
+Linux and Windows omit Keychain storage and idle checks for the phone. Computer use requires a macOS or native Windows engine on the user's desktop. Windows recommends native execution on first launch and keeps existing WSL installations on WSL. The choice is fixed for the process lifetime. Native mode never probes or starts WSL. The desktop starts a Windows engine child, with its own index under the app state folder's `native` directory. It uses Windows pi sessions, not those in WSL. Linux installs updates outside the app.
 
 ## Processes
 
@@ -95,7 +95,7 @@ Piron's pi extensions live in `extensions/` and ship as one JS file each in `Con
 - The sidecar and the second-opinion reviewer load only Piron's context window extension. A GUI subagent also loads `gui.js` in its role mode, which adds no subagent tools. So no child can start another.
 - Web access installs `pi-web-access` via `pi install` only after the user confirms, and toggles it in pi's own settings so terminal pi sees the same state.
 - Browser and computer use install browse or Cua Driver only after the user confirms. In direct mode, the default, each chat's pi connects to their MCP servers when it starts. These are thin proxies to one shared process per tool. In subagent mode, only a subagent starts them, when a task needs one.
-- Outside macOS, browse pairs with a code that the app shows, because in WSL the browser is on Windows, where browse can't find or open it. The extension there reaches browse's relay on `127.0.0.1:19988` inside WSL through WSL's localhost forwarding.
+- On Linux and in WSL, browse pairs with a code that the app shows, because in WSL the browser is on Windows, where browse can't find or open it. The extension there reaches browse's relay on `127.0.0.1:19988` inside WSL through WSL's localhost forwarding.
 
 ## Background jobs
 

@@ -704,7 +704,7 @@ pub struct ToolErrors {
     pub computer: Option<String>,
 }
 
-/// Only a macOS engine has computer use. A tool's status is `None` when checking it failed,
+/// Linux and WSL omit computer use. A tool's status is `None` when checking it failed,
 /// with the reason in `errors`, so one failing probe doesn't hide the other tools.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {

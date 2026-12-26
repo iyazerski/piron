@@ -50,7 +50,11 @@ nix = { workspace = true, features = ["signal"] }
 notify.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Security_Authorization"] }
+windows-sys = { workspace = true, features = [
+    "Win32_Security_Authorization",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true

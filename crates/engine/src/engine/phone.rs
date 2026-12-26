@@ -15,7 +15,7 @@ use piron_pi::transcript::{self, Part, Window};
 use piron_prompt::one_line;
 
 const PHONE_FRAME: Duration = Duration::from_millis(200);
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const AWAY_AFTER: Duration = Duration::from_secs(120);
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(15);
 const BODY_CHARS: usize = 240;
@@ -149,8 +149,24 @@ fn away() -> bool {
         .is_none_or(|idle| idle >= AWAY_AFTER)
 }
 
+#[cfg(windows)]
+fn away() -> bool {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    let mut input = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: input is writable and sized for this API. Both ticks wrap every 49.7 days.
+    unsafe {
+        GetLastInputInfo(&mut input) == 0
+            || Duration::from_millis(GetTickCount().wrapping_sub(input.dwTime).into()) >= AWAY_AFTER
+    }
+}
+
 /// A Linux engine may run in WSL or on a server, away from the input it would read.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn away() -> bool {
     true
 }

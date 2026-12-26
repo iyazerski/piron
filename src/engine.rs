@@ -71,18 +71,17 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
             .with_context(|| format!("writing {}", path.display()))?;
         lock
     };
-    #[cfg(windows)]
-    {
-        let engine = Engine::start(config).await?;
-        let served = server::serve_stdio(engine.clone()).await;
-        served.and(engine.shutdown().await)
-    }
     #[cfg(unix)]
-    {
-        let socket = config.state_dir.join("engine.sock");
-        let listener = server::bind(&socket)?;
-        let engine = Engine::start(config).await?;
-        tokio::spawn(piron_engine::agent_tools::ensure_search_tools(agent_dir));
+    let socket = config.state_dir.join("engine.sock");
+    #[cfg(unix)]
+    let listener = server::bind(&socket)?;
+    let engine = Engine::start(config).await?;
+    tokio::spawn(piron_engine::agent_tools::ensure_search_tools(agent_dir));
+
+    #[cfg(windows)]
+    let served = server::serve_stdio(engine.clone()).await;
+    #[cfg(unix)]
+    let served = {
         let mut term = signal(SignalKind::terminate())?;
         let mut int = signal(SignalKind::interrupt())?;
         let served = tokio::select! {
@@ -92,8 +91,9 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         };
         // New clients get refused at once, rather than wait on a stopping engine.
         drop(std::fs::remove_file(&socket));
-        served.and(engine.shutdown().await)
-    }
+        served
+    };
+    served.and(engine.shutdown().await)
 }
 
 pub fn bundle_of(exe: &Path) -> Option<&Path> {

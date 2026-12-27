@@ -550,9 +550,8 @@ impl State {
     }
 
     pub fn open_settings(&mut self) {
-        if self.window == Window::Quick {
-            self.api.peer().update(|s, _| s.open_settings());
-            return self.hide();
+        if self.forward_to_main(|s, _| s.open_settings()) {
+            return;
         }
         if self.settings_page().is_none() {
             let previous = self.chat().and_then(|p| p.existing()).map(|c| c.id.clone());
@@ -581,11 +580,8 @@ impl State {
     }
 
     pub fn open_settings_section(&mut self, section: Section) {
-        if self.window == Window::Quick {
-            self.api
-                .peer()
-                .update(move |s, _| s.open_settings_section(section));
-            return self.hide();
+        if self.forward_to_main(move |s, _| s.open_settings_section(section)) {
+            return;
         }
         self.open_settings();
         self.show_settings_section(section);

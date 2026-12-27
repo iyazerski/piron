@@ -3,7 +3,7 @@ use std::time::Duration;
 use chrono::{TimeDelta, Utc};
 use rune::Tx;
 
-use super::{Page, Section, State, Update, Window};
+use super::{Page, Section, State, Update};
 use crate::app::PiState;
 use crate::update;
 
@@ -180,12 +180,12 @@ impl State {
         let Some(version) = self.release_notice.take() else {
             return;
         };
-        if self.window == Window::Quick {
-            self.api.peer().update(|s, tx| {
-                s.release_notice = Some(version);
-                s.install_release(tx);
-            });
-            return self.hide();
+        let notice = version.clone();
+        if self.forward_to_main(move |s, tx| {
+            s.release_notice = Some(notice);
+            s.install_release(tx);
+        }) {
+            return;
         }
         self.api.peer().update(|s, _| s.release_notice = None);
         self.open_settings();

@@ -1,7 +1,9 @@
 //! launchd, and on Linux whatever ran `piron connect`, gives a bare environment; import the
 //! login shell's tool paths, API keys and proxy settings.
 
-use std::ffi::{OsStr, OsString};
+#[cfg(target_os = "linux")]
+use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::io::Read;
 use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
@@ -32,13 +34,7 @@ pub unsafe fn adopt_login_env() {
         }
         Err(e) => eprintln!("keeping the inherited environment: {e:#}"),
     }
-    if let Some(path) = augmented_path(
-        std::env::var_os("PATH").as_deref(),
-        std::env::var_os("XDG_BIN_HOME").as_deref(),
-        std::env::var_os("XDG_DATA_HOME").as_deref(),
-        std::env::var_os("PI_CODING_AGENT_DIR").as_deref(),
-        std::env::var_os("HOME").as_deref(),
-    ) {
+    if let Some(path) = piron_process::tool_path(&[]) {
         // SAFETY: the caller promises there's only this thread.
         unsafe { std::env::set_var("PATH", path) };
     }
@@ -67,62 +63,19 @@ pub fn pi_setup(action: &OsStr) -> Result<()> {
         Some("install") => {
             // A manual install may have finished while the setup screen was open.
             if pi.is_none() {
-                return Err(Command::new("/bin/sh")
-                    .args(["-c", include_str!("../scripts/pi-install.sh")])
-                    .exec()
-                    .into());
+                return Err(piron_process::pi_installer().exec().into());
             }
         }
         Some("update") => {
             let pi = pi.context("Piron couldn't find pi to update.")?;
-            return Err(Command::new(pi).args(["update", "--self"]).exec().into());
+            return Err(Command::new(pi)
+                .args(piron_process::PI_UPDATE_ARGS)
+                .exec()
+                .into());
         }
         _ => bail!("expected pi-setup find, version, install or update"),
     }
     Ok(())
-}
-
-fn augmented_path(
-    current: Option<&OsStr>,
-    xdg_bin: Option<&OsStr>,
-    xdg_data: Option<&OsStr>,
-    pi_agent_dir: Option<&OsStr>,
-    home: Option<&OsStr>,
-) -> Option<OsString> {
-    let mut dirs: Vec<_> = current
-        .into_iter()
-        .flat_map(std::env::split_paths)
-        .collect();
-    let original_len = dirs.len();
-    let mut append = |dir| {
-        if !dirs.contains(&dir) {
-            dirs.push(dir);
-        }
-    };
-    let home = home.filter(|h| !h.is_empty()).map(Path::new);
-    if let Some(dir) = xdg_bin.filter(|d| !d.is_empty()) {
-        append(PathBuf::from(dir));
-    }
-    if let Some(home) = home {
-        append(home.join(".local/bin"));
-    }
-    // Managed search tools (rg, fd) live in pi's bin dir; keep it on PATH for engine-run jobs too.
-    if let Some(dir) = pi_agent_dir.filter(|d| !d.is_empty()) {
-        append(Path::new(dir).join("bin"));
-    } else if let Some(home) = home {
-        append(home.join(".pi/agent/bin"));
-    }
-    // Piron's pi installer puts a standalone Node.js here when none was installed; keep it as a
-    // fallback so `pi install` / `pi update` can run npm without a shell profile edit.
-    if let Some(dir) = xdg_data.filter(|d| !d.is_empty()) {
-        append(Path::new(dir).join("pi-node/current/bin"));
-    } else if let Some(home) = home {
-        append(home.join(".local/share/pi-node/current/bin"));
-    }
-    if dirs.len() == original_len {
-        return None;
-    }
-    std::env::join_paths(dirs).ok()
 }
 
 fn login_env() -> Result<Vec<(OsString, OsString)>> {
@@ -180,45 +133,4 @@ fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
         std::thread::sleep(remaining()?.min(Duration::from_millis(20)));
     }
     Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::ffi::OsStr;
-    use std::path::PathBuf;
-
-    use super::augmented_path;
-
-    #[test]
-    fn augmented_path_appends_missing_user_bins_without_duplicating() {
-        let out = augmented_path(
-            Some(OsStr::new("/usr/bin:/bin")),
-            None,
-            None,
-            None,
-            Some(OsStr::new("/Users/alice")),
-        )
-        .expect("appended user bin folders");
-        let parts: Vec<PathBuf> = std::env::split_paths(&out).collect();
-        assert_eq!(
-            parts,
-            vec![
-                PathBuf::from("/usr/bin"),
-                PathBuf::from("/bin"),
-                PathBuf::from("/Users/alice/.local/bin"),
-                PathBuf::from("/Users/alice/.pi/agent/bin"),
-                PathBuf::from("/Users/alice/.local/share/pi-node/current/bin"),
-            ]
-        );
-        assert!(
-            augmented_path(
-                Some(&out),
-                None,
-                None,
-                None,
-                Some(OsStr::new("/Users/alice"))
-            )
-            .is_none()
-        );
-    }
 }

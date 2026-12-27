@@ -7,6 +7,8 @@ pub mod windows;
 
 #[cfg(unix)]
 use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
@@ -89,10 +91,89 @@ pub fn find_pi() -> Option<PathBuf> {
     })
 }
 
+pub const PI_UPDATE_ARGS: [&str; 2] = ["update", "--self"];
+
+#[cfg(unix)]
+pub fn pi_installer() -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", include_str!("../../../scripts/pi-install.sh")]);
+    command
+}
+
+/// Resolve managed directories against the login environment, including any shell overrides.
+#[cfg(unix)]
+pub fn tool_path(login: &[(OsString, OsString)]) -> Option<OsString> {
+    let get = |key: &str| {
+        login
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os(key))
+    };
+    let current = get("PATH");
+    augmented_path(
+        current.as_deref(),
+        get("XDG_BIN_HOME").as_deref(),
+        get("XDG_DATA_HOME").as_deref(),
+        get("PI_CODING_AGENT_DIR").as_deref(),
+        get("HOME").as_deref(),
+    )
+    .or(current)
+}
+
+#[cfg(unix)]
+fn augmented_path(
+    current: Option<&OsStr>,
+    xdg_bin: Option<&OsStr>,
+    xdg_data: Option<&OsStr>,
+    pi_agent_dir: Option<&OsStr>,
+    home: Option<&OsStr>,
+) -> Option<OsString> {
+    let mut dirs: Vec<_> = current
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .collect();
+    let original_len = dirs.len();
+    let mut append = |dir| {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    let home = home.filter(|h| !h.is_empty()).map(Path::new);
+    if let Some(dir) = xdg_bin.filter(|d| !d.is_empty()) {
+        append(PathBuf::from(dir));
+    }
+    if let Some(home) = home {
+        append(home.join(".local/bin"));
+    }
+    // Managed search tools (rg, fd) live in pi's bin dir; keep it on PATH for engine-run jobs too.
+    if let Some(dir) = pi_agent_dir.filter(|d| !d.is_empty()) {
+        append(Path::new(dir).join("bin"));
+    } else if let Some(home) = home {
+        append(home.join(".pi/agent/bin"));
+    }
+    // Piron's pi installer puts a standalone Node.js here when none was installed; keep it as a
+    // fallback so `pi install` / `pi update` can run npm without a shell profile edit.
+    if let Some(dir) = xdg_data.filter(|d| !d.is_empty()) {
+        append(Path::new(dir).join("pi-node/current/bin"));
+    } else if let Some(home) = home {
+        append(home.join(".local/share/pi-node/current/bin"));
+    }
+    if dirs.len() == original_len {
+        return None;
+    }
+    std::env::join_paths(dirs).ok()
+}
+
 /// GUI sessions may not include Pi's installer directories on PATH.
 #[cfg(unix)]
 pub fn find_pi() -> Option<PathBuf> {
-    if let Ok(mut candidates) = which::which_all_global("pi")
+    find_pi_in(std::env::var_os("PATH"))
+}
+
+#[cfg(unix)]
+pub fn find_pi_in(path: Option<OsString>) -> Option<PathBuf> {
+    if let Ok(mut candidates) = which::which_in_global("pi", path)
         && let Some(pi) = candidates.find(|path| {
             // WSL appends the Windows PATH. Skip Windows npm shims, even if they
             // appear before a Linux installation in the engine's search path.
@@ -146,6 +227,47 @@ mod tests {
         assert_eq!(
             plain("\x1b]8;;https://example.com\x1b\\docs\x1b]8;;\x1b\\"),
             "docs"
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod path_tests {
+    use std::ffi::OsStr;
+    use std::path::PathBuf;
+
+    use super::augmented_path;
+
+    #[test]
+    fn augmented_path_appends_missing_user_bins_without_duplicating() {
+        let out = augmented_path(
+            Some(OsStr::new("/usr/bin:/bin")),
+            None,
+            None,
+            None,
+            Some(OsStr::new("/Users/alice")),
+        )
+        .expect("appended user bin folders");
+        let parts: Vec<PathBuf> = std::env::split_paths(&out).collect();
+        assert_eq!(
+            parts,
+            vec![
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin"),
+                PathBuf::from("/Users/alice/.local/bin"),
+                PathBuf::from("/Users/alice/.pi/agent/bin"),
+                PathBuf::from("/Users/alice/.local/share/pi-node/current/bin"),
+            ]
+        );
+        assert!(
+            augmented_path(
+                Some(&out),
+                None,
+                None,
+                None,
+                Some(OsStr::new("/Users/alice"))
+            )
+            .is_none()
         );
     }
 }

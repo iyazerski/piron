@@ -193,9 +193,6 @@ fn context_window(model: &Value) -> Option<u64> {
     model["contextWindow"].as_u64().filter(|&size| size > 0)
 }
 
-/// pi's thinking levels, in order (`getSupportedThinkingLevels` in pi-ai).
-const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-
 impl Model {
     fn from_pi(model: &Value) -> Option<Self> {
         let id = model["id"].as_str()?;
@@ -214,7 +211,7 @@ fn levels(model: &Value) -> Vec<String> {
         return vec!["off".to_owned()];
     }
     let map = &model["thinkingLevelMap"];
-    LEVELS
+    crate::models::THINKING_LEVELS
         .into_iter()
         .filter(|&level| match map.get(level) {
             Some(Value::Null) => false,

@@ -25,6 +25,10 @@ pub fn context_window_env(limit: Option<NonZeroU32>) -> (String, String) {
     )
 }
 
+/// pi's thinking levels, in order (`getSupportedThinkingLevels` in pi-ai).
+pub(crate) const THINKING_LEVELS: [&str; 7] =
+    ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     pub id: String,

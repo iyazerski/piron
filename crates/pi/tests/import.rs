@@ -321,6 +321,7 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     );
 
     let roots = Roots {
+        mapping: None,
         claude_dir,
         codex_dir: dir.path().join(".codex"),
         home_dir: dir.path().to_owned(),
@@ -423,6 +424,7 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
 fn codex_config_without_history_reports_the_missing_sessions_folder() {
     let dir = tempdir().unwrap();
     let roots = Roots {
+        mapping: None,
         home_dir: dir.path().into(),
         claude_dir: dir.path().join(".claude"),
         codex_dir: dir.path().join("custom-codex"),
@@ -651,6 +653,7 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
     );
 
     let roots = Roots {
+        mapping: None,
         claude_dir: dir.path().join(".claude"),
         codex_dir,
         home_dir: dir.path().to_owned(),
@@ -815,6 +818,7 @@ fn same_project_across_claude_codex_and_piron_unifies_cwd() {
     );
 
     let roots = Roots {
+        mapping: None,
         claude_dir,
         codex_dir,
         home_dir: dir.path().to_owned(),

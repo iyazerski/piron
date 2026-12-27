@@ -3,7 +3,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 
 use super::{divided_rows, error_line, inset, line, loading, retry_load, section, setting_row};
 use crate::app::{SettingsPage, State};
-use crate::data::{Harness, HarnessImport, ImportReport};
+use crate::data::{HarnessImport, ImportReport};
 use crate::labels::plural;
 use crate::view::icons;
 use crate::view::widgets::busy;
@@ -48,7 +48,15 @@ fn import_body(page: &SettingsPage, k: &Kit, in_tour: bool) -> El {
         Some(Ok(harnesses)) => harnesses,
     };
 
-    let mut out = col().w_full().gap(20.0);
+    let mut out = col().w_full().gap(14.0);
+    #[cfg(windows)]
+    {
+        let note = format!(
+            "Piron is running in {}. You can import chats between Windows and WSL. For best performance, run Piron in the same environment as your project files.",
+            environment(page, false)
+        );
+        out = out.child(text(note).font(k.ty.text_small).color(k.c.text_base).wrap());
+    }
 
     if let Some(error) = &state.error {
         out = out.child(error_line(k, error));
@@ -60,14 +68,14 @@ fn import_body(page: &SettingsPage, k: &Kit, in_tour: bool) -> El {
 
     let rows: Vec<El> = harnesses
         .iter()
-        .map(|item| harness_row(item, state.importing, busy_all, in_tour, k))
+        .map(|item| harness_row(item, page, busy_all, in_tour, k))
         .collect();
 
     let body = if in_tour {
         divided_rows(k, rows)
     } else {
         let intro = text(
-            "Bring existing chats from Claude Code or Codex into pi's session folder. Already-imported chats are skipped automatically.",
+            "Import copies chats into pi's session folder. Originals stay in place and duplicates are skipped.",
         )
         .font(k.ty.text_small)
         .color(k.c.text_muted)
@@ -85,6 +93,28 @@ fn import_body(page: &SettingsPage, k: &Kit, in_tour: bool) -> El {
             .color(k.c.text_muted)
             .wrap(),
     );
+
+    #[cfg(windows)]
+    if crate::native_windows() {
+        if state.distributions.is_empty() {
+            out = out.child(
+                Button::new("Find WSL distributions")
+                    .disabled(busy_all)
+                    .on_press(State::list_import_distributions)
+                    .build(k),
+            );
+        } else {
+            for name in &state.distributions {
+                let name = name.clone();
+                out = out.child(
+                    Button::new(format!("Check {name} in WSL"))
+                        .disabled(busy_all)
+                        .on_press(move |s: &mut State| s.choose_import_distribution(name.clone()))
+                        .build(k),
+                );
+            }
+        }
+    }
 
     if in_tour {
         let refresh_btn = row().w_full().justify_center().child(
@@ -106,15 +136,39 @@ fn import_body(page: &SettingsPage, k: &Kit, in_tour: bool) -> El {
     out
 }
 
+#[cfg(windows)]
+fn environment(page: &SettingsPage, other: bool) -> String {
+    let distro = if other {
+        page.import.distribution.as_deref()
+    } else {
+        crate::wsl::distribution()
+    };
+    distro.map_or_else(|| "Windows".into(), |name| format!("WSL ({name})"))
+}
+
 fn harness_row(
     item: &HarnessImport,
-    importing: Option<Harness>,
+    page: &SettingsPage,
     busy_all: bool,
     in_tour: bool,
     k: &Kit,
 ) -> El {
     let harness = item.harness;
-    let is_importing = importing == Some(harness);
+    let other = item.other;
+    let is_importing = page.import.importing == Some((harness, other));
+    #[cfg(windows)]
+    let label = if page.import.peer.is_some() {
+        format!("{} · {}", harness.label(), environment(page, other))
+    } else {
+        harness.label().to_owned()
+    };
+    #[cfg(not(windows))]
+    let label = harness.label().to_owned();
+    let key = if other {
+        format!("{}-other", harness.key())
+    } else {
+        harness.key().to_owned()
+    };
     let detail = harness_detail(item);
 
     let control = if is_importing {
@@ -124,23 +178,19 @@ fn harness_row(
             .child(busy(14.0, k))
             .child(text("Importing…").font(k.ty.ui).color(k.c.text_muted))
     } else if item.unsynced > 0 {
-        let label = format!("Import {}", item.unsynced);
+        let action = format!("Import {}", item.unsynced);
         let variant = if in_tour {
             ButtonVariant::Neutral
         } else {
             ButtonVariant::Outline
         };
-        Button::new(label)
+        Button::new(action)
             .variant(variant)
             .disabled(busy_all)
-            .on_press(move |s: &mut State| s.import_chats(harness))
+            .on_press(move |s: &mut State| s.import_chats(harness, other))
             .build(k)
-            .label(format!(
-                "Import {} chats from {}",
-                item.unsynced,
-                harness.label()
-            ))
-            .key(format!("import-{}", harness.key()))
+            .label(format!("Import {} chats from {}", item.unsynced, label))
+            .key(format!("import-{key}"))
     } else if item.imported > 0 {
         row()
             .gap(6.0)
@@ -155,8 +205,7 @@ fn harness_row(
             .color(k.c.text_faint)
     };
 
-    setting_row(k, harness.label(), Some(&detail), control)
-        .key(format!("import-row-{}", harness.key()))
+    setting_row(k, &label, Some(&detail), control).key(format!("import-row-{key}"))
 }
 
 fn harness_detail(item: &HarnessImport) -> String {
@@ -168,12 +217,7 @@ fn harness_detail(item: &HarnessImport) -> String {
         if item.history_dir.is_empty() {
             return reason.to_owned();
         }
-        #[cfg(windows)]
-        let location = crate::wsl::distribution()
-            .map_or_else(|| "Windows".to_owned(), |name| format!("WSL ({name})"));
-        #[cfg(not(windows))]
-        let location = "Local";
-        return format!("{reason} {location}: {}", item.history_dir);
+        return format!("{reason} {}", item.history_dir);
     }
     if item.unsynced == 0 {
         return format!("All {} imported.", plural_chats(item.imported));

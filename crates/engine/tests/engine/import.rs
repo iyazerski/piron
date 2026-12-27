@@ -150,3 +150,56 @@ async fn import_status_and_import_chats_index_without_marking_elsewhere() {
 
     engine.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn windows_history_uses_the_selected_mount_and_shared_import_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let drive = dir.path().join("custom drive");
+    let project = drive.join("Projects/My App");
+    fs::create_dir_all(&project).unwrap();
+    let sessions = drive.join("Users/Alex/.codex/sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let source = sessions.join("rollout.jsonl");
+    let metadata = json!({"timestamp":"2026-12-21T11:00:00Z","type":"session_meta",
+        "payload":{"id":"win-chat","cwd":r"\\?\C:\Projects\My App","source":"cli"}});
+    let message = json!({"timestamp":"2026-12-21T11:00:01Z","type":"response_item",
+        "payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}});
+    let contents = format!("{metadata}\n{message}\n");
+    fs::write(&source, &contents).unwrap();
+    let peer = json!({
+        "homeDir":r"C:\Users\Alex", "claudeDir":r"C:\Users\Alex\.claude",
+        "codexDir":r"C:\Users\Alex\.codex",
+        "mapping":{"distribution":"Ubuntu", "drives":[["c", drive]]}
+    });
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let status = tools::call(&engine, Tool::ImportStatus, json!({"peer":peer}))
+        .await
+        .unwrap();
+    let rows = status["harnesses"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[1]["unsynced"], 0);
+    assert_eq!(rows[3]["other"], true);
+    assert_eq!(rows[3]["historyDir"], json!(sessions));
+    assert_eq!(rows[3]["unsynced"], 1);
+
+    let result = tools::call(
+        &engine,
+        Tool::ImportChats,
+        json!({"harness":"codex","peer":peer,"other":true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["report"]["imported"], 1, "{result}");
+    assert_eq!(engine.chats()[0].cwd, project.canonicalize().unwrap());
+    assert_eq!(fs::read_to_string(source).unwrap(), contents);
+
+    let local = dir.path().join(".codex/sessions");
+    fs::create_dir_all(&local).unwrap();
+    fs::write(local.join("copy.jsonl"), contents).unwrap();
+    let again = tools::call(&engine, Tool::ImportChats, json!({"harness":"codex"}))
+        .await
+        .unwrap();
+    assert_eq!(again["report"]["skipped"], 1);
+    assert_eq!(engine.chats().len(), 1);
+    engine.shutdown().await.unwrap();
+}

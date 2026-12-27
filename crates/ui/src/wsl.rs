@@ -78,10 +78,7 @@ pub async fn windows_folder(path: &str) -> Result<std::path::PathBuf> {
     Ok(folder)
 }
 
-pub async fn inspect(preferred: Option<&str>) -> Result<Status> {
-    if let Some(name) = distribution() {
-        return probe(name).await;
-    }
+pub async fn distributions() -> Result<Vec<String>> {
     let output = tokio::time::timeout(
         Duration::from_secs(30),
         wsl().args(["--list", "--quiet"]).output(),
@@ -90,20 +87,28 @@ pub async fn inspect(preferred: Option<&str>) -> Result<Status> {
     .context("Listing WSL distributions timed out")?;
     let output = match output {
         Ok(output) => output,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Status::NeedsWsl(String::new()));
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
     };
     if !output.status.success() {
-        return Ok(Status::NeedsWsl(detail(&output)));
+        bail!("{}", detail(&output));
     }
-    let names: Vec<_> = decode(&output.stdout)
+    Ok(decode(&output.stdout)
         .lines()
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
-        .collect();
+        .collect())
+}
+
+pub async fn inspect(preferred: Option<&str>) -> Result<Status> {
+    if let Some(name) = distribution() {
+        return probe(name).await;
+    }
+    let names = match distributions().await {
+        Ok(names) => names,
+        Err(error) => return Ok(Status::NeedsWsl(error.to_string())),
+    };
     if names.is_empty() {
         return Ok(Status::NeedsWsl(String::new()));
     }
@@ -271,4 +276,80 @@ pub fn open_terminal() -> Result<()> {
         .spawn()
         .context("opening the WSL terminal")?;
     Ok(())
+}
+
+/// Resolve paths once per scan, without installing Piron or changing the active environment.
+pub async fn import_peer(name: &str) -> Result<serde_json::Value> {
+    use serde_json::json;
+    // SAFETY: GetLogicalDrives takes no pointers or handles.
+    let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+    let drives = ('a'..='z')
+        .enumerate()
+        .filter(|(i, _)| mask & (1 << i) != 0)
+        .map(|(_, letter)| letter.to_string());
+    let script = r#"
+printf '%s\n' "$HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"
+for d do
+    mount=$(wslpath -u "$d:\\" 2>/dev/null) || continue
+    printf '%s%s\n' "$d" "$mount"
+done
+"#;
+    let output = tokio::time::timeout(
+        Duration::from_secs(15),
+        wsl()
+            .args([
+                "--distribution",
+                name,
+                "--cd",
+                "~",
+                "--exec",
+                "sh",
+                "-c",
+                script,
+                "sh",
+            ])
+            .args(drives)
+            .output(),
+    )
+    .await
+    .context("WSL didn't answer within 15 seconds")??;
+    if !output.status.success() {
+        bail!("{}", detail(&output));
+    }
+    let stdout = std::str::from_utf8(&output.stdout)?;
+    let mut lines = stdout.lines();
+    let home = lines.next().context("Missing WSL home folder")?;
+    let claude = lines.next().context("Missing Claude folder")?;
+    let codex = lines.next().context("Missing Codex folder")?;
+    let drives: Vec<_> = lines
+        .filter_map(|line| {
+            let (drive, mount) = line.split_at_checked(1)?;
+            (drive.as_bytes()[0].is_ascii_alphabetic() && mount.starts_with('/') && mount.len() > 1)
+                .then_some((drive, mount.trim_end_matches('/')))
+        })
+        .collect();
+    let mapping = json!({"distribution": name, "drives": drives});
+    if crate::native_windows() {
+        let dir = |value: &str, default: &str| {
+            if value.starts_with('/') {
+                value.to_owned()
+            } else {
+                format!("{home}/{default}")
+            }
+        };
+        Ok(json!({"homeDir": home, "claudeDir": dir(claude, ".claude"),
+            "codexDir": dir(codex, ".codex"), "mapping": mapping}))
+    } else {
+        let home = std::env::home_dir().context("Missing Windows profile")?;
+        let dir = |key: &str, default: &str| {
+            std::env::var_os(key)
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(default))
+        };
+        Ok(
+            json!({"homeDir": home, "claudeDir": dir("CLAUDE_CONFIG_DIR", ".claude"),
+            "codexDir": dir("CODEX_HOME", ".codex"), "mapping": mapping}),
+        )
+    }
 }

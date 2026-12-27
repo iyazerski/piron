@@ -58,6 +58,7 @@ impl Harness {
 pub struct HarnessStatus {
     pub harness: Harness,
     pub detected: bool,
+    pub other: bool,
     pub history_dir: PathBuf,
     pub history_error: Option<String>,
     pub total: usize,
@@ -97,14 +98,90 @@ impl ImportReport {
 }
 
 /// Directories where external harnesses store their session files.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Roots {
+    pub mapping: Option<PathMapping>,
     pub claude_dir: PathBuf,
     pub codex_dir: PathBuf,
     pub home_dir: PathBuf,
 }
 
+/// Drive mounts are resolved by wslpath in the selected distribution, not assumed to be /mnt.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PathMapping {
+    pub distribution: String,
+    pub drives: Vec<(char, String)>,
+}
+
+impl PathMapping {
+    fn project(&self, raw: &Path) -> Result<PathBuf> {
+        let path = raw.to_str().context("invalid project path")?;
+        if cfg!(windows) {
+            let relative = path
+                .strip_prefix('/')
+                .context("expected an absolute WSL path")?;
+            anyhow::ensure!(
+                !relative.contains(['\\', ':']),
+                "invalid Windows project path"
+            );
+            for (drive, mount) in &self.drives {
+                if let Some(rest) = path.strip_prefix(mount)
+                    && (rest.is_empty() || rest.starts_with('/'))
+                {
+                    return Ok(format!(
+                        r"{drive}:\{}",
+                        rest.trim_start_matches('/').replace('/', "\\")
+                    )
+                    .into());
+                }
+            }
+            return Ok(format!(
+                r"\\wsl.localhost\{}\{}",
+                self.distribution,
+                relative.replace('/', "\\")
+            )
+            .into());
+        }
+
+        let path = path
+            .strip_prefix(r"\\?\")
+            .unwrap_or(path)
+            .replace('\\', "/");
+        for prefix in ["//wsl.localhost/", "//wsl$/"] {
+            if let Some(rest) = path.get(prefix.len()..)
+                && path[..prefix.len()].eq_ignore_ascii_case(prefix)
+                && let Some((name, folder)) = rest.split_once('/')
+                && name.eq_ignore_ascii_case(&self.distribution)
+            {
+                return Ok(format!("/{folder}").into());
+            }
+        }
+        let (letter, rest) = path
+            .split_once(":/")
+            .context("expected a Windows drive path")?;
+        let letter: char = letter.parse().context("invalid drive letter")?;
+        let (_, mount) = self
+            .drives
+            .iter()
+            .find(|(drive, _)| drive.eq_ignore_ascii_case(&letter))
+            .with_context(|| format!("drive {letter}: isn't mounted in {}", self.distribution))?;
+        Ok(Path::new(mount).join(rest.trim_start_matches('/')))
+    }
+}
+
 impl Roots {
+    pub fn into_mapped(mut self) -> Result<Self> {
+        let mapping = self
+            .mapping
+            .as_ref()
+            .context("missing import path mapping")?;
+        self.home_dir = mapping.project(&self.home_dir)?;
+        self.claude_dir = mapping.project(&self.claude_dir)?;
+        self.codex_dir = mapping.project(&self.codex_dir)?;
+        Ok(self)
+    }
+
     pub fn from_home(home: &Path) -> Self {
         let dir = |variable: &str, default: &str| {
             std::env::var_os(variable)
@@ -115,6 +192,7 @@ impl Roots {
             claude_dir: dir("CLAUDE_CONFIG_DIR", ".claude"),
             codex_dir: dir("CODEX_HOME", ".codex"),
             home_dir: home.to_owned(),
+            mapping: None,
         }
     }
 
@@ -263,6 +341,7 @@ pub fn status(roots: &Roots, existing_ids: &FxHashSet<String>) -> Vec<HarnessSta
                 history_dir,
                 history_error,
                 detected: roots.harness_dir(harness).is_dir(),
+                other: roots.mapping.is_some(),
                 total: imported + unsynced,
                 imported,
                 unsynced,
@@ -320,6 +399,11 @@ pub fn prepare_import(
                 session.title = Some(title.clone());
             }
             session.items = close_tool_calls(session.items);
+            if let Some(mapping) = &roots.mapping
+                && let Some(path) = &mut session.cwd
+            {
+                *path = mapping.project(path)?;
+            }
             let cwd = session.cwd.as_deref().unwrap_or(&roots.home_dir);
             let cwd = normalize_cwd(cwd, &roots.codex_dir, &known_cwds);
             stage_session(

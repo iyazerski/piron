@@ -384,7 +384,12 @@ impl Update {
 pub struct ImportState {
     pub status: Option<Result<Vec<HarnessImport>, String>>,
     pub loading: bool,
-    pub importing: Option<Harness>,
+    pub importing: Option<(Harness, bool)>,
+    pub peer: Option<Value>,
+    #[cfg(windows)]
+    pub distribution: Option<String>,
+    #[cfg(windows)]
+    pub distributions: Vec<String>,
     pub last_report: Option<ImportReport>,
     pub error: Option<String>,
 }

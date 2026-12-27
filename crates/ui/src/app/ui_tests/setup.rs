@@ -252,6 +252,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         import.status = Some(Ok(vec![
             crate::data::HarnessImport {
                 harness: crate::data::Harness::Claude,
+                other: false,
                 history_dir: "/home/test/.claude/projects".into(),
                 history_error: None,
                 detected: true,
@@ -261,6 +262,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             },
             crate::data::HarnessImport {
                 harness: crate::data::Harness::Codex,
+                other: false,
                 history_dir: "/home/test/.codex/sessions".into(),
                 history_error: None,
                 detected: false,

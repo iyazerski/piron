@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 
 use super::{Alert, AlertKind, Engine};
-use crate::feed::{self, Feed};
+use crate::feed;
 use crate::settings::Notify;
 use crate::tools::{self, Tool};
 use piron_pi::transcript::{self, Part, Window};
@@ -32,18 +32,16 @@ impl Handler for Engine {
     }
 
     async fn watch(self, chat: String, mut frames: Frames) {
-        let changes = match self.subscribe_chat(&chat) {
-            Ok(changes) => changes,
+        let subscription = match feed::Subscription::new(self, chat, false) {
+            Ok(subscription) => subscription,
             Err(e) => {
                 frames.send(Err::<(), _>(format!("{e:#}"))).await;
                 return;
             }
         };
-        let feed = Feed::new(self, chat, false);
-        feed::follow(changes, feed, PHONE_FRAME, async move |payload| {
-            frames.send(payload).await
-        })
-        .await;
+        subscription
+            .follow(PHONE_FRAME, async move |payload| frames.send(payload).await)
+            .await;
     }
 
     fn alerts(&self) -> broadcast::Receiver<Alert> {

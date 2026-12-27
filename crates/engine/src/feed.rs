@@ -37,27 +37,45 @@ pub struct Frame {
     pub messages: Vec<Arc<Message>>,
 }
 
-pub async fn follow(
-    mut changes: watch::Receiver<u64>,
-    mut feed: Feed,
-    every: Duration,
-    mut send: impl AsyncFnMut(Result<Frame, String>) -> bool,
-) {
-    loop {
-        changes.mark_unchanged();
-        let frame = match feed.next_frame().await {
-            Ok(frame) => frame,
-            Err(e) => {
-                send(Err(format!("{e:#}"))).await;
+pub(crate) struct Subscription {
+    changes: watch::Receiver<u64>,
+    feed: Feed,
+}
+
+impl Subscription {
+    pub fn new(engine: Engine, chat: String, thinking: bool) -> Result<Self> {
+        let changes = engine.subscribe_chat(&chat)?;
+        Ok(Self {
+            changes,
+            feed: Feed::new(engine, chat, thinking),
+        })
+    }
+
+    pub async fn follow(
+        self,
+        every: Duration,
+        mut send: impl AsyncFnMut(Result<Frame, String>) -> bool,
+    ) {
+        let Self {
+            mut changes,
+            mut feed,
+        } = self;
+        loop {
+            changes.mark_unchanged();
+            let frame = match feed.next_frame().await {
+                Ok(frame) => frame,
+                Err(e) => {
+                    send(Err(format!("{e:#}"))).await;
+                    return;
+                }
+            };
+            if !send(Ok(frame)).await {
                 return;
             }
-        };
-        if !send(Ok(frame)).await {
-            return;
-        }
-        tokio::time::sleep(every).await;
-        if changes.changed().await.is_err() {
-            return;
+            tokio::time::sleep(every).await;
+            if changes.changed().await.is_err() {
+                return;
+            }
         }
     }
 }

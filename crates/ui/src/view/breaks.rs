@@ -3,7 +3,8 @@
 
 use std::ops::Range;
 
-use rune::{SelectedText, TextSelection};
+use rune::TextSelection;
+use rune_kit::{InputEdit, MarkdownSourceMap};
 use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 
 const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
@@ -12,38 +13,39 @@ const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH
     .union(Options::NO_TABLE_CELL_PADDING)
     .union(Options::ENABLE_TASKLISTS);
 
-pub fn list_exits(src: &str) -> Option<String> {
-    render_list_exits(src, |_, _| {})
-}
-
-pub fn copy_selection(original: &str, sel: &TextSelection) -> Option<String> {
-    if !sel.texts().iter().any(SelectedText::is_selected) {
+// Rune's default copy takes entire blocks across a list exit, even when the
+// selection starts in the second item. Map just the selected text instead.
+pub fn copy_selection(
+    original: &str,
+    sel: &TextSelection,
+    source: &MarkdownSourceMap,
+) -> Option<String> {
+    // Let Rune copy the full source, including any offscreen blocks.
+    if sel.texts().iter().all(|t| t.is_whole() || t.is_empty()) {
         return None;
     }
-    if sel.texts().iter().all(|t| t.is_whole() || t.is_empty()) {
-        return Some(original.to_owned());
-    }
-    let mut map = ListExitMap::default();
-    let shown = render_list_exits(original, |src, out| map.spans.push((src, out)))?;
-    let nodes = parse_nodes(&shown)?;
-    let parsed: Vec<ParsedText<'_>> = sel
-        .texts()
+    let mut selected = sel.texts().iter().filter(|t| t.is_selected());
+    let first = selected.next()?;
+    let last = selected.next_back()?;
+    let mut range = source.selection_range(sel)?;
+    if !list_exits(original)
         .iter()
-        .map(|text| ParsedText {
-            steps: parse_path(text.path()),
-            text,
-        })
-        .collect();
-    let refs: Vec<&ParsedText<'_>> = parsed.iter().collect();
-    let shown_range = resolve_nodes(&nodes, &refs, 0)?;
-    let orig_range = map.map_range(shown_range);
-    if orig_range.start <= orig_range.end
-        && original.is_char_boundary(orig_range.start)
-        && original.is_char_boundary(orig_range.end)
+        .any(|edit| range.contains(&edit.range.start))
     {
-        return Some(dedent_slice(original, orig_range));
+        return None;
     }
-    None
+
+    // The source map skips hidden Markdown. Include markers and delimiters
+    // at whole-line edges, but never extend a selection inside a word.
+    if first.range().start == 0 {
+        range.start = original[..range.start].rfind('\n').map_or(0, |i| i + 1);
+    }
+    if last.range().end == last.len() {
+        range.end += original[range.end..]
+            .find('\n')
+            .unwrap_or(original.len() - range.end);
+    }
+    Some(dedent_slice(original, range))
 }
 
 struct ListScope {
@@ -52,15 +54,8 @@ struct ListScope {
     exited: bool,
 }
 
-fn render_list_exits(
-    src: &str,
-    mut record: impl FnMut(Range<usize>, Range<usize>),
-) -> Option<String> {
-    if !src.contains('\n') {
-        return None;
-    }
-    let mut shown = None;
-    let mut at = 0;
+pub fn list_exits(src: &str) -> Vec<InputEdit> {
+    let mut edits = Vec::new();
     let mut lists: Vec<ListScope> = Vec::new();
     let mut quote_depth = 0usize;
     let mut inline_depth = 0usize;
@@ -101,22 +96,17 @@ fn render_list_exits(
                 else {
                     continue;
                 };
-                let out =
-                    shown.get_or_insert_with(|| String::with_capacity(src.len() + src.len() / 8));
-                out.push_str(&src[at..range.start]);
-                let start = out.len();
-                out.push('\n');
-                out.extend(std::iter::repeat_n('>', quotes));
                 // Replace the escape in a backslash hard break rather than displaying it.
-                at = range.start + usize::from(src[range.clone()].starts_with('\\'));
-                record(range.start..at, start..out.len());
+                let at = range.start + usize::from(src[range.clone()].starts_with('\\'));
+                edits.push(InputEdit::new(
+                    range.start..at,
+                    format!("\n{}", ">".repeat(quotes)),
+                ));
             }
             _ => {}
         }
     }
-    let mut out = shown?;
-    out.push_str(&src[at..]);
-    Some(out)
+    edits
 }
 
 /// Return the quote depth for a blank line that prevents a CommonMark lazy continuation.
@@ -210,315 +200,6 @@ fn strip_quotes_and_indent(line: &str, max_quotes: usize) -> (usize, usize, usiz
     (quotes, col, i)
 }
 
-#[derive(Default)]
-struct ListExitMap {
-    spans: Vec<(Range<usize>, Range<usize>)>,
-}
-
-impl ListExitMap {
-    fn map_pos(&self, pos: usize, is_end: bool) -> usize {
-        let mut added = 0;
-        for (orig, out) in &self.spans {
-            if pos <= out.start {
-                break;
-            }
-            if pos < out.end {
-                return if is_end { orig.end } else { orig.start };
-            }
-            // Each blank line replaces at most one byte, so the output never shrinks.
-            added = out.end - orig.end;
-        }
-        pos - added
-    }
-
-    fn map_range(&self, range: Range<usize>) -> Range<usize> {
-        self.map_pos(range.start, false)..self.map_pos(range.end, true)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PathStep {
-    Block(usize),
-    Item(usize),
-}
-
-struct Node {
-    step: PathStep,
-    range: Range<usize>,
-    children: Vec<Node>,
-}
-
-struct ParseFrame {
-    range: Range<usize>,
-    children: Vec<Node>,
-    kind: FrameKind,
-}
-
-enum FrameKind {
-    Root,
-    List,
-    Item { inline: Option<Range<usize>> },
-    Quote,
-    Leaf { para: bool },
-}
-
-fn parse_nodes(shown: &str) -> Option<Vec<Node>> {
-    let mut stack = vec![ParseFrame {
-        range: 0..shown.len(),
-        children: Vec::new(),
-        kind: FrameKind::Root,
-    }];
-    for (event, range) in Parser::new_ext(shown, MARKDOWN).into_offset_iter() {
-        match event {
-            Event::Start(
-                tag @ (Tag::Paragraph
-                | Tag::Heading { .. }
-                | Tag::CodeBlock(_)
-                | Tag::Table(_)
-                | Tag::HtmlBlock
-                | Tag::FootnoteDefinition(_)
-                | Tag::List(_)
-                | Tag::Item
-                | Tag::BlockQuote(_)),
-            ) => {
-                flush_item_inline(stack.last_mut());
-                stack.push(ParseFrame {
-                    range,
-                    children: Vec::new(),
-                    kind: match tag {
-                        Tag::List(_) => FrameKind::List,
-                        Tag::Item => FrameKind::Item { inline: None },
-                        Tag::BlockQuote(_) => FrameKind::Quote,
-                        tag => FrameKind::Leaf {
-                            para: matches!(tag, Tag::Paragraph),
-                        },
-                    },
-                });
-            }
-            Event::End(
-                TagEnd::Paragraph
-                | TagEnd::Heading(_)
-                | TagEnd::CodeBlock
-                | TagEnd::Table
-                | TagEnd::HtmlBlock
-                | TagEnd::FootnoteDefinition
-                | TagEnd::List(_)
-                | TagEnd::Item
-                | TagEnd::BlockQuote(_),
-            ) => {
-                flush_item_inline(stack.last_mut());
-                if let Some(frame) = stack.pop()
-                    && let Some(parent) = stack.last_mut()
-                {
-                    let step = match frame.kind {
-                        FrameKind::Item { .. } => PathStep::Item(parent.children.len()),
-                        _ => PathStep::Block(parent.children.len()),
-                    };
-                    parent.children.push(Node {
-                        step,
-                        range: frame.range,
-                        children: frame.children,
-                    });
-                }
-            }
-            Event::Rule => {
-                flush_item_inline(stack.last_mut());
-                if let Some(parent) = stack.last_mut() {
-                    let step = PathStep::Block(parent.children.len());
-                    parent.children.push(Node {
-                        step,
-                        range,
-                        children: Vec::new(),
-                    });
-                }
-            }
-            // Rune splits paragraphs around standalone images and non-1 ordered list interrupts,
-            // which shifts block indices relative to the raw parser events.
-            Event::Start(Tag::Image { .. }) => return None,
-            Event::SoftBreak | Event::HardBreak => {
-                if matches!(
-                    stack.last().map(|f| &f.kind),
-                    Some(FrameKind::Leaf { para: true } | FrameKind::Item { .. })
-                ) && starts_ordered_marker(&shown[range.end..])
-                {
-                    return None;
-                }
-                extend_item_inline(stack.last_mut(), &range);
-            }
-            Event::Text(_)
-            | Event::Code(_)
-            | Event::InlineHtml(_)
-            | Event::TaskListMarker(_)
-            | Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. }) => {
-                extend_item_inline(stack.last_mut(), &range)
-            }
-            _ => {}
-        }
-    }
-    stack
-        .pop()
-        .filter(|f| matches!(f.kind, FrameKind::Root))
-        .map(|f| f.children)
-}
-
-fn flush_item_inline(frame: Option<&mut ParseFrame>) {
-    if let Some(ParseFrame {
-        children,
-        kind: FrameKind::Item { inline },
-        ..
-    }) = frame
-        && let Some(range) = inline.take()
-    {
-        let step = PathStep::Block(children.len());
-        children.push(Node {
-            step,
-            range,
-            children: Vec::new(),
-        });
-    }
-}
-
-fn extend_item_inline(frame: Option<&mut ParseFrame>, range: &Range<usize>) {
-    if let Some(ParseFrame {
-        kind: FrameKind::Item { inline },
-        ..
-    }) = frame
-    {
-        match inline {
-            Some(span) => {
-                span.start = span.start.min(range.start);
-                span.end = span.end.max(range.end);
-            }
-            None => *inline = Some(range.clone()),
-        }
-    }
-}
-
-fn starts_ordered_marker(rest: &str) -> bool {
-    let trimmed = rest.trim_start_matches(' ');
-    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
-    if digits == 0 || digits > 9 {
-        return false;
-    }
-    matches!(
-        trimmed.as_bytes().get(digits..digits + 2),
-        Some([b'.' | b')', b' ' | b'\t'])
-    )
-}
-
-struct ParsedText<'a> {
-    steps: Vec<PathStep>,
-    text: &'a SelectedText,
-}
-
-fn parse_path(path: &str) -> Vec<PathStep> {
-    path.split('/')
-        .filter_map(|seg| {
-            let rest = seg.get(1..)?;
-            if seg.starts_with('b') {
-                rest.parse().ok().map(PathStep::Block)
-            } else if seg.starts_with('i') {
-                rest.parse().ok().map(PathStep::Item)
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-fn resolve_nodes(nodes: &[Node], texts: &[&ParsedText<'_>], depth: usize) -> Option<Range<usize>> {
-    let mut first = usize::MAX;
-    let mut last = 0usize;
-    let mut any = false;
-
-    for t in texts {
-        if !t.text.is_selected() {
-            continue;
-        }
-        let step = t.steps.get(depth).copied()?;
-        let idx = nodes.iter().position(|n| n.step == step)?;
-        first = first.min(idx);
-        last = last.max(idx);
-        any = true;
-    }
-    if !any {
-        return None;
-    }
-
-    if first < last {
-        let start = node_edge(&nodes[first], texts, depth, false)?;
-        let end = node_edge(&nodes[last], texts, depth, true)?;
-        return Some(start..end);
-    }
-
-    let node = &nodes[first];
-    let in_node: Vec<&ParsedText<'_>> = texts
-        .iter()
-        .copied()
-        .filter(|t| t.steps.get(depth) == Some(&node.step))
-        .collect();
-    if in_node
-        .iter()
-        .all(|t| t.text.is_whole() || t.text.is_empty())
-    {
-        return Some(node.range.clone());
-    }
-
-    // Selecting only an item's lead paragraph (excluding nested sub-lists) keeps its marker.
-    if matches!(node.step, PathStep::Item(_))
-        && let Some(lead) = node.children.first()
-    {
-        let only_lead = in_node
-            .iter()
-            .filter(|t| t.text.is_selected())
-            .all(|t| t.steps.get(depth + 1) == Some(&lead.step));
-        let lead_whole = in_node
-            .iter()
-            .filter(|t| t.steps.get(depth + 1) == Some(&lead.step))
-            .all(|t| t.text.is_whole() || t.text.is_empty());
-        if only_lead && lead_whole {
-            return Some(node.range.start..lead.range.end);
-        }
-    }
-
-    resolve_nodes(&node.children, &in_node, depth + 1)
-}
-
-fn node_edge(node: &Node, texts: &[&ParsedText<'_>], depth: usize, is_end: bool) -> Option<usize> {
-    let in_node: Vec<&ParsedText<'_>> = texts
-        .iter()
-        .copied()
-        .filter(|t| t.steps.get(depth) == Some(&node.step))
-        .collect();
-    let edge_text = if is_end {
-        in_node.iter().rev().find(|t| !t.text.is_empty())?
-    } else {
-        in_node.iter().find(|t| !t.text.is_empty())?
-    };
-    let at_edge = edge_text.text.is_whole()
-        || (edge_text.text.is_selected()
-            && if is_end {
-                edge_text.text.range().end == edge_text.text.len()
-            } else {
-                edge_text.text.range().start == 0
-            });
-    if at_edge {
-        return Some(if is_end {
-            node.range.end
-        } else {
-            node.range.start
-        });
-    }
-    let sel_text = if is_end {
-        in_node.iter().rev().find(|t| t.text.is_selected())?
-    } else {
-        in_node.iter().find(|t| t.text.is_selected())?
-    };
-    let child_step = sel_text.steps.get(depth + 1).copied()?;
-    let child = node.children.iter().find(|c| c.step == child_step)?;
-    node_edge(child, &in_node, depth + 1, is_end)
-}
-
 fn dedent_slice(original: &str, range: Range<usize>) -> String {
     let slice = original[range.clone()].trim_end_matches(['\n', '\r']);
     let line_start = original[..range.start].rfind('\n').map_or(0, |i| i + 1);
@@ -591,7 +272,15 @@ mod tests {
             ),
         ];
         for &(src, want) in cases {
-            assert_eq!(list_exits(src).as_deref(), want, "source {src:?}");
+            let edits = list_exits(src);
+            let shown = (!edits.is_empty()).then(|| {
+                let mut shown = src.to_owned();
+                for edit in edits.into_iter().rev() {
+                    shown.replace_range(edit.range, &edit.replacement);
+                }
+                shown
+            });
+            assert_eq!(shown.as_deref(), want, "source {src:?}");
         }
     }
 

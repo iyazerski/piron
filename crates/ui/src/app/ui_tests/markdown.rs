@@ -304,6 +304,11 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
             "2. Second\nAfter list",
         ),
         (
+            "1. First\n2. **Second**\nAfter *list*",
+            "After list",
+            "2. **Second**\nAfter *list*",
+        ),
+        (
             "1. First\n2. Second\n  After list",
             "After list",
             "2. Second\n  After list",
@@ -495,4 +500,8 @@ fn long_reply_copies_offscreen_markdown() {
         .join("\n\n");
     let (_rt, mut ui) = single_message_ui(Role::Assistant, &source);
     assert_eq!(copy_whole_message(&mut ui).as_ref(), source);
+
+    let user = format!("1. First\n2. Second\nAfter list\n\n{source}");
+    let (_rt, mut ui) = single_message_ui(Role::User, &user);
+    assert_eq!(copy_whole_message(&mut ui).as_ref(), user);
 }

@@ -1,12 +1,10 @@
-use std::rc::Rc;
-
 use rune::{El, Image, Tx, col, el, row, text};
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Markdown, TextLink};
 
 use super::disclosure::{Fate, error_row, is_open, thinking, worked};
 use super::tools::{Step, tool_group};
-use crate::app::{Existing, PreparedText, State, reveal_key};
+use crate::app::{Existing, State, reveal_key};
 use crate::data::{Message, MessageStatus, Part, Role};
 use crate::labels::{ToolCall, single_line};
 use crate::view::{breaks, changes, code, composer, icons, theme};
@@ -225,45 +223,11 @@ fn prose(
     } else {
         text
     };
-    let (original, shown) = if hard_breaks && text.contains('\n') {
-        let mut cache = page.prepared.borrow_mut();
-        if let Some(entry) = cache.get(key)
-            && entry.source.as_ref() == text
-        {
-            (
-                entry.modified.then(|| Rc::clone(&entry.source)),
-                entry.shown.to_string(),
-            )
-        } else {
-            let source: Rc<str> = Rc::from(text);
-            let shown = breaks::list_exits(text);
-            let modified = shown.is_some();
-            if cache.len() >= 256 {
-                cache.clear();
-            }
-            cache.insert(
-                key.to_owned(),
-                PreparedText {
-                    source: Rc::clone(&source),
-                    shown: shown
-                        .as_deref()
-                        .map_or_else(|| Rc::clone(&source), Rc::from),
-                    modified,
-                },
-            );
-            (
-                modified.then_some(source),
-                shown.unwrap_or_else(|| text.to_owned()),
-            )
-        }
-    } else {
-        (None, text.to_owned())
-    };
-    let has_files = hard_breaks && shown.contains("@`");
-    let has_backtick = shown.contains('`');
-    let has_fence = shown.contains("```") || shown.contains("~~~");
-    let has_dollar = shown.contains('$');
-    let mut md = Markdown::new(shown)
+    let has_files = hard_breaks && text.contains("@`");
+    let has_backtick = text.contains('`');
+    let has_fence = text.contains("```") || text.contains("~~~");
+    let has_dollar = text.contains('$');
+    let mut md = Markdown::new(text)
         .key(key)
         .style(style.clone())
         .streaming(streaming)
@@ -271,11 +235,8 @@ fn prose(
         .wrap_anywhere(true)
         .hard_breaks(hard_breaks)
         .selectable(true)
-        // Even with InputTransform, Rune copies whole blocks across a list exit,
-        // including earlier unselected items. Keep every block mounted so our
-        // selection mapper can resolve both endpoints against the original text.
-        .copy_source(original.is_none())
-        .windowed(original.is_none())
+        .copy_source(true)
+        .windowed(true)
         .link_style({
             let color = k.c.text_accent;
             move |url| {
@@ -290,6 +251,12 @@ fn prose(
         .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| {
             s.open_link(url, tx);
         });
+    if hard_breaks && text.contains('\n') {
+        let original = text.to_owned();
+        md = md
+            .input_transform(rune_kit::InputTransform::new(breaks::list_exits))
+            .copy_source_with(move |sel, source| breaks::copy_selection(&original, sel, source));
+    }
     if has_files {
         md = super::tools::inline_files(md, k);
     }
@@ -307,16 +274,12 @@ fn prose(
     } else {
         md
     };
-    let built = if streaming {
+    if streaming {
         // Fade only new words, not their enclosing Markdown blocks.
         md.reveal(page.reveal.fade).build(k).instant_entrances()
     } else {
         md.build(k)
-    };
-    let Some(original) = original else {
-        return built;
-    };
-    built.selection_copy(move |sel| breaks::copy_selection(&original, sel))
+    }
 }
 
 fn skill_text_links(run: &str) -> Vec<TextLink> {

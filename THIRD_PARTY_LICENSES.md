@@ -5440,7 +5440,7 @@ Used by:
 - equivalent 1.0.3
 - errno 0.3.15
 - fastrand 2.5.0
-- flate2 1.1.11
+- flate2 1.2.0
 - form_urlencoded 1.2.3
 - glob 0.3.4
 - group 0.14.0
@@ -7512,7 +7512,7 @@ Used by:
 - objc2-core-graphics 0.3.2
 - objc2-core-services 0.3.2
 - pin-project-lite 0.2.19
-- proc-macro2 1.0.109
+- proc-macro2 1.0.113
 - quote 1.0.47
 - rand 0.10.5
 - rand 0.9.5
@@ -7530,7 +7530,7 @@ Used by:
 - serde_urlencoded 0.7.1
 - shlex 2.0.1
 - syn 2.0.119
-- syn 3.0.10
+- syn 3.0.11
 - sync_wrapper 1.0.3
 - thiserror-impl 1.0.69
 - thiserror-impl 2.0.24
@@ -9878,6 +9878,7 @@ Used by:
 - rune-objc 0.1.0
 - rune-paint 0.0.1
 - rune-present 0.0.1
+- rune-rand 0.1.0
 - rune-render-core 0.0.1
 - rune-render-fx 0.0.1
 - rune-runtime-a11y 0.0.1
@@ -9931,7 +9932,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
-- tokio 1.55.0
+- tokio 1.55.1
 
 ```text
 MIT License

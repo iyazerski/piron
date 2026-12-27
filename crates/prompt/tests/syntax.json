@@ -1,0 +1,16 @@
+{
+  "files": [
+    ["src/one two", "@`src/one two`"],
+    ["`foo`", "@`` `foo` ``"],
+    ["a``b", "@```a``b```"],
+    [" x", "@`  x `"]
+  ],
+  "words": [
+    ["Read @src/x", "@src/x"],
+    ["@`src", null],
+    ["foo@bar", null],
+    ["check /a:b", "/a:b"],
+    ["$skill-2", "$skill-2"],
+    ["https://a", null]
+  ]
+}

@@ -6,17 +6,7 @@ pub fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-// Use a Markdown code span so pi sees the actual path, even with spaces or punctuation.
-pub fn reference(path: &str) -> String {
-    let longest = path.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let ticks = "`".repeat(longest + 1);
-    let pad = if path.starts_with(['`', ' ']) || path.ends_with(['`', ' ']) {
-        " "
-    } else {
-        ""
-    };
-    format!("@{ticks}{pad}{path}{pad}{ticks}")
-}
+pub use piron_prompt::file_reference as reference;
 
 pub fn prompt(edit: &TextEdit) -> Cow<'_, str> {
     if edit.pills().next().is_none() {

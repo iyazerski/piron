@@ -2,13 +2,7 @@ import { call } from "../data/transport.js";
 import { h, haptic } from "../ui/components.js";
 import { icon } from "../ui/icons.js";
 import { fileIcon } from "./messages.js";
-
-// Match desktop's Markdown references, including paths with spaces or backticks.
-function fileRef(path) {
-  const ticks = "`".repeat(1 + Math.max(0, ...(path.match(/`+/g) || []).map(run => run.length)));
-  const pad = /^[` ]|[` ]$/.test(path) ? " " : "";
-  return `@${ticks}${pad}${path}${pad}${ticks}`;
-}
+import { fileRef, completionWord } from "./prompt.js";
 
 export function completions(field, currentMac, composerTarget) {
   const el = h("div", { class: "completions glass hide", role: "listbox" });
@@ -27,7 +21,7 @@ export function completions(field, currentMac, composerTarget) {
     const end = field.selectionStart, machine = currentMac();
     if (document.activeElement !== field || end !== field.selectionEnd || !machine) return hide();
     // Only complete whole words, not emails, URLs or already quoted file paths.
-    const word = /(?:^|\s)(@(?!`)\S*|[$/][\p{L}\p{N}_:-]*)$/u.exec(field.value.slice(0, end))?.[1];
+    const word = completionWord(field.value.slice(0, end));
     if (!word) return hide();
     const target = composerTarget();
     if (current?.word === word && current.end === end && current.machine === machine && current.target.project === target.project) return;

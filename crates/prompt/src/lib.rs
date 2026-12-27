@@ -30,6 +30,18 @@ fn name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | ':' | '-')
 }
 
+// Use a Markdown code span so pi sees the actual path, even with spaces or punctuation.
+pub fn file_reference(path: &str) -> String {
+    let longest = path.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest + 1);
+    let pad = if path.starts_with(['`', ' ']) || path.ends_with(['`', ' ']) {
+        " "
+    } else {
+        ""
+    };
+    format!("@{ticks}{pad}{path}{pad}{ticks}")
+}
+
 pub enum Completion<'a> {
     Skill(&'a str),
     File(&'a str),
@@ -41,7 +53,7 @@ pub fn completion(text: &str, caret: usize) -> Option<(usize, Completion<'_>)> {
     let word = before.rsplit(char::is_whitespace).next()?;
     let start = caret - word.len();
     if let Some(path) = word.strip_prefix('@') {
-        return Some((start, Completion::File(path)));
+        return (!path.starts_with('`')).then_some((start, Completion::File(path)));
     }
     let name = word.strip_prefix(['$', '/'])?;
     name.chars()

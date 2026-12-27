@@ -12,9 +12,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 #[cfg(unix)]
-use nix::sys::signal::{Signal, killpg};
-#[cfg(unix)]
-use nix::unistd::Pid;
+use piron_process::kill_group;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -61,7 +59,7 @@ impl Options {
 /// Dropping pi kills its process group; `stop` permits a clean exit first.
 #[derive(Debug)]
 pub struct Pi {
-    group: crate::Group,
+    group: piron_process::Group,
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
     pending: Pending,
     next_id: AtomicU64,
@@ -215,7 +213,7 @@ impl Pi {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        let (mut child, group) = crate::Group::spawn(&mut command)
+        let (mut child, group) = piron_process::Group::spawn(&mut command)
             .with_context(|| format!("starting {}", options.program.display()))?;
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
@@ -427,17 +425,5 @@ fn respond(pending: &Pending, record: &[u8]) {
         .and_then(|pending| pending.remove(id));
     if let Some(waiting) = waiting {
         let _ = waiting.send(response);
-    }
-}
-
-/// Stop the entire child process group, including any tools it started.
-#[cfg(unix)]
-pub fn kill_group(pid: u32) {
-    // Group 0 would be our own.
-    if let Ok(pid) = i32::try_from(pid)
-        && pid > 0
-    {
-        // The group may be gone already.
-        let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
     }
 }

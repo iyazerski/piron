@@ -1,7 +1,3 @@
-mod group;
-pub use group::Group;
-#[cfg(unix)]
-pub use rpc::kill_group;
 pub mod import;
 pub mod instructions;
 mod jsonl;

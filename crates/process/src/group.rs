@@ -20,14 +20,14 @@ impl Group {
         let group = Self {
             pid,
             #[cfg(windows)]
-            job: piron_process::windows::job(&child)?,
+            job: crate::windows::job(&child)?,
         };
         Ok((child, group))
     }
 
     pub fn kill(&self) {
         #[cfg(unix)]
-        crate::kill_group(self.pid);
+        kill_group(self.pid);
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
@@ -39,5 +39,19 @@ impl Group {
                 );
             }
         }
+    }
+}
+
+/// Stop the entire child process group, including any tools it started.
+#[cfg(unix)]
+pub fn kill_group(pid: u32) {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+    // Group 0 would be our own.
+    if let Ok(pid) = i32::try_from(pid)
+        && pid > 0
+    {
+        // The group may be gone already.
+        let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
     }
 }

@@ -47,7 +47,7 @@ pub async fn generate(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (mut child, _group) = crate::Group::spawn(&mut command)
+    let (mut child, _group) = piron_process::Group::spawn(&mut command)
         .with_context(|| format!("running {}", program.display()))?;
     let mut stdin = child.stdin.take().context("pi has no stdin")?;
     // Own stdin so pi gets EOF as soon as the write finishes.

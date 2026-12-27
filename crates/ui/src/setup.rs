@@ -300,10 +300,7 @@ async fn run_pi_setup(
     let message = if let Some(message) = message {
         #[cfg(unix)]
         if let Some(pid) = child.id() {
-            // SAFETY: setsid above made this child the leader of its own group.
-            unsafe {
-                libc::killpg(pid as i32, libc::SIGKILL);
-            }
+            piron_process::kill_group(pid);
         }
         #[cfg(windows)]
         let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;

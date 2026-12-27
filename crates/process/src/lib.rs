@@ -1,3 +1,7 @@
+mod group;
+pub use group::Group;
+#[cfg(unix)]
+pub use group::kill_group;
 #[cfg(windows)]
 pub mod windows;
 

@@ -5,6 +5,37 @@ use serde::{Deserialize, Serialize};
 /// Bump for incompatible changes to messages or tool answers; the relay rejects mismatched clients.
 pub const PROTOCOL: u32 = 7;
 
+// Leave time to deliver the engine response before the relay and then the phone give up.
+pub const ENGINE_CALL_TIMEOUT: Duration = Duration::from_secs(25);
+pub const RELAY_CALL_TIMEOUT: Duration = ENGINE_CALL_TIMEOUT.saturating_add(Duration::from_secs(5));
+
+// Protocol 7 peers use these exact wire values, including older phone builds.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallError {
+    Offline,
+    Disconnected,
+    Timeout,
+    Busy,
+}
+
+impl CallError {
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::Offline => "this Mac is offline",
+            Self::Disconnected => "this Mac went offline",
+            Self::Timeout => "this Mac didn't answer in time",
+            Self::Busy => "this Mac is busy; try again",
+        }
+    }
+
+    pub fn from_wire(value: &str) -> Option<Self> {
+        [Self::Offline, Self::Disconnected, Self::Timeout, Self::Busy]
+            .into_iter()
+            .find(|kind| kind.wire() == value)
+    }
+}
+
 pub const CONNECT_PATH: &str = "/connect";
 
 /// How often a connected Mac pings the relay. Both sides drop a link that

@@ -4,7 +4,7 @@ import { icon } from "../ui/icons.js";
 import { markdownBody } from "./markdown.js";
 
 export const textOf = m => m.parts.filter(p => p.kind === "text").map(p => p.text).join("\n\n");
-// A link to a file on the Mac, such as a pasted image, which the phone
+// A link to a file on the computer, such as a pasted image, which the phone
 // can't open: its label stays, and the image chips open the images.
 const MAC_LINK = /\[([^\]]+)\]\((?:<\/[^>]*>|\/[^)\s]*)\)/g;
 

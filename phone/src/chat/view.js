@@ -39,7 +39,7 @@ export function chatView(machine, id, fromList) {
   const older = h("button", { class: "older hide", onclick: () => loadEarlier() }, "Load earlier messages");
   const started = !isDraft && handoff?.chat === id ? handoff.text : null;
   if (started) handoff = null;
-  const hero = isDraft && h("div", { class: "hero" }, machine ? "" : "No Mac is ready");
+  const hero = isDraft && h("div", { class: "hero" }, machine ? "" : "No computer is ready");
   const msgs = h("div", { class: `msgs${isDraft ? " blank" : ""}` }, older,
     isDraft ? hero
       : started ? null
@@ -432,7 +432,7 @@ export function chatView(machine, id, fromList) {
       };
       return [
         h("h2", {}, "Project"),
-        macs.length > 1 && h("div", { class: "group-label" }, "Mac"),
+        macs.length > 1 && h("div", { class: "group-label" }, "Computer"),
         macs.length > 1 && h("div", { class: "group" }, macs.map(m => itemRow({ iconName: "laptop", label: m.name,
           value: check(m.id === machine), cls: m.id === machine ? "on" : "", onclick: () => pickMac(m.id) }))),
         macs.length > 1 && h("div", { class: "group-label" }, "Project"),

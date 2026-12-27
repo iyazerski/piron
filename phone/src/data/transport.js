@@ -12,7 +12,7 @@ class ApiError extends Error {}
 // Bound stalled connections even when the relay cannot deliver its own timeout.
 const REQUEST_TIMEOUT = 40000;
 
-// Delivery is unknown after a network or relay failure, unlike a Mac's explicit refusal.
+// Delivery is unknown after a network or relay failure, unlike a computer's explicit refusal.
 class LostError extends Error {}
 
 export async function post(path, body = {}) {
@@ -28,6 +28,10 @@ export async function post(path, body = {}) {
   if (res.status === 401 && !path.startsWith("/auth/")) { showSignIn(); throw new ApiError("Sign in first"); }
   // A proxy in front of the relay answers these without a body, e.g. while the relay restarts.
   if (!res.ok && data?.error == null && [502, 503, 504].includes(res.status)) throw new LostError("Can't reach the relay");
+  if (!res.ok && path.startsWith("/api/call/")) {
+    const code = data?.code ?? legacyCodes.get(data?.error);
+    if (Object.hasOwn(callErrors, code)) throw Object.assign(new LostError(callErrors[code]), { code });
+  }
   if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`);
   if (data == null) throw new LostError("Can't reach the relay");
   return data;
@@ -39,14 +43,22 @@ export const NOT_LINKED = "This phone can't open this computer's chats yet. Open
 // Reuse operation ids across retries so a lost reply cannot repeat a mutation.
 const ONCE = new Set(["send_message", "create_chat", "respond_to_input", "edit_queued_message", "delete_queued_message", "steer_queued_message", "resume_queue"]);
 const ONCE_PATIENCE = 3 * 60_000;
-const NOT_CONNECTED = "this Mac is offline";
-const BUSY = "this Mac is busy; try again";
-const RETRY = new Set([NOT_CONNECTED, "this Mac went offline", "this Mac didn't answer in time", BUSY]);
+const callErrors = {
+  offline: "This computer is offline",
+  disconnected: "This computer went offline",
+  timeout: "This computer didn't answer in time",
+  busy: "This computer is busy; try again",
+};
+// Older relays return only the protocol 7 message.
+const legacyCodes = new Map([
+  ["this Mac is offline", "offline"], ["this Mac went offline", "disconnected"],
+  ["this Mac didn't answer in time", "timeout"], ["this Mac is busy; try again", "busy"],
+]);
 
 export async function call(machine, tool, args = {}) {
   if (!ONCE.has(tool)) {
     const reply = await callSealed(machine, { tool, args });
-    if (reply.pending) throw new ApiError("The Mac didn't answer in time");
+    if (reply.pending) throw new ApiError("The computer didn't answer in time");
     return reply.ok;
   }
   const op = crypto.randomUUID();
@@ -57,26 +69,21 @@ export async function call(machine, tool, args = {}) {
       if (!reply.pending) return reply.ok;
       reached = true;
     } catch (e) {
-      const never = !reached && e.message === NOT_CONNECTED;
+      const never = !reached && e.code === "offline";
       if (!(e instanceof LostError) || never || Date.now() > until) throw e;
-      if (e.message !== BUSY) reached = true;
+      if (e.code !== "busy") reached = true;
     }
-    if (Date.now() > until) throw new ApiError("The Mac is still on it. Check the chat in a moment.");
+    if (Date.now() > until) throw new ApiError("The computer is still on it. Check the chat in a moment.");
     await new Promise(r => setTimeout(r, Math.min(500 * 2 ** tries, 8000)));
   }
 }
 
-// Keep relay/network failures (LostError) separate from authenticated Mac refusals (ApiError).
+// Keep relay/network failures (LostError) separate from authenticated computer refusals (ApiError).
 async function callSealed(machine, call) {
   const link = links.get(machine);
   if (!link) throw new ApiError(NOT_LINKED);
   const { data, nonce } = await Seal.seal(link.key, Seal.aad.call(), JSON.stringify(call));
-  let sealed;
-  try {
-    ({ sealed } = await post(`/api/call/${encodeURIComponent(machine)}`, { phone: link.phone, data }));
-  } catch (e) {
-    throw RETRY.has(e.message) ? new LostError(e.message) : e;
-  }
+  const { sealed } = await post(`/api/call/${encodeURIComponent(machine)}`, { phone: link.phone, data });
   const reply = JSON.parse(await Seal.open(link.key, Seal.aad.reply(nonce), sealed));
   if ("error" in reply) throw new ApiError(reply.error);
   return reply;
@@ -90,7 +97,7 @@ export function chatStream(machine, chat) {
     let n = 0;
     return {
       path: `/api/watch/${encodeURIComponent(machine)}?phone=${encodeURIComponent(link.phone)}&data=${data}`,
-      // The relay's own errors, like an offline Mac, aren't sealed.
+      // The relay's own errors, like an offline computer, aren't sealed.
       decode: async event => (event.error ? event : JSON.parse(await Seal.open(link.key, Seal.aad.frame(nonce, n++), event.sealed))),
     };
   };

@@ -6,15 +6,16 @@ use anyhow::{Result, bail};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use piron_relay_proto::{Down, PING_EVERY, PROTOCOL, Sealed, Up};
+use piron_relay_proto::{
+    CallError, Down, PING_EVERY, PROTOCOL, RELAY_CALL_TIMEOUT as CALL_TIMEOUT, Sealed, Up,
+};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Duration, Instant};
 
 use crate::store::Machine;
 
-const CALL_TIMEOUT: Duration = Duration::from_secs(30);
-/// Until then, calls to a Mac whose link died quietly wait out their timeout.
+/// Until then, calls to a computer whose link died quietly wait out their timeout.
 const SILENCE_LIMIT: Duration = PING_EVERY.saturating_mul(3);
 /// Cap WebSocket writes so a half-open link can't stall past the silence deadline.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -41,8 +42,8 @@ pub struct Status {
     pub version: Option<String>,
 }
 
-/// A chat the phone follows on a Mac: its frames, until the Mac goes away.
-/// Dropping it tells the Mac to stop.
+/// A chat the phone follows on a computer: its frames, until the computer goes away.
+/// Dropping it tells the computer to stop.
 pub struct Watch {
     pub frames: mpsc::Receiver<Answer>,
     id: u64,
@@ -53,7 +54,7 @@ pub struct Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         lock(&self.watches).remove(&self.id);
-        // A full queue only delays it: the Mac's next frame for this watch
+        // A full queue only delays it: the computer's next frame for this watch
         // gets an unwatch back.
         if let Some(calls) = self.calls.upgrade() {
             let _ = calls.try_send(Down::Unwatch { id: self.id });
@@ -78,12 +79,11 @@ impl Hub {
         }
     }
 
-    /// The phone's retry policy depends on these exact error strings (transport.js RETRY).
     pub async fn call(&self, machine: &str, sealed: Sealed) -> Answer {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (calls, pending) = {
             let links = self.lock();
-            let link = links.get(machine).ok_or("this Mac is offline")?;
+            let link = links.get(machine).ok_or(CallError::Offline.wire())?;
             (link.calls.clone(), link.pending.clone())
         };
         let (tx, rx) = oneshot::channel();
@@ -98,21 +98,21 @@ impl Hub {
             // ends when its last sender is gone.
             drop(calls);
             if sent.is_err() {
-                return Err("this Mac went offline".into());
+                return Err(CallError::Disconnected.wire().into());
             }
             rx.await
-                .unwrap_or_else(|_| Err("this Mac went offline".into()))
+                .unwrap_or_else(|_| Err(CallError::Disconnected.wire().into()))
         };
         tokio::time::timeout(CALL_TIMEOUT, exchange)
             .await
-            .unwrap_or_else(|_| Err("this Mac didn't answer in time".into()))
+            .unwrap_or_else(|_| Err(CallError::Timeout.wire().into()))
     }
 
     pub async fn watch(&self, machine: &str, sealed: Sealed) -> Result<Watch, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (calls, watches) = {
             let links = self.lock();
-            let link = links.get(machine).ok_or("this Mac is offline")?;
+            let link = links.get(machine).ok_or(CallError::Offline.wire())?;
             (link.calls.clone(), link.watches.clone())
         };
         let (tx, frames) = mpsc::channel(WATCH_QUEUE);
@@ -125,8 +125,8 @@ impl Hub {
         };
         match tokio::time::timeout(CALL_TIMEOUT, calls.send(Down::Watch { id, sealed })).await {
             Ok(Ok(())) => Ok(watch),
-            Ok(Err(_)) => Err("this Mac went offline".into()),
-            Err(_) => Err("this Mac didn't answer in time".into()),
+            Ok(Err(_)) => Err(CallError::Disconnected.wire().into()),
+            Err(_) => Err(CallError::Timeout.wire().into()),
         }
     }
 
@@ -134,7 +134,7 @@ impl Hub {
         self.lock().remove(machine);
     }
 
-    /// Recheck known after hello: the Mac may be removed while its handshake is in flight.
+    /// Recheck known after hello: the computer may be removed while its handshake is in flight.
     pub async fn serve(
         self: Arc<Self>,
         machine: Machine,
@@ -173,7 +173,7 @@ impl Hub {
                 drop(links);
                 let _ = send_frame(
                     &mut sink,
-                    close("this Mac was removed"),
+                    close("this computer was removed"),
                     Instant::now() + WRITE_TIMEOUT,
                 )
                 .await;
@@ -193,11 +193,11 @@ impl Hub {
         eprintln!("{} connected (Piron {version})", machine.name);
         let result = async {
             // Outgoing calls must not postpone this, so it's a fixed deadline
-            // that only frames from the Mac move.
+            // that only frames from the computer move.
             let mut heard = Instant::now();
             loop {
                 tokio::select! {
-                    () = tokio::time::sleep_until(heard + SILENCE_LIMIT) => bail!("the Mac went silent"),
+                    () = tokio::time::sleep_until(heard + SILENCE_LIMIT) => bail!("the computer went silent"),
                     frame = stream.next() => {
                         heard = Instant::now();
                         match frame {
@@ -289,7 +289,7 @@ async fn send_frame(
     let wait = WRITE_TIMEOUT.min(deadline.saturating_duration_since(Instant::now()));
     tokio::time::timeout(wait, sink.send(message))
         .await
-        .map_err(|_| anyhow::anyhow!("writing to the Mac timed out"))??;
+        .map_err(|_| anyhow::anyhow!("writing to the computer timed out"))??;
     Ok(())
 }
 
@@ -349,7 +349,7 @@ mod tests {
     async fn connect(hub: &Arc<Hub>, known: bool) -> MacSocket {
         let mac = Machine {
             id: "m".into(),
-            name: "Mac".into(),
+            name: "computer".into(),
             user: uuid::Uuid::nil(),
         };
         let serve = hub.clone();
@@ -386,7 +386,7 @@ mod tests {
                 }
             })
             .await
-            .expect("the Mac never came online");
+            .expect("the computer never came online");
         }
         socket
     }
@@ -398,7 +398,7 @@ mod tests {
         let caller = hub.clone();
         let call = tokio::spawn(async move { caller.call("m", sealed("call")).await });
         let Down::Call { sealed, .. } = to_mac(&mut socket).await else {
-            panic!("the Mac got no call");
+            panic!("the computer got no call");
         };
         assert_eq!(sealed.data, "call");
 
@@ -407,7 +407,7 @@ mod tests {
             .await
             .expect("the call waited for its timeout")
             .unwrap();
-        assert_eq!(result, Err("this Mac went offline".into()));
+        assert_eq!(result, Err(CallError::Disconnected.wire().into()));
         assert!(!hub.status("m").online);
     }
 
@@ -420,7 +420,7 @@ mod tests {
 
     async fn to_mac(socket: &mut MacSocket) -> Down {
         let Some(Ok(Frame::Text(body))) = socket.next().await else {
-            panic!("the Mac got nothing");
+            panic!("the computer got nothing");
         };
         serde_json::from_str(&body).unwrap()
     }
@@ -431,7 +431,7 @@ mod tests {
         let mut socket = connect(&hub, true).await;
         let mut watch = hub.watch("m", sealed("c")).await.unwrap();
         let Down::Watch { id, sealed: asked } = to_mac(&mut socket).await else {
-            panic!("the Mac wasn't asked to follow the chat");
+            panic!("the computer wasn't asked to follow the chat");
         };
         assert_eq!(asked.data, "c");
         // Earlier protocol 7 engines also send unsolicited status updates.
@@ -482,7 +482,7 @@ mod tests {
         let mut socket = connect(&hub, false).await;
         let closed = tokio::time::timeout(Duration::from_secs(5), socket.next())
             .await
-            .expect("the relay kept the removed Mac");
+            .expect("the relay kept the removed computer");
         assert!(
             matches!(closed, Some(Ok(Frame::Close(_))) | None),
             "{closed:?}"

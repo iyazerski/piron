@@ -126,7 +126,7 @@ export function listView() {
     known.clear();
     draw();
     scroll.scrollTop = 0;
-    // The old poll may still wait on a slow Mac; the new one must not.
+    // The old poll may still wait on a slow computer; the new one must not.
     poll.stop();
     poll = poller(refresh, () => 4000);
   }
@@ -184,7 +184,7 @@ export function listView() {
     painted = true;
   }
 
-  // Show the Macs before waiting on one of them.
+  // Show the computers before waiting on one of them.
   const refresh = async () => {
     try { await loadMachines(); draw(); await loadChats(selectedMac()); } finally { draw(); }
   };

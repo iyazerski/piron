@@ -56,12 +56,12 @@ const Seal = (() => {
 
   async function open(key, ad, data) {
     const bytes = b64.decode(data);
-    if (bytes[0] !== VERSION) throw new Error("The Mac runs another Piron version. Update it.");
+    if (bytes[0] !== VERSION) throw new Error("The computer runs another Piron version. Update it.");
     let plain;
     try {
       plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(1, 13), additionalData: ad }, key, bytes.subarray(13));
     } catch {
-      throw new Error("The Mac's answer doesn't open. Link this phone again from the Mac's Settings.");
+      throw new Error("The computer's answer doesn't open. Link this phone again from the computer's Settings.");
     }
     return td.decode(new Uint8Array(plain).subarray(8));
   }

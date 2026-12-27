@@ -1,3 +1,10 @@
+/// Limits shared by composer preparation and engine validation.
+pub const MAX_IMAGES: usize = 8;
+pub const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+pub const MAX_EDGE: u32 = 1600;
+pub const KEEP_BYTES: usize = 1 << 20;
+pub const JPEG_QUALITY: u8 = 85;
+
 pub fn one_line(text: &str, max: usize) -> Option<String> {
     let text = text.trim_start();
     if text.is_empty() {

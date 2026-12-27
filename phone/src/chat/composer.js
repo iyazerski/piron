@@ -1,19 +1,17 @@
 import { icon } from "../ui/icons.js";
 import { glyph, h, haptic, toast } from "../ui/components.js";
 import { completions } from "./completions.js";
+import { images } from "./prompt.js";
 import { record } from "./dictation.js";
 
 const drafts = {};
-const MAX_IMAGES = 8;
-const MAX_EDGE = 1600;
-const KEEP_BYTES = 1 << 20;
-const MODEL_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
 
 async function imageFor(file) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, images.maxEdge / Math.max(bitmap.width, bitmap.height));
   let blob = file;
-  if (scale < 1 || file.size > KEEP_BYTES || !MODEL_TYPES.includes(file.type)) {
+  if (scale < 1 || file.size > images.keepBytes || !images.types.includes(file.type)) {
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
@@ -22,7 +20,7 @@ async function imageFor(file) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    blob = await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error("the image couldn't be encoded"))), "image/jpeg", 0.85));
+    blob = await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error("the image couldn't be encoded"))), "image/jpeg", images.jpegQuality / 100));
   }
   bitmap.close();
   const url = await new Promise((resolve, reject) => {
@@ -131,8 +129,8 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
   sendBtn.addEventListener("click", () => (sendBtn.classList.contains("stop") ? stop() : submit()));
 
   async function attach(files) {
-    const room = MAX_IMAGES - attached.length;
-    if (files.length > room) toast({ title: `A message takes up to ${MAX_IMAGES} images`, kind: "input", timeout: 2400 });
+    const room = images.maxImages - attached.length;
+    if (files.length > room) toast({ title: `A message takes up to ${images.maxImages} images`, kind: "input", timeout: 2400 });
     for (const file of files.slice(0, Math.max(0, room))) {
       try {
         const image = await imageFor(file);

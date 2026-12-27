@@ -5,6 +5,21 @@ use rune::{Image, ImageCache, Tx};
 
 use super::{ChatPage, Overlay, State};
 
+#[cfg(any(windows, target_os = "linux"))]
+const JETBRAINS: &[(&str, &str)] = &[
+    ("IntelliJ IDEA", "idea"),
+    ("PyCharm", "pycharm"),
+    ("WebStorm", "webstorm"),
+    ("CLion", "clion"),
+    ("GoLand", "goland"),
+    ("PhpStorm", "phpstorm"),
+    ("Rider", "rider"),
+    ("RubyMine", "rubymine"),
+    ("RustRover", "rustrover"),
+    ("DataGrip", "datagrip"),
+    ("DataSpell", "dataspell"),
+];
+
 pub struct ProjectApp {
     pub name: &'static str,
     pub icon: Option<Image>,
@@ -50,8 +65,28 @@ impl ProjectApp {
         let mut files = Self::files();
         files.icon = locate("com.apple.finder").and_then(|path| app_icon(images, &path));
         let mut apps = vec![files];
-        for (name, bundle) in [("VS Code", "com.microsoft.VSCode"), ("Zed", "dev.zed.Zed")] {
-            if let Some(path) = locate(bundle) {
+        for (name, bundle) in [
+            ("VS Code", "com.microsoft.VSCode"),
+            ("Zed", "dev.zed.Zed"),
+            ("Sublime Text", "com.sublimetext.4"),
+            ("Sublime Text", "com.sublimetext.3"),
+            ("IntelliJ IDEA", "com.jetbrains.intellij"),
+            ("IntelliJ IDEA", "com.jetbrains.intellij.ce"),
+            ("PyCharm", "com.jetbrains.pycharm"),
+            ("PyCharm", "com.jetbrains.pycharm.ce"),
+            ("WebStorm", "com.jetbrains.WebStorm"),
+            ("CLion", "com.jetbrains.CLion"),
+            ("GoLand", "com.jetbrains.goland"),
+            ("PhpStorm", "com.jetbrains.PhpStorm"),
+            ("Rider", "com.jetbrains.rider"),
+            ("RubyMine", "com.jetbrains.rubymine"),
+            ("RustRover", "com.jetbrains.rustrover"),
+            ("DataGrip", "com.jetbrains.datagrip"),
+            ("DataSpell", "com.jetbrains.dataspell"),
+        ] {
+            if !apps.iter().any(|app| app.name == name)
+                && let Some(path) = locate(bundle)
+            {
                 let icon = app_icon(images, &path);
                 apps.push(Self::editor(name, path, icon));
             }
@@ -71,6 +106,7 @@ impl ProjectApp {
             [
                 ("VS Code", "Microsoft VS Code", "Code.exe"),
                 ("Zed", "Zed", "Zed.exe"),
+                ("Sublime Text", "Sublime Text", "sublime_text.exe"),
             ]
             .into_iter()
             .filter_map(|(name, dir, exe)| {
@@ -95,6 +131,36 @@ impl ProjectApp {
                 Some(Self::editor(name, executable, icon))
             }),
         );
+
+        // Toolbox and standalone installers use product or version-specific folders.
+        let mut installs: Vec<_> = [
+            var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Programs")),
+            var_os("ProgramFiles").map(|dir| PathBuf::from(dir).join("JetBrains")),
+        ]
+        .into_iter()
+        .flatten()
+        .flat_map(|root| root.read_dir().into_iter().flatten())
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+        installs.sort_unstable();
+        for &(name, launcher) in JETBRAINS {
+            let exe = format!("{launcher}64.exe");
+            if let Some(path) = which::which_global(&exe).ok().or_else(|| {
+                installs
+                    .iter()
+                    .rev()
+                    .filter(|dir| {
+                        dir.file_name()
+                            .is_some_and(|file| file.to_string_lossy().starts_with(name))
+                    })
+                    .map(|dir| dir.join("bin").join(&exe))
+                    .find(|path| path.is_file())
+            }) {
+                let icon = app_icon(images, &path);
+                apps.push(Self::editor(name, path, icon));
+            }
+        }
         apps
     }
 
@@ -136,6 +202,42 @@ impl ProjectApp {
                     .then(|| images.file_resized(file, [24.0; 2], 2.0, rune::SurfaceFit::Fit))
             });
             apps.push(Self::editor("Zed", path, logo));
+        }
+        if let Ok(path) = which::which_global("subl") {
+            apps.push(Self::editor(
+                "Sublime Text",
+                path,
+                icon(&["sublime-text", "sublime_text"]),
+            ));
+        }
+
+        let toolbox =
+            std::env::home_dir().map(|home| home.join(".local/share/JetBrains/Toolbox/scripts"));
+        for &(name, launcher) in JETBRAINS {
+            let path = which::which_global(launcher)
+                .ok()
+                .or_else(|| which::which(toolbox.as_ref()?.join(launcher)).ok())
+                .or_else(|| {
+                    let aliases: &[&str] = match launcher {
+                        "idea" => &[
+                            "intellij-idea",
+                            "intellij-idea-ultimate",
+                            "intellij-idea-community",
+                        ],
+                        "pycharm" => &["pycharm-professional", "pycharm-community"],
+                        _ => &[],
+                    };
+                    aliases
+                        .iter()
+                        .find_map(|alias| which::which_global(alias).ok())
+                });
+            if let Some(path) = path {
+                apps.push(Self::editor(
+                    name,
+                    path,
+                    icon(&[&format!("jetbrains-{launcher}"), launcher]),
+                ));
+            }
         }
         apps
     }

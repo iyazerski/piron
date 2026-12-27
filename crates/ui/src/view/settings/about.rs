@@ -10,7 +10,7 @@ use crate::view::widgets::busy;
 pub(super) fn about(s: &State, page: &SettingsPage, k: &Kit) -> El {
     let tools = [AgentTool::Web, AgentTool::Browser, AgentTool::Computer]
         .into_iter()
-        .filter(|&tool| tool != AgentTool::Computer || crate::supports_computer_use())
+        .filter(|&tool| tool != AgentTool::Computer || page.supports_computer_use())
         .filter(|&tool| page.tool_enabled(tool))
         .map(|tool| agent_tool_about(page, tool, k));
     let components = std::iter::once(pi_about(s, k)).chain(tools).collect();

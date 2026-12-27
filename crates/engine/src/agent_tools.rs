@@ -24,6 +24,7 @@ const WEB_ACCESS_PACKAGE: &str = "pi-web-access";
 const WEB_ACCESS_SOURCE: &str = "npm:pi-web-access";
 const WEB_ACCESS_REGISTRY: &str = "https://registry.npmjs.org/pi-web-access/latest";
 
+const BROWSER_PAIRING_CODE: bool = cfg!(target_os = "linux");
 const COMPUTER_USE: bool = cfg!(any(target_os = "macos", windows));
 const CHECK_FAILED: &str = "Couldn't check for updates";
 
@@ -278,6 +279,7 @@ impl ToolErrors {
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolStatuses {
+    pub browser_pairing_code: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<Status>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -290,7 +292,10 @@ pub struct ToolStatuses {
 
 /// Check every agent tool independently so one failing probe doesn't hide the others.
 pub async fn statuses(ctx: &Installation) -> ToolStatuses {
-    let mut out = ToolStatuses::default();
+    let mut out = ToolStatuses {
+        browser_pairing_code: BROWSER_PAIRING_CODE,
+        ..ToolStatuses::default()
+    };
     let (web, browser, computer) = tokio::join!(
         AgentTool::Web.status(ctx),
         AgentTool::Browser.status(ctx),
@@ -574,7 +579,7 @@ impl AgentTool {
             }
             // In WSL, the browser runs on Windows, where browse can't find or open it. Its
             // extension still reaches the relay inside WSL, which forwards localhost.
-            Status::Unpaired if cfg!(target_os = "linux") => {
+            Status::Unpaired if BROWSER_PAIRING_CODE => {
                 let output =
                     match run(Command::new(program).args(["pair", "--wait-seconds", "0"])).await {
                         Ok(stdout) => stdout,

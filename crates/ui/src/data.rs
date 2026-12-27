@@ -708,6 +708,8 @@ pub struct ToolErrors {
 /// with the reason in `errors`, so one failing probe doesn't hide the other tools.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {
+    #[serde(rename = "browserPairingCode", default)]
+    pub browser_pairing_code: bool,
     pub web: Option<ToolStatus>,
     pub browser: Option<ToolStatus>,
     pub computer: Option<ToolStatus>,

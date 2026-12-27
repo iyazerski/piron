@@ -467,6 +467,13 @@ impl SettingsPage {
     }
 
     /// Whether chats can use the tool. Web access is on when pi has its package.
+    pub fn supports_computer_use(&self) -> bool {
+        self.tools
+            .status
+            .as_ref()
+            .is_some_and(|s| s.computer.is_some() || s.errors.computer.is_some())
+    }
+
     pub fn tool_enabled(&self, tool: AgentTool) -> bool {
         match tool {
             AgentTool::Web => self

@@ -838,6 +838,13 @@ async fn list_models(engine: &Engine) -> Result<Value> {
         .iter()
         .map(|m| {
             let mut out = model(m);
+            let configured =
+                (available.default.as_ref() == Some(&m.id)).then_some(&available.reasoning);
+            let fallback = configured
+                .filter(|level| m.levels.contains(level))
+                .or_else(|| m.levels.iter().find(|level| *level == "medium"))
+                .or_else(|| m.levels.first());
+            out["defaultReasoning"] = json!(fallback);
             if !picked.is_empty() && !picked.contains(&m.id) {
                 out["hidden"] = json!(true);
             }

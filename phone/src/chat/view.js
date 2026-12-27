@@ -405,8 +405,7 @@ export function chatView(machine, id, fromList) {
     draft.model = chosen?.id || "";
     const levels = levelsOf(models, draft.model);
     const saved = previous && levels.includes(draft.reasoning) ? draft.reasoning : "";
-    const normal = draft.model === entry.default ? entry.defaultReasoning : "medium";
-    draft.reasoning = saved || (levels.includes(normal) ? normal : levels.includes("medium") ? "medium" : levels[0] || "");
+    draft.reasoning = saved || chosen?.defaultReasoning || "";
   }
 
   function projectSheet() {

@@ -110,7 +110,6 @@ pub struct Existing {
     pub thumbs: HashMap<(String, usize), Option<Image>>,
     pub file_links: FileLinks,
     pub file_links_gen: u64,
-    pub prepared: PreparedCache,
     pub reveal: ReplyReveal,
     pub(super) info_at: Option<Instant>,
     pub(super) copied: Option<(String, Instant)>,
@@ -436,15 +435,6 @@ fn next_reveal_end(text: &str, shown: usize, waiting: bool) -> usize {
     text.len()
 }
 
-pub struct PreparedText {
-    pub source: Rc<str>,
-    pub shown: Rc<str>,
-    pub modified: bool,
-}
-
-/// Cache user-message list-exit transforms across frames to skip per-frame Markdown parsing.
-pub type PreparedCache = Rc<RefCell<FxHashMap<String, PreparedText>>>;
-
 #[derive(Clone, PartialEq, Eq)]
 pub enum ChangeTarget {
     Turn(String),
@@ -732,7 +722,6 @@ impl Existing {
             thumbs: HashMap::new(),
             file_links: FileLinks::default(),
             file_links_gen: 0,
-            prepared: PreparedCache::default(),
             reveal: ReplyReveal::default(),
             info_at: None,
             copied: None,

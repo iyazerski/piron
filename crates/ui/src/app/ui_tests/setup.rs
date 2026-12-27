@@ -72,6 +72,22 @@ fn setup_keeps_progress_and_cancel_available_until_pi_finishes() {
 }
 
 #[test]
+fn setup_offers_retry_when_the_engine_stops_responding() {
+    let (_rt, mut ui) = runtime(1120.0, Window::Main);
+    ui.update(|s, _| {
+        s.setup.status = Some(crate::setup::Status::Ready);
+        s.setup.tour = Some(Tour::new(TourStep::Accounts));
+        s.engine_changed(EngineState::TimedOut);
+    });
+    settle(&mut ui);
+    assert!(has_text(&ui.elements(), "Engine connection timed out"));
+    click_label(&mut ui, "Retry");
+    ui.update(|s, _| s.engine_changed(EngineState::Up));
+    settle(&mut ui);
+    assert!(!has_label(&ui.elements(), "Retry"));
+}
+
+#[test]
 fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     use crate::data::{Account, Settings, ToolStatus, ToolStatuses};
     use crate::setup::{PiInfo, Status};
@@ -236,6 +252,8 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
         import.status = Some(Ok(vec![
             crate::data::HarnessImport {
                 harness: crate::data::Harness::Claude,
+                history_dir: "/home/test/.claude/projects".into(),
+                history_error: None,
                 detected: true,
                 total: 5,
                 imported: 2,
@@ -243,6 +261,8 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
             },
             crate::data::HarnessImport {
                 harness: crate::data::Harness::Codex,
+                history_dir: "/home/test/.codex/sessions".into(),
+                history_error: None,
                 detected: false,
                 total: 0,
                 imported: 0,
@@ -256,6 +276,11 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
     assert!(has_text(&elements, "Claude Code"));
     assert!(has_text(&elements, "Codex"));
     assert!(has_label(&elements, "Import 3 chats from Claude Code"));
+    assert!(elements.iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|t| t.contains("/home/test/.codex/sessions"))
+    }));
 
     click_label(&mut ui, "Start chatting");
     assert!(ui.state.setup.tour.is_none());

@@ -420,6 +420,29 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
 }
 
 #[test]
+fn codex_config_without_history_reports_the_missing_sessions_folder() {
+    let dir = tempdir().unwrap();
+    let roots = Roots {
+        home_dir: dir.path().into(),
+        claude_dir: dir.path().join(".claude"),
+        codex_dir: dir.path().join("custom-codex"),
+    };
+    fs::create_dir(&roots.codex_dir).unwrap();
+    let sources = status(&roots, &FxHashSet::default());
+    let codex = sources
+        .iter()
+        .find(|s| s.harness == Harness::Codex)
+        .unwrap();
+    assert!(codex.detected);
+    assert_eq!(codex.total, 0);
+    assert_eq!(codex.history_dir, roots.codex_dir.join("sessions"));
+    assert_eq!(
+        codex.history_error.as_deref(),
+        Some("History folder not found.")
+    );
+}
+
+#[test]
 fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
     let dir = tempdir().unwrap();
     let codex_dir = dir.path().join(".codex");

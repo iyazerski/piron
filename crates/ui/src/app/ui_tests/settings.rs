@@ -236,6 +236,8 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
         import.status = Some(Ok(vec![
             HarnessImport {
                 harness: Harness::Claude,
+                history_dir: "/home/test/.claude/projects".into(),
+                history_error: None,
                 detected: true,
                 total: 4,
                 imported: 0,
@@ -243,6 +245,8 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
             },
             HarnessImport {
                 harness: Harness::Codex,
+                history_dir: "/home/test/.codex/sessions".into(),
+                history_error: None,
                 detected: true,
                 total: 2,
                 imported: 2,
@@ -280,6 +284,8 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
         import.status = Some(Ok(vec![
             HarnessImport {
                 harness: Harness::Claude,
+                history_dir: "/home/test/.claude/projects".into(),
+                history_error: None,
                 detected: true,
                 total: 4,
                 imported: 4,
@@ -287,6 +293,8 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
             },
             HarnessImport {
                 harness: Harness::Codex,
+                history_dir: "/home/test/.codex/sessions".into(),
+                history_error: None,
                 detected: true,
                 total: 2,
                 imported: 2,

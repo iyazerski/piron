@@ -843,6 +843,9 @@ impl Harness {
 pub struct HarnessImport {
     pub harness: Harness,
     pub detected: bool,
+    #[serde(default)]
+    pub history_dir: String,
+    pub history_error: Option<String>,
     pub total: usize,
     pub imported: usize,
     pub unsynced: usize,

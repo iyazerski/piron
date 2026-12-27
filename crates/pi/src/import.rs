@@ -58,6 +58,8 @@ impl Harness {
 pub struct HarnessStatus {
     pub harness: Harness,
     pub detected: bool,
+    pub history_dir: PathBuf,
+    pub history_error: Option<String>,
     pub total: usize,
     pub imported: usize,
     pub unsynced: usize,
@@ -123,10 +125,18 @@ impl Roots {
         }
     }
 
-    fn discover(&self, harness: Harness) -> Vec<SourceSession> {
+    fn history_dir(&self, harness: Harness) -> PathBuf {
         match harness {
-            Harness::Claude => claude::discover(&self.claude_dir),
-            Harness::Codex => codex::discover(&self.codex_dir),
+            Harness::Claude => self.claude_dir.join("projects"),
+            Harness::Codex => self.codex_dir.join("sessions"),
+        }
+    }
+
+    fn discover(&self, harness: Harness) -> Vec<SourceSession> {
+        let path = self.history_dir(harness);
+        match harness {
+            Harness::Claude => claude::discover(&path),
+            Harness::Codex => codex::discover(&path),
         }
     }
 }
@@ -237,8 +247,21 @@ pub fn status(roots: &Roots, existing_ids: &FxHashSet<String>) -> Vec<HarnessSta
                     unsynced += 1;
                 }
             }
+            let history_dir = roots.history_dir(harness);
+            let history_error = if imported + unsynced == 0 {
+                std::fs::read_dir(&history_dir)
+                    .err()
+                    .map(|e| match e.kind() {
+                        std::io::ErrorKind::NotFound => "History folder not found.".to_owned(),
+                        _ => format!("Can't read history: {e}"),
+                    })
+            } else {
+                None
+            };
             HarnessStatus {
                 harness,
+                history_dir,
+                history_error,
                 detected: roots.harness_dir(harness).is_dir(),
                 total: imported + unsynced,
                 imported,

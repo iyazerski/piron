@@ -79,7 +79,12 @@ fn import_body(page: &SettingsPage, k: &Kit, in_tour: bool) -> El {
             .child(section(k, "Harnesses", None, divided_rows(k, rows)).key("import-harnesses"))
     };
 
-    out = out.child(body);
+    out = out.child(body).child(
+        text("Import reads local files only. Signing in to OpenAI doesn't download Codex chats.")
+            .font(k.ty.text_small)
+            .color(k.c.text_muted)
+            .wrap(),
+    );
 
     if in_tour {
         let refresh_btn = row().w_full().justify_center().child(
@@ -155,11 +160,20 @@ fn harness_row(
 }
 
 fn harness_detail(item: &HarnessImport) -> String {
-    if !item.detected {
-        return "Not detected on this machine.".to_owned();
-    }
     if item.total == 0 {
-        return "Detected · No chats found.".to_owned();
+        let reason = item
+            .history_error
+            .as_deref()
+            .unwrap_or("No supported chats found.");
+        if item.history_dir.is_empty() {
+            return reason.to_owned();
+        }
+        #[cfg(windows)]
+        let location = crate::wsl::distribution()
+            .map_or_else(|| "Windows".to_owned(), |name| format!("WSL ({name})"));
+        #[cfg(not(windows))]
+        let location = "Local";
+        return format!("{reason} {location}: {}", item.history_dir);
     }
     if item.unsynced == 0 {
         return format!("All {} imported.", plural_chats(item.imported));

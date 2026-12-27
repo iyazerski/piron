@@ -18,6 +18,7 @@ pub enum EngineState {
     Starting,
     Up,
     Down,
+    TimedOut,
 }
 
 pub struct EngineStart {
@@ -27,10 +28,7 @@ pub struct EngineStart {
     pub run: Arc<dyn Fn() -> anyhow::Result<()> + Send + Sync>,
 }
 
-#[cfg(not(windows))]
-pub const DOWN: &str = "Piron's engine isn't running";
-#[cfg(windows)]
-pub const DOWN: &str = "Piron's engine isn't running. Open the main window to check setup.";
+pub const DOWN: &str = "Not connected to Piron's engine";
 
 /// How the app reaches the engine: its socket, which launchd keeps served.
 #[cfg(target_os = "macos")]
@@ -309,8 +307,32 @@ async fn run(
         }
     }
 
-    loop {
-        if let Some(connection) = link.connect().await {
+    'reconnect: loop {
+        // Allow for WSL startup plus the bridge's 15 s stop and 30 s start budgets.
+        let connection = tokio::time::timeout(Duration::from_secs(60), link.connect());
+        tokio::pin!(connection);
+        // A background bridge can hang too. Let Retry replace it immediately.
+        let background_bridge = cfg!(not(target_os = "macos")) && starting_until.is_none();
+        let result = loop {
+            tokio::select! {
+                result = &mut connection => break result,
+                request = queue.recv(), if background_bridge => match request {
+                    None => return,
+                    Some(Request::Kickstart) => {
+                        starting_until = Some(Instant::now() + START_GRACE);
+                        state.send_replace(EngineState::Starting);
+                        wait = RETRY_MIN;
+                        continue 'reconnect;
+                    }
+                    Some(request) => offline(request, &mut followed),
+                }
+            }
+        };
+        if result.is_err() {
+            starting_until = None;
+            state.send_replace(EngineState::TimedOut);
+        }
+        if let Ok(Some(connection)) = result {
             start_rx = None;
             wait = RETRY_MIN;
             state.send_replace(EngineState::Up);
@@ -318,12 +340,8 @@ async fn run(
             if !open {
                 return;
             }
-            if starting_until.is_some_and(|until| Instant::now() < until) {
-                state.send_replace(EngineState::Starting);
-            } else {
-                starting_until = None;
-                state.send_replace(EngineState::Down);
-            }
+            starting_until = None;
+            state.send_replace(EngineState::Down);
         }
         if starting_until.is_some_and(|until| Instant::now() >= until) {
             starting_until = None;
@@ -355,15 +373,10 @@ async fn run(
                 request = queue.recv() => match request {
                     None => return,
                     Some(Request::Kickstart) => {
-                        #[cfg(windows)]
-                        if start_engine.is_none() {
-                            wait = RETRY_MIN;
-                            break;
-                        }
-                        if start_rx.is_none()
-                            && let Some(engine) = &start_engine
-                        {
-                            start_rx = Some(spawn_start(&engine.run));
+                        if start_rx.is_none() {
+                            if let Some(engine) = &start_engine {
+                                start_rx = Some(spawn_start(&engine.run));
+                            }
                             starting_until = Some(Instant::now() + START_GRACE);
                             state.send_replace(EngineState::Starting);
                             wait = RETRY_MIN;

@@ -6,7 +6,9 @@ use rune::{
     Color, Cycle, DotCycle, DotCycleDot, El, ScrollSpec, Span, Spring, SpringPair, TextStyle,
     Transition, col, el, icon, rich, row, text, tok,
 };
-use rune_kit::{IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle};
+use rune_kit::{
+    Button, ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle,
+};
 
 use super::icons;
 use crate::app::State;
@@ -243,17 +245,27 @@ pub fn engine_note(s: &State, k: &Kit) -> Option<El> {
                 .min_w(0.0)
                 .gap(2.0)
                 .child(
-                    text(crate::client::DOWN)
-                        .font(k.ty.ui)
-                        .color(k.c.text_base)
-                        .truncate(),
+                    text(if s.engine_timed_out {
+                        "Engine connection timed out"
+                    } else {
+                        crate::client::DOWN
+                    })
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .truncate(),
                 )
                 .child(
-                    text(engine_log_hint())
+                    text(engine_hint())
                         .font(k.ty.text_xsmall)
                         .color(k.c.text_muted)
-                        .truncate(),
+                        .wrap(),
                 ),
+        )
+        .child(
+            Button::new("Retry")
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut State| s.api.kickstart_engine())
+                .build(k),
         );
     Some(note)
 }
@@ -310,21 +322,21 @@ pub fn engine_starting_overlay(
     Some(veil)
 }
 
-fn engine_log_hint() -> &'static str {
+fn engine_hint() -> String {
     #[cfg(target_os = "macos")]
     {
-        "Its log is in ~/Library/Logs/Piron"
+        "Its log is in ~/Library/Logs/Piron".into()
     }
     #[cfg(target_os = "linux")]
     {
-        "Its log is in ~/.local/state/piron"
+        "Its log is in ~/.local/state/piron".into()
     }
     #[cfg(windows)]
     {
-        if crate::native_windows() {
-            r"Check %LOCALAPPDATA%\Piron\app.log"
+        if let Some(name) = crate::wsl::distribution() {
+            format!("Open {name} in WSL, then click Retry.")
         } else {
-            "Its log is in WSL (~/.local/state/piron)"
+            r"Check %LOCALAPPDATA%\Piron\app.log".into()
         }
     }
 }

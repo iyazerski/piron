@@ -28,8 +28,8 @@ pub(super) fn load_titles(codex_dir: &Path) -> FxHashMap<String, String> {
 }
 
 /// Find main sessions in the dated folders under `<codex_dir>/sessions`.
-pub(super) fn discover(codex_dir: &Path) -> Vec<SourceSession> {
-    WalkDir::new(codex_dir.join("sessions"))
+pub(super) fn discover(history_dir: &Path) -> Vec<SourceSession> {
+    WalkDir::new(history_dir)
         .sort_by_file_name()
         .into_iter()
         .flatten()

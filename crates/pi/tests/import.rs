@@ -321,6 +321,7 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     );
 
     let roots = Roots {
+        mapping: None,
         claude_dir,
         codex_dir: dir.path().join(".codex"),
         home_dir: dir.path().to_owned(),
@@ -417,6 +418,30 @@ fn claude_import_covers_tools_images_commands_compaction_and_skips_subagents() {
     assert_eq!(after[0].total, 1);
     assert_eq!(after[0].imported, 1);
     assert_eq!(after[0].unsynced, 0);
+}
+
+#[test]
+fn codex_config_without_history_reports_the_missing_sessions_folder() {
+    let dir = tempdir().unwrap();
+    let roots = Roots {
+        mapping: None,
+        home_dir: dir.path().into(),
+        claude_dir: dir.path().join(".claude"),
+        codex_dir: dir.path().join("custom-codex"),
+    };
+    fs::create_dir(&roots.codex_dir).unwrap();
+    let sources = status(&roots, &FxHashSet::default());
+    let codex = sources
+        .iter()
+        .find(|s| s.harness == Harness::Codex)
+        .unwrap();
+    assert!(codex.detected);
+    assert_eq!(codex.total, 0);
+    assert_eq!(codex.history_dir, roots.codex_dir.join("sessions"));
+    assert_eq!(
+        codex.history_error.as_deref(),
+        Some("History folder not found.")
+    );
 }
 
 #[test]
@@ -628,6 +653,7 @@ fn codex_import_covers_tools_images_reasoning_compaction_and_skips_subagents() {
     );
 
     let roots = Roots {
+        mapping: None,
         claude_dir: dir.path().join(".claude"),
         codex_dir,
         home_dir: dir.path().to_owned(),
@@ -792,6 +818,7 @@ fn same_project_across_claude_codex_and_piron_unifies_cwd() {
     );
 
     let roots = Roots {
+        mapping: None,
         claude_dir,
         codex_dir,
         home_dir: dir.path().to_owned(),

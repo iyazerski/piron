@@ -11,8 +11,8 @@ use super::{
 use crate::Image;
 
 /// Find main sessions at `<claude_dir>/projects/<project>/<id>.jsonl`. Deeper files are subagents.
-pub(super) fn discover(claude_dir: &Path) -> Vec<SourceSession> {
-    let Ok(projects) = std::fs::read_dir(claude_dir.join("projects")) else {
+pub(super) fn discover(history_dir: &Path) -> Vec<SourceSession> {
+    let Ok(projects) = std::fs::read_dir(history_dir) else {
         return Vec::new();
     };
     let mut sessions: Vec<_> = projects

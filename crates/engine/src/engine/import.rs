@@ -21,24 +21,37 @@ impl Engine {
             .collect()
     }
 
-    pub async fn import_status(&self) -> Result<Vec<HarnessStatus>> {
+    pub async fn import_status(&self, peer: Option<Roots>) -> Result<Vec<HarnessStatus>> {
         let roots = self.import_roots();
         let ids = self.indexed_session_ids();
-        tokio::task::spawn_blocking(move || piron_pi::import::status(&roots, &ids))
-            .await
-            .context("checking external harnesses")
+        tokio::task::spawn_blocking(move || {
+            let mut rows = piron_pi::import::status(&roots, &ids);
+            if let Some(peer) = peer {
+                rows.extend(piron_pi::import::status(&peer, &ids));
+            }
+            rows
+        })
+        .await
+        .context("checking external harnesses")
     }
 
     pub async fn import_chats(
         &self,
         harness: Harness,
+        peer: Option<Roots>,
+        other: bool,
     ) -> Result<(ImportReport, Vec<HarnessStatus>)> {
+        let roots = if other {
+            peer.clone().context("choose an import environment first")?
+        } else {
+            self.import_roots()
+        };
         let mut known_cwds = self.projects();
         known_cwds.push(self.0.config.home.clone());
         let engine = self.clone();
         let report = tokio::task::spawn_blocking(move || {
             let PreparedImport { staged, mut report } = prepare_import(
-                &engine.import_roots(),
+                &roots,
                 harness,
                 &engine.0.config.sessions_dir,
                 engine.indexed_session_ids(),
@@ -56,7 +69,7 @@ impl Engine {
             self.save_index().await?;
             self.changed();
         }
-        let harnesses = self.import_status().await?;
+        let harnesses = self.import_status(peer).await?;
         Ok((report, harnesses))
     }
 

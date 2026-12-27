@@ -121,6 +121,7 @@ pub struct State {
     pub window: Window,
     pub engine_up: bool,
     pub engine_starting: bool,
+    pub engine_timed_out: bool,
     pub setup: SetupState,
     pub prefs: Rc<RefCell<Prefs>>,
     pub hotkey: Rc<Cell<Option<ShortcutId>>>,
@@ -243,6 +244,7 @@ impl State {
             window,
             engine_up: engine == EngineState::Up,
             engine_starting: engine == EngineState::Starting,
+            engine_timed_out: engine == EngineState::TimedOut,
             setup: SetupState::default(),
             prefs,
             hotkey,
@@ -558,6 +560,7 @@ impl State {
         let came = up && !self.engine_up;
         self.engine_up = up;
         self.engine_starting = state == EngineState::Starting;
+        self.engine_timed_out = state == EngineState::TimedOut;
         if !came {
             self.sync_tick();
             return;

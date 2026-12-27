@@ -423,16 +423,36 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
             ok(engine.relay().status())
         }
         Tool::ImportStatus => {
-            let harnesses = engine.import_status().await?;
+            #[derive(Deserialize)]
+            struct Args {
+                peer: Option<piron_pi::import::Roots>,
+            }
+            let Args { peer } = parse(args)?;
+            let harnesses = engine
+                .import_status(peer.map(|roots| roots.into_mapped()).transpose()?)
+                .await?;
             Ok(json!({ "harnesses": harnesses }))
         }
         Tool::ImportChats => {
             #[derive(Deserialize)]
             struct Args {
                 harness: piron_pi::import::Harness,
+                peer: Option<piron_pi::import::Roots>,
+                #[serde(default)]
+                other: bool,
             }
-            let Args { harness } = parse(args)?;
-            let (report, harnesses) = engine.import_chats(harness).await?;
+            let Args {
+                harness,
+                peer,
+                other,
+            } = parse(args)?;
+            let (report, harnesses) = engine
+                .import_chats(
+                    harness,
+                    peer.map(|roots| roots.into_mapped()).transpose()?,
+                    other,
+                )
+                .await?;
             Ok(json!({ "report": report, "harnesses": harnesses }))
         }
     }

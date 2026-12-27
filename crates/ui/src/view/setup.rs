@@ -354,10 +354,14 @@ fn pi_stage(s: &State, k: &Kit) -> El {
     }
 }
 
+fn engine_status(s: &State, k: &Kit) -> El {
+    super::widgets::engine_note(s, k).unwrap_or_else(|| busy_card(k, "Starting Piron's engine…"))
+}
+
 fn accounts_stage(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec<El>) -> El {
     let k = &theme.base;
     let body = if !s.engine_up {
-        busy_card(k, "Starting Piron's engine…")
+        engine_status(s, k)
     } else {
         settings::accounts_section(&tour.settings, &theme.controls, layer)
     };
@@ -377,7 +381,7 @@ fn accounts_stage(s: &State, tour: &Tour, theme: &'static Theme, layer: &mut Vec
 fn agent_tools_stage(s: &State, tour: &Tour, theme: &'static Theme) -> El {
     let k = &theme.base;
     let body = if !s.engine_up {
-        busy_card(k, "Starting Piron's engine…")
+        engine_status(s, k)
     } else {
         settings::agent_tools_section(&tour.settings, &theme.controls)
     };
@@ -406,7 +410,7 @@ fn import_stage(s: &State, tour: &Tour, k: &Kit) -> El {
         Some(Err(_)) => "You can try checking again or import chats later from Settings.",
     };
     let body = if !s.engine_up {
-        busy_card(k, "Connecting to Piron…")
+        engine_status(s, k)
     } else {
         card(
             k,

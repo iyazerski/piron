@@ -207,7 +207,7 @@ fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {
 }
 
 #[test]
-fn import_settings_checks_only_when_opened_and_imports_per_harness() {
+fn import_settings_checks_only_when_opened_and_imports_per_source() {
     use crate::client::EngineState;
     use crate::data::{Harness, HarnessImport, ImportReport};
 
@@ -236,6 +236,19 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
         import.status = Some(Ok(vec![
             HarnessImport {
                 harness: Harness::Claude,
+                other: false,
+                history_dir: "/home/test/.claude/projects".into(),
+                history_error: None,
+                detected: false,
+                total: 0,
+                imported: 0,
+                unsynced: 0,
+            },
+            HarnessImport {
+                harness: Harness::Claude,
+                other: true,
+                history_dir: "/mnt/c/Users/Test/.claude/projects".into(),
+                history_error: None,
                 detected: true,
                 total: 4,
                 imported: 0,
@@ -243,6 +256,9 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
             },
             HarnessImport {
                 harness: Harness::Codex,
+                other: false,
+                history_dir: "/home/test/.codex/sessions".into(),
+                history_error: None,
                 detected: true,
                 total: 2,
                 imported: 2,
@@ -259,12 +275,12 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
 
     let import_btn = elements
         .into_iter()
-        .find(|e| e.key.as_deref() == Some("import-claude"))
+        .find(|e| e.key.as_deref() == Some("import-claude-other"))
         .expect("Claude import button");
     click(&mut ui, &import_btn);
     assert_eq!(
         ui.state.settings_page().unwrap().import.importing,
-        Some(Harness::Claude)
+        Some((Harness::Claude, true))
     );
 
     ui.update(|s, _| {
@@ -280,6 +296,9 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
         import.status = Some(Ok(vec![
             HarnessImport {
                 harness: Harness::Claude,
+                other: true,
+                history_dir: "/mnt/c/Users/Test/.claude/projects".into(),
+                history_error: None,
                 detected: true,
                 total: 4,
                 imported: 4,
@@ -287,6 +306,9 @@ fn import_settings_checks_only_when_opened_and_imports_per_harness() {
             },
             HarnessImport {
                 harness: Harness::Codex,
+                other: false,
+                history_dir: "/home/test/.codex/sessions".into(),
+                history_error: None,
                 detected: true,
                 total: 2,
                 imported: 2,

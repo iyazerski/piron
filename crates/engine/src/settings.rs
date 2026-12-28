@@ -19,7 +19,6 @@ pub struct Settings {
     pub open_at_login: bool,
     pub expand_tools: bool,
     pub send_behavior: SendBehavior,
-    #[serde(alias = "toolRouting")]
     pub codemode_only: bool,
     pub background_jobs: bool,
     pub second_opinion: bool,

@@ -398,7 +398,7 @@ async fn file_search_uses_the_selected_checkout_and_respects_ignores() {
     .unwrap();
     assert_eq!(results, json!(["src/Main file.rs", "domain.rs"]));
     let id = engine.create(&repo).await.unwrap();
-    let results = tool(&engine, "search_files", json!({"chat":id,"query":"src/"}))
+    let results = tool(&engine, "search_files", json!({"chat":id,"query":"srMfl"}))
         .await
         .unwrap();
     assert_eq!(results, json!(["src/Main file.rs"]));

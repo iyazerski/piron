@@ -6,7 +6,7 @@ use tokio::process::{Child, Command};
 pub struct Group {
     pub pid: u32,
     #[cfg(windows)]
-    job: std::os::windows::io::OwnedHandle,
+    job: win32job::Job,
 }
 
 impl Group {
@@ -30,11 +30,10 @@ impl Group {
         kill_group(self.pid);
         #[cfg(windows)]
         {
-            use std::os::windows::io::AsRawHandle;
             // SAFETY: we own this job handle for the duration of the call.
             unsafe {
                 windows_sys::Win32::System::JobObjects::TerminateJobObject(
-                    self.job.as_raw_handle(),
+                    self.job.handle() as *mut _,
                     1,
                 );
             }

@@ -1,5 +1,5 @@
+use jiter::{JsonValue, PartialMode};
 use rustc_hash::FxHashMap;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -172,60 +172,26 @@ fn preview_subject(name: &str, raw: &str) -> Option<String> {
 }
 
 fn partial_arguments(raw: &str) -> Option<Arguments> {
-    let mut rest = raw.trim_start().strip_prefix('{')?;
-    let mut args = Arguments::default();
-    while let Some((key, after_key)) = take_json::<String>(rest) {
-        let Some(after_colon) = after_key.trim_start().strip_prefix(':') else {
-            break;
-        };
-        rest = after_colon.trim_start();
-        let field = match key.as_str() {
-            "action" => Some((&mut args.action, false)),
-            "id" => Some((&mut args.id, false)),
-            "path" => Some((&mut args.path, false)),
-            "command" => Some((&mut args.command, true)),
-            "pattern" => Some((&mut args.pattern, true)),
+    // Only display commands and patterns mid-string. Paths and job IDs must be complete.
+    let fields = |mode| match JsonValue::parse_with_config(raw.as_bytes(), false, mode).ok()? {
+        JsonValue::Object(fields) => Some(fields),
+        _ => None,
+    };
+    let complete = fields(PartialMode::On)?;
+    let partial = fields(PartialMode::TrailingStrings);
+    let text = |fields: &jiter::JsonObject<'_>, key: &str| {
+        fields.iter().find_map(|(name, value)| match value {
+            JsonValue::Str(value) if name == key => Some(value.to_string()),
             _ => None,
-        };
-        if let Some((slot, allow_truncated)) = field
-            && rest.starts_with('"')
-        {
-            if let Some((value, after_val)) = take_json::<String>(rest) {
-                *slot = Some(value);
-                rest = after_val;
-            } else {
-                if allow_truncated {
-                    *slot = take_truncated_json_string(rest);
-                }
-                break;
-            }
-        } else {
-            let Some((_, after_val)) = take_json::<IgnoredAny>(rest) else {
-                break;
-            };
-            rest = after_val;
-        }
-        rest = rest.trim_start();
-        match rest.strip_prefix(',') {
-            Some(next) => rest = next,
-            None => break,
-        }
-    }
-    Some(args)
-}
-
-fn take_json<'a, T: Deserialize<'a>>(s: &'a str) -> Option<(T, &'a str)> {
-    let mut stream = serde_json::Deserializer::from_str(s).into_iter::<T>();
-    let value = stream.next()?.ok()?;
-    Some((value, &s[stream.byte_offset()..]))
-}
-
-/// The text of a JSON string cut before its closing quote, less any escape the cut broke.
-fn take_truncated_json_string(mut s: &str) -> Option<String> {
-    loop {
-        if let Ok(text) = serde_json::from_str::<String>(&format!("{s}\"")) {
-            return (!text.is_empty()).then_some(text);
-        }
-        s = &s[..s.rfind('\\')?];
-    }
+        })
+    };
+    let preview = partial.as_ref().unwrap_or(&complete);
+    Some(Arguments {
+        action: text(&complete, "action"),
+        id: text(&complete, "id"),
+        path: text(&complete, "path"),
+        command: text(preview, "command"),
+        pattern: text(preview, "pattern"),
+        ..Default::default()
+    })
 }

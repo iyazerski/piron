@@ -44,7 +44,6 @@ repository = "https://github.com/iyazerski/piron"
 publish = false
 
 [workspace.dependencies]
-glob = "0.3"
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 axum-extra = { version = "0.12", default-features = false, features = ["cookie", "typed-header"] }
@@ -62,7 +61,11 @@ rustc-hash = "2"
 shlex = "2"
 smallvec = "2"
 nix = { version = "0.32", features = ["user"] }
+glob = "0.3"
+jiter = { version = "0.21", default-features = false }
 notify = "9"
+nucleo-matcher = "0.3"
+win32job = "2"
 piron-git = { path = "crates/git" }
 piron-json-file = { path = "crates/json-file" }
 piron-pi = { path = "crates/pi" }

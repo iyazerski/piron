@@ -41,32 +41,13 @@ pub fn tool_path() -> io::Result<std::ffi::OsString> {
 }
 
 /// Closing the returned handle ends this child and its descendants.
-pub fn job(child: &Child) -> io::Result<std::os::windows::io::OwnedHandle> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::System::JobObjects::*;
+pub fn job(child: &Child) -> io::Result<win32job::Job> {
+    use win32job::{ExtendedLimitInfo, Job};
 
-    // SAFETY: null security attributes and name create an unnamed, non-inheritable job.
-    let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: CreateJobObjectW transferred a fresh handle to us.
-    let job = unsafe { OwnedHandle::from_raw_handle(raw) };
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    let process = child.raw_handle().expect("new child has a handle");
-    // SAFETY: both handles and the correctly sized limits buffer live through both calls.
-    let ok = unsafe {
-        SetInformationJobObject(
-            job.as_raw_handle(),
-            JobObjectExtendedLimitInformation,
-            (&raw const limits).cast(),
-            size_of_val(&limits) as u32,
-        ) != 0
-            && AssignProcessToJobObject(job.as_raw_handle(), process) != 0
-    };
-    if !ok {
-        return Err(io::Error::last_os_error());
-    }
+    let job = Job::create_with_limit_info(ExtendedLimitInfo::new().limit_kill_on_job_close())
+        .map_err(io::Error::other)?;
+    let handle = child.raw_handle().expect("new child has a handle");
+    job.assign_process(handle as isize)
+        .map_err(io::Error::other)?;
     Ok(job)
 }

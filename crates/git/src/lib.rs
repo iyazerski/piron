@@ -60,6 +60,11 @@ fn git_command(cwd: &Path) -> Command {
 
 /// Keep only the best matches, even when the checkout has millions of files.
 pub async fn search_files(cwd: &Path, query: &str) -> anyhow::Result<Vec<String>> {
+    use nucleo_matcher::{
+        Config, Matcher, Utf32Str,
+        pattern::{Atom, AtomKind, CaseMatching, Normalization},
+    };
+    use std::cmp::Reverse;
     use std::collections::BTreeSet;
     use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -74,7 +79,15 @@ pub async fn search_files(cwd: &Path, query: &str) -> anyhow::Result<Vec<String>
         .stdout(Stdio::piped())
         .spawn()?;
     let mut paths = BufReader::new(child.stdout.take().expect("piped stdout")).split(0);
-    let query = query.to_lowercase();
+    let query = Atom::new(
+        query,
+        CaseMatching::Ignore,
+        Normalization::Smart,
+        AtomKind::Fuzzy,
+        false,
+    );
+    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+    let mut chars = Vec::new();
     let mut best = BTreeSet::new();
     while let Some(bytes) = paths.next_segment().await? {
         let Ok(path) = String::from_utf8(bytes) else {
@@ -83,22 +96,10 @@ pub async fn search_files(cwd: &Path, query: &str) -> anyhow::Result<Vec<String>
         if path.contains(char::is_control) {
             continue;
         }
-        let rank = if query.is_empty() {
-            0
-        } else {
-            let lower = path.to_lowercase();
-            let name = lower.rsplit('/').next().unwrap();
-            if name.starts_with(&query) {
-                0
-            } else if name.contains(&query) {
-                1
-            } else if lower.contains(&query) {
-                2
-            } else {
-                continue;
-            }
+        let Some(score) = query.score(Utf32Str::new(&path, &mut chars), &mut matcher) else {
+            continue;
         };
-        let entry = (rank, path.len(), path);
+        let entry = (Reverse(score), path.len(), path);
         if best.len() < 40 || best.last().is_some_and(|last| entry < *last) {
             best.insert(entry);
             if best.len() > 40 {

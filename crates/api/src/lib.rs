@@ -2,6 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+pub const VERSION: &str = match option_env!("PIRON_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+#[cfg(unix)]
+pub const ENGINE_SOCKET: &str = "engine.sock";
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SendBehavior {

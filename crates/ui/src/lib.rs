@@ -75,10 +75,7 @@ pub use client::EngineStart;
 #[cfg(target_os = "macos")]
 pub use setup::is_ephemeral_bundle;
 
-pub const VERSION: &str = match option_env!("PIRON_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
+pub use piron_api::VERSION;
 
 /// Distinguishes Store-packaged launches from unpackaged Windows dev builds
 /// so notifications adopt the manifest identity instead of registering one.

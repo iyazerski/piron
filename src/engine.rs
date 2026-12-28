@@ -72,7 +72,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         lock
     };
     #[cfg(unix)]
-    let socket = config.state_dir.join("engine.sock");
+    let socket = config.state_dir.join(piron_engine::ENGINE_SOCKET);
     #[cfg(unix)]
     let listener = server::bind(&socket)?;
     let engine = Engine::start(config).await?;

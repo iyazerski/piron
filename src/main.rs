@@ -54,10 +54,7 @@ fn main() -> ExitCode {
             shell::pi_setup(&action)
         }
         None if cli.version => {
-            println!(
-                "{}",
-                option_env!("PIRON_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
-            );
+            println!("{}", piron_engine::VERSION);
             Ok(())
         }
         #[cfg(windows)]

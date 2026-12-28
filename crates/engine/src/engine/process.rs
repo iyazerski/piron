@@ -140,7 +140,10 @@ impl Engine {
             agent_tools::pi_options(&self.0.config.extensions, &self.settings());
         let state = &self.0.config.state_dir;
         #[cfg(unix)]
-        let socket = state.join("engine.sock").to_string_lossy().into_owned();
+        let socket = state
+            .join(piron_api::ENGINE_SOCKET)
+            .to_string_lossy()
+            .into_owned();
         #[cfg(windows)]
         let socket = crate::server::PIPE.to_string();
         env.push(("PIRON_ENGINE_SOCKET".to_owned(), socket));

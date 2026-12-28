@@ -34,7 +34,7 @@ pub fn run(state_dir: &Path) -> Result<()> {
 }
 
 async fn relay(state_dir: &Path) -> Result<()> {
-    let socket = state_dir.join("engine.sock");
+    let socket = state_dir.join(piron_engine::ENGINE_SOCKET);
     let engine = match UnixStream::connect(&socket).await {
         Ok(stream) => {
             if let Some(pid) = outdated_engine_pid(state_dir) {

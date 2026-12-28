@@ -262,7 +262,7 @@ fn web_links_open_in_composer_and_sent_messages_without_rewriting() {
 }
 
 #[test]
-fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
+fn multiline_user_messages_keep_hard_breaks_and_markdown_source() {
     let (_rt, mut ui) = single_message_ui(Role::User, "First line\nSecond line");
     let elements = ui.elements();
     let message = elements
@@ -292,74 +292,12 @@ fn multiline_user_messages_preserve_line_breaks_and_list_exits() {
         "First line\nSecond line"
     );
 
-    for (source, after_text, expected) in [
-        (
-            "1. First\n2. Second\nAfter list",
-            "After list",
-            "2. Second\nAfter list",
-        ),
-        (
-            "Intro\n| A | B |\n|---|---|\n| a | b |\n\n1. First\n2. Second\nAfter list",
-            "After list",
-            "2. Second\nAfter list",
-        ),
-        (
-            "1. First\n2. **Second**\nAfter *list*",
-            "After list",
-            "2. **Second**\nAfter *list*",
-        ),
-        (
-            "1. First\n2. Second\n  After list",
-            "After list",
-            "2. Second\n  After list",
-        ),
-        (
-            "- 前\nIntro\n\n1. First\n2. Second\\\nAfter list",
-            "After list",
-            "2. Second\\\nAfter list",
-        ),
-        (
-            "1. First\n2. Second\nUse $review",
-            "Use $review",
-            "2. Second\nUse $review",
-        ),
-    ] {
-        let (_rt2, mut ui) = single_message_ui(Role::User, source);
-        let elements = ui.elements();
-        let message = elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some("m-message"))
-            .unwrap();
-        let second = elements
-            .iter()
-            .find(|e| e.path.starts_with(&message.path) && e.text.as_deref() == Some("Second"))
-            .expect("second list item does not absorb trailing line");
-        let after = elements
-            .iter()
-            .find(|e| {
-                e.path.starts_with(&message.path)
-                    && e.text.as_deref().is_some_and(|t| {
-                        t == after_text || t.replace(['\u{2066}', '\u{2069}'], "") == after_text
-                    })
-            })
-            .expect("trailing line renders as its own paragraph");
-        assert!(after.rect[1] > second.rect[1]);
-        if source.contains("$review") {
-            assert!(
-                ui.find("skill:review").is_some(),
-                "skill mention stays linked after a list exit"
-            );
-        }
-
-        let r1 = second.rect;
-        let ra = after.rect;
-        let copied = drag_and_copy(
-            &mut ui,
-            (r1[0] + 1.0, r1[1] + r1[3] / 2.0),
-            (ra[0] + ra[2] - 1.0, ra[1] + ra[3] / 2.0),
-        );
-        assert_eq!(copied.as_ref(), expected);
-    }
+    // Without a blank line Markdown continues the last item. Keep the user's
+    // line break, skill link and original source when copying.
+    let source = "1. First\n2. **Second**\nUse $review";
+    let (_rt2, mut ui) = single_message_ui(Role::User, source);
+    assert!(ui.find("skill:review").is_some());
+    assert_eq!(copy_whole_message(&mut ui).as_ref(), source);
 
     let (_rt_bold, bold_ui) = single_message_ui(Role::Assistant, "**$bold_skill**");
     assert!(

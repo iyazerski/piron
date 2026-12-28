@@ -7,7 +7,7 @@ use super::tools::{Step, tool_group};
 use crate::app::{Existing, State, reveal_key};
 use crate::data::{Message, MessageStatus, Part, Role};
 use crate::labels::{ToolCall, single_line};
-use crate::view::{breaks, changes, code, composer, icons, theme};
+use crate::view::{changes, code, composer, icons, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Shade {
@@ -251,12 +251,6 @@ fn prose(
         .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| {
             s.open_link(url, tx);
         });
-    if hard_breaks && text.contains('\n') {
-        let original = text.to_owned();
-        md = md
-            .input_transform(rune_kit::InputTransform::new(breaks::list_exits))
-            .copy_source_with(move |sel, source| breaks::copy_selection(&original, sel, source));
-    }
     if has_files {
         md = super::tools::inline_files(md, k);
     }

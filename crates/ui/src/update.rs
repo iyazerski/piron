@@ -61,20 +61,11 @@ pub fn bug_report_page(pi: Option<&str>) -> String {
     if let Some(pi) = pi {
         url.query_pairs_mut().append_pair("pi", pi);
     }
-    if let Some(macos) = macos_version() {
-        url.query_pairs_mut().append_pair("macos", &macos);
+    #[cfg(target_os = "macos")]
+    if let Some(os) = rune::os_version() {
+        url.query_pairs_mut().append_pair("macos", os.version());
     }
     url.into()
-}
-
-fn macos_version() -> Option<String> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    let plist = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").ok()?;
-    let (_, rest) = plist.split_once("<key>ProductVersion</key>")?;
-    let (_, rest) = rest.split_once("<string>")?;
-    Some(rest.split_once("</string>")?.0.trim().to_owned())
 }
 
 pub(crate) fn newer(candidate: &str, current: &str) -> Result<bool> {

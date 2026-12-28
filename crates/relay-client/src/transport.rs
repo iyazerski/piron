@@ -12,7 +12,7 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode, Uri, header};
+use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode, header};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Bytes, Message};
 
@@ -101,8 +101,14 @@ pub async fn run(
 }
 
 /// Put the pairing code and secret in the fragment so neither reaches the relay or its logs.
-fn pair_url(relay: &str, code: &str, secret: &str) -> String {
-    format!("{}/#/pair/{code}/{secret}", relay.trim_end_matches('/'))
+fn pair_url(relay: &str, code: &str, secret: &str) -> Result<String> {
+    let mut url = url::Url::parse(relay)?;
+    url.path_segments_mut()
+        .map_err(|_| anyhow!("invalid relay URL"))?
+        .pop_if_empty()
+        .push("");
+    url.set_fragment(Some(&format!("/pair/{code}/{secret}")));
+    Ok(url.into())
 }
 
 pub async fn pair(
@@ -123,7 +129,7 @@ pub async fn pair(
         match message? {
             Message::Text(body) => match serde_json::from_str(&body)? {
                 Paired::Code { code, expires_in } => {
-                    shown(pair_url(relay, &code, secret), expires_in);
+                    shown(pair_url(relay, &code, secret)?, expires_in);
                 }
                 Paired::Linked { token } => return Ok(token),
             },
@@ -330,31 +336,34 @@ fn hello(version: &str) -> Up {
 }
 
 pub fn socket_url(relay: &str, path: &str) -> Result<String> {
-    let base = relay.trim_end_matches('/');
-    if let Some(rest) = base.strip_prefix("https://") {
-        Ok(format!("wss://{rest}{path}"))
-    } else if let Some(rest) = base.strip_prefix("http://")
-        && on_this_mac(base)
+    use url::Host;
+    let mut url = url::Url::parse(relay)?;
+    if url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
     {
-        Ok(format!("ws://{rest}{path}"))
-    } else {
-        bail!("the relay address must start with https:// (got {relay})")
+        bail!("expected a relay address without credentials, query or fragment");
     }
-}
-
-/// Permit plaintext tokens only on loopback.
-fn on_this_mac(address: &str) -> bool {
-    let Ok(uri) = address.parse::<Uri>() else {
-        return false;
+    // Permit plaintext tokens only on loopback.
+    let loopback = match url.host() {
+        Some(Host::Domain("localhost")) => true,
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
     };
-    let Some(host) = uri.host() else {
-        return false;
+    let scheme = match url.scheme() {
+        "https" => "wss",
+        "http" if loopback => "ws",
+        _ => bail!("the relay address must start with https:// (got {relay})"),
     };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+    url.set_scheme(scheme)
+        .expect("switching between special URL schemes");
+    url.path_segments_mut()
+        .expect("HTTP URL")
+        .pop_if_empty()
+        .push(path.trim_start_matches('/'));
+    Ok(url.into())
 }
 
 pub fn is_rejected(error: &anyhow::Error) -> bool {

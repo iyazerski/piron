@@ -8,6 +8,11 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde::de::DeserializeOwned;
+
+pub use piron_api::{
+    Setup, ToolErrors, ToolStatus as Status, ToolUpdateCheck as UpdateCheck,
+    ToolUpdateOutcome as UpdateOutcome,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::process::Command;
@@ -247,35 +252,6 @@ pub enum AgentTool {
     Computer,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Status {
-    Missing,
-    /// Installed in pi's packages, but its extension is disabled in pi's settings.
-    Disabled,
-    NeedsPermissions,
-    /// browse is installed, but no browser has added its extension, so its tools can't run yet.
-    Unpaired,
-    Ready,
-}
-
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolErrors {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub web: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub browser: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub computer: Option<String>,
-}
-
-impl ToolErrors {
-    fn is_empty(&self) -> bool {
-        self.web.is_none() && self.browser.is_none() && self.computer.is_none()
-    }
-}
-
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolStatuses {
@@ -316,56 +292,16 @@ pub async fn statuses(ctx: &Installation) -> ToolStatuses {
     out
 }
 
-#[derive(Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UpdateCheck {
-    pub installed: Option<String>,
-    pub available: Option<String>,
-    pub error: Option<String>,
-}
-
-impl UpdateCheck {
-    fn new(installed: Option<String>, available: Result<Option<String>>) -> Self {
-        let (available, error) = match available {
-            Ok(available) => (available, None),
-            Err(e) => (None, Some(format!("{e:#}"))),
-        };
-        Self {
-            installed,
-            available,
-            error,
-        }
+fn update_check(installed: Option<String>, available: Result<Option<String>>) -> UpdateCheck {
+    let (available, error) = match available {
+        Ok(available) => (available, None),
+        Err(e) => (None, Some(format!("{e:#}"))),
+    };
+    UpdateCheck {
+        installed,
+        available,
+        error,
     }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(tag = "state", rename_all = "camelCase")]
-pub enum UpdateOutcome {
-    Done {
-        version: Option<String>,
-        status: Status,
-    },
-    Failed {
-        error: String,
-        log: Option<String>,
-    },
-}
-
-/// How a setup ended. A failure keeps the command's output for the user to copy, not to read inline.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Setup {
-    Done(Status),
-    /// The user adds browse's extension from `url` and enters `code` there, which stays good for
-    /// 10 minutes.
-    Pair {
-        code: String,
-        url: String,
-    },
-    Failed {
-        error: String,
-        log: Option<String>,
-    },
 }
 
 #[derive(Debug)]
@@ -649,7 +585,7 @@ impl AgentTool {
                     parse_browse_available(&output)
                         .filter(|next| installed.as_deref() != Some(next.as_str()))
                 });
-                UpdateCheck::new(installed, available)
+                update_check(installed, available)
             }
             Self::Computer => {
                 let Ok(program) = gui_program("cua-driver") else {
@@ -664,7 +600,7 @@ impl AgentTool {
                 let output = run_for(&mut cmd, PROBE_TIMEOUT).await.context(CHECK_FAILED);
                 let check = match output.and_then(|output| read_check::<CuaUpdateCheck>(&output)) {
                     Ok(check) => check,
-                    Err(e) => return UpdateCheck::new(installed, Err(e)),
+                    Err(e) => return update_check(installed, Err(e)),
                 };
                 let current = normalize_version(&check.current_version)
                     .map(str::to_owned)
@@ -802,10 +738,10 @@ async fn check_web_update(agent_dir: &Path) -> UpdateCheck {
     };
     let installed = pkg.version(agent_dir);
     if !matches!(pkg.kind, WebPackageKind::Npm { pinned: false }) {
-        return UpdateCheck::new(installed, Ok(None));
+        return update_check(installed, Ok(None));
     }
     let available = newer_web_version(installed.as_deref()).await;
-    UpdateCheck::new(installed, available)
+    update_check(installed, available)
 }
 
 async fn newer_web_version(installed: Option<&str>) -> Result<Option<String>> {
@@ -935,7 +871,15 @@ fn matches_dist_exact(pattern: &str) -> bool {
 
 fn matches_dist_pattern(pattern: &str) -> bool {
     let p = pattern.trim().trim_start_matches("./");
-    matches_dist_exact(p) || matches!(p, "*" | "**" | "**/*.js" | "dist/*" | "dist/**")
+    glob::Pattern::new(p).is_ok_and(|pattern| {
+        let options = glob::MatchOptions {
+            require_literal_separator: true,
+            ..Default::default()
+        };
+        ["dist", "index.js", "dist/index.js"]
+            .iter()
+            .any(|path| pattern.matches_with(path, options))
+    })
 }
 
 fn normalize_version(raw: &str) -> Option<&str> {
@@ -1068,6 +1012,13 @@ mod tests {
         std::fs::write(
             agent.join("settings.json"),
             r#"{"packages":[{"source":"npm:pi-web-access","extensions":["+dist/index.js"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(web_status(agent), Status::Ready);
+
+        std::fs::write(
+            agent.join("settings.json"),
+            r#"{"packages":[{"source":"npm:pi-web-access","extensions":["dist/i?dex.[jt]s"]}]}"#,
         )
         .unwrap();
         assert_eq!(web_status(agent), Status::Ready);

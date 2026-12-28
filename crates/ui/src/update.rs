@@ -3,8 +3,6 @@
 #[cfg(target_os = "macos")]
 mod bundle;
 
-use std::fmt::Write as _;
-
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -56,42 +54,18 @@ pub fn release_page(version: &str) -> String {
 
 /// A bug report with the issue form's version fields filled in.
 pub fn bug_report_page(pi: Option<&str>) -> String {
-    let mut url = format!(
-        "https://github.com/{REPO}/issues/new?template=bug_report.yml&version={}",
-        query(crate::VERSION)
-    );
+    let mut url = url::Url::parse(&format!("https://github.com/{REPO}/issues/new")).unwrap();
+    url.query_pairs_mut()
+        .append_pair("template", "bug_report.yml")
+        .append_pair("version", crate::VERSION);
     if let Some(pi) = pi {
-        let _ = write!(url, "&pi={}", query(pi));
+        url.query_pairs_mut().append_pair("pi", pi);
     }
-    if let Some(macos) = macos_version() {
-        let _ = write!(url, "&macos={}", query(&macos));
+    #[cfg(target_os = "macos")]
+    if let Some(os) = rune::os_version() {
+        url.query_pairs_mut().append_pair("macos", os.version());
     }
-    url
-}
-
-fn query(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for b in value.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' => {
-                out.push(char::from(b));
-            }
-            _ => {
-                let _ = write!(out, "%{b:02X}");
-            }
-        }
-    }
-    out
-}
-
-fn macos_version() -> Option<String> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    let plist = std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").ok()?;
-    let (_, rest) = plist.split_once("<key>ProductVersion</key>")?;
-    let (_, rest) = rest.split_once("<string>")?;
-    Some(rest.split_once("</string>")?.0.trim().to_owned())
+    url.into()
 }
 
 pub(crate) fn newer(candidate: &str, current: &str) -> Result<bool> {

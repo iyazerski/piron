@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+pub use piron_api::Queued;
 
 use super::send::Prompt;
 use super::{Chat, Delivery, Engine, jobs};
@@ -9,15 +9,6 @@ use piron_pi::skills;
 /// Include image payloads in the queue's memory budget.
 const MAX_BYTES: usize = 12 * 1024 * 1024;
 const MAX_MESSAGES: usize = 32;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Queued {
-    pub id: String,
-    pub text: String,
-    pub images: usize,
-    pub error: Option<String>,
-}
 
 /// Unsent drafts are ephemeral, not session history.
 #[derive(Debug, Clone)]

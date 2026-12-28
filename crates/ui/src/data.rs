@@ -1,6 +1,11 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+pub use piron_api::{
+    GuiMode, Notify, Queued, QuotaWindow, SendBehavior, Setup, ToolErrors, ToolStatus,
+    ToolUpdateCheck, ToolUpdateOutcome,
+};
+
 #[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
@@ -93,24 +98,6 @@ pub struct Frame {
     pub older_remaining: usize,
     pub ids: Vec<String>,
     pub messages: Vec<Message>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuotaWindow {
-    pub label: String,
-    pub used: f64,
-    pub resets_at: Option<i64>,
-    pub spent: Option<f64>,
-    pub limit: Option<f64>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Queued {
-    pub id: String,
-    pub text: String,
-    pub images: usize,
-    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -651,52 +638,6 @@ pub enum AgentTool {
     Computer,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ToolStatus {
-    Missing,
-    Disabled,
-    NeedsPermissions,
-    Unpaired,
-    Ready,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Setup {
-    Done(ToolStatus),
-    Pair { code: String, url: String },
-    Failed { error: String, log: Option<String> },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolUpdateCheck {
-    pub installed: Option<String>,
-    pub available: Option<String>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(tag = "state", rename_all = "camelCase")]
-pub enum ToolUpdateOutcome {
-    Done {
-        version: Option<String>,
-        status: ToolStatus,
-    },
-    Failed {
-        error: String,
-        log: Option<String>,
-    },
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct ToolErrors {
-    pub web: Option<String>,
-    pub browser: Option<String>,
-    pub computer: Option<String>,
-}
-
 /// Linux and WSL omit computer use. A tool's status is `None` when checking it failed,
 /// with the reason in `errors`, so one failing probe doesn't hide the other tools.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -754,27 +695,6 @@ impl Settings {
             AgentTool::Computer => self.computer_use = on,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum GuiMode {
-    Direct,
-    Subagent,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SendBehavior {
-    Queue,
-    Steer,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Notify {
-    Away,
-    Always,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

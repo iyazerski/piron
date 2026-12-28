@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+pub use piron_api::{GuiMode, Notify, SendBehavior};
+
 /// Unknown fields are ignored, so settings another version saved don't stop the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -53,35 +55,6 @@ impl Default for Settings {
             chat_models: Vec::new(),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SendBehavior {
-    /// Keep the message editable until its own turn starts.
-    #[default]
-    Queue,
-    /// Hand it to pi after the current tool step.
-    Steer,
-}
-
-/// Who drives the browser and computer.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum GuiMode {
-    /// The chat's own model.
-    #[default]
-    Direct,
-    /// A child pi with its own model, which reports back to the chat.
-    Subagent,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Notify {
-    #[default]
-    Away,
-    Always,
 }
 
 impl Settings {

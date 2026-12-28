@@ -23,12 +23,10 @@ pub fn install(version: &str) -> Result<PathBuf> {
     let app = running_app()?;
     let parent = app.parent().context("the app has no folder")?;
     // Beside the app, so the swap is a rename on one volume.
-    let work = parent.join(format!(".piron-update-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&work)
+    let work = tempfile::tempdir_in(parent)
         .with_context(|| format!("Piron can't write to {}", parent.display()))?;
-    let result = unpack_and_swap(&app, &work, &base);
-    let _ = std::fs::remove_dir_all(&work);
-    result.map(|()| app)
+    unpack_and_swap(&app, work.path(), &base)?;
+    Ok(app)
 }
 
 pub fn relaunch(app: &Path) -> Result<()> {

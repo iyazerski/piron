@@ -175,16 +175,18 @@ impl Push {
 
     async fn deliver(&self, sub: &Subscription, payload: &Payload) -> Result<()> {
         let (ua_public, auth) = decode_keys(&sub.keys)?;
-        let body = web_push_native::encrypt(serde_json::to_vec(payload)?, &ua_public, &auth)?;
         let url = parse_endpoint(&sub.endpoint)?;
+        let request = web_push_native::WebPushBuilder::new(url.as_str().parse()?, ua_public, auth)
+            .with_valid_duration(Duration::from_secs(TTL_SECS))
+            .build(serde_json::to_vec(payload)?)?;
+        let (parts, body) = request.into_parts();
+        // VAPID's audience must include a non-default endpoint port.
         let auth = self.vapid_header(&url.origin().ascii_serialization())?;
         let mut response = self
             .http
             .post(url)
             .header("Authorization", auth)
-            .header("Content-Encoding", "aes128gcm")
-            .header("Content-Type", "application/octet-stream")
-            .header("TTL", TTL_SECS.to_string())
+            .headers(parts.headers)
             .header("Urgency", "high")
             .body(body)
             .send()

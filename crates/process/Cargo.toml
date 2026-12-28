@@ -19,4 +19,5 @@ which.workspace = true
 nix = { workspace = true, features = ["signal"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_Security"] }
+win32job.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_JobObjects"] }

@@ -1,3 +1,4 @@
+import { extensionConfig } from "./lib/config.ts";
 import { readFile } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -9,9 +10,9 @@ export default function (pi: ExtensionAPI) {
 }
 
 export function installContextWindow(pi: ExtensionAPI) {
-	const settings = process.env.PIRON_SETTINGS_PATH;
+	const { settingsPath: settings, contextWindowLimit } = extensionConfig();
 	const original = new WeakMap<Model, number>();
-	let limit = Number(process.env.PIRON_CONTEXT_WINDOW_LIMIT);
+	let limit = contextWindowLimit ?? 0;
 
 	// pi reuses model objects across selections. Keep each original window for when the override is cleared.
 	function setWindow(model: Model) {

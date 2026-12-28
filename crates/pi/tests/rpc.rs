@@ -14,7 +14,7 @@ async fn stop_can_terminate_a_suspended_pi_even_during_a_large_write() {
         cwd: dir.path().to_owned(),
         session: Session::None,
         extensions: Vec::new(),
-        env: Vec::new(),
+        extension_config: Default::default(),
         no_mcp: true,
     };
     let (pi, _events) = Pi::start(&options).unwrap();

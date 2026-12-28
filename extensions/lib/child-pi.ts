@@ -19,7 +19,7 @@ interface ChildOptions {
 	env?: NodeJS.ProcessEnv;
 	signal?: AbortSignal;
 	/** A stuck child keeps paying for tokens: stop it after this long. */
-	timeoutMs: number;
+	timeoutMs?: number;
 	onToolStart?: (tool: string) => void;
 }
 
@@ -44,7 +44,7 @@ export function resolveModel(ctx: ExtensionContext, requested: string): { id: st
 }
 
 export async function runPi(options: ChildOptions): Promise<ChildResult> {
-	const { signal, name } = options;
+	const { signal, name, timeoutMs = 20 * 60_000 } = options;
 	if (signal?.aborted) throw new Error(`${name} was aborted`);
 	const usage = emptyUsage();
 	let report = "";
@@ -93,13 +93,13 @@ export async function runPi(options: ChildOptions): Promise<ChildResult> {
 			}
 			if (parseError) reject(parseError);
 			else if (signal?.aborted) reject(new Error(`${name} was aborted`));
-			else if (timedOut) reject(new Error(`${name} timed out after ${options.timeoutMs / 60_000} minutes`));
+			else if (timedOut) reject(new Error(`${name} timed out after ${timeoutMs / 60_000} minutes`));
 			else resolve(code ?? 1);
 		};
 		const timer = setTimeout(() => {
 			timedOut = true;
 			stop();
-		}, options.timeoutMs);
+		}, timeoutMs);
 		signal?.addEventListener("abort", stop, { once: true });
 
 		const handle = (event: { type: string; [key: string]: unknown }): void => {

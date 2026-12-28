@@ -39,7 +39,7 @@ pub struct Options {
     pub cwd: PathBuf,
     pub session: Session,
     pub extensions: Vec<PathBuf>,
-    pub env: Vec<(String, String)>,
+    pub extension_config: Value,
     pub no_mcp: bool,
 }
 
@@ -50,7 +50,7 @@ impl Options {
             cwd: cwd.to_owned(),
             session: Session::None,
             extensions: Vec::new(),
-            env: Vec::new(),
+            extension_config: Default::default(),
             no_mcp: false,
         }
     }
@@ -208,7 +208,10 @@ impl Pi {
             command.arg("--extension").arg(extension);
         }
         command
-            .envs(options.env.iter().map(|(k, v)| (k, v)))
+            .env(
+                crate::EXTENSION_CONFIG,
+                options.extension_config.to_string(),
+            )
             .current_dir(&options.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -364,26 +364,19 @@ async fn chats_are_titled_as_soon_as_they_start() {
         ),
         (Some("faux/quick"), Notify::Always, false)
     );
-    let (_, env) = piron_engine::agent_tools::pi_options(dir.path(), &kept);
-    assert!(
-        env.iter()
-            .any(|(k, v)| k == "PIRON_BACKGROUND_JOBS" && v == "0")
-    );
-    assert!(
-        env.iter()
-            .any(|(k, v)| k == "PIRON_CHAT_MODELS" && v == "faux/quick")
-    );
-    assert!(
-        env.iter()
-            .any(|(k, v)| k == "PIRON_GUI_MODEL" && v == "faux/quick")
-    );
-    let direct = Settings {
+    let options = |settings: &Settings| {
+        piron_engine::agent_tools::pi_options(dir.path(), dir.path(), settings).1
+    };
+    let config = options(&kept);
+    assert_eq!(config["backgroundJobs"], false);
+    assert_eq!(config["chatModels"], json!(["faux/quick"]));
+    assert_eq!(config["subagent"]["model"], "faux/quick");
+    let direct = options(&Settings {
         gui_mode: GuiMode::Direct,
         ..kept
-    };
-    let (_, env) = piron_engine::agent_tools::pi_options(dir.path(), &direct);
-    assert!(env.iter().any(|(k, _)| k == "PIRON_GUI_TOOLS"));
-    assert!(!env.iter().any(|(k, _)| k == "PIRON_GUI_MODEL"));
+    });
+    assert!(direct["gui"]["browser"].is_string());
+    assert!(direct["subagent"].is_null());
     let old = tempfile::tempdir().unwrap();
     std::fs::write(
         Settings::path(old.path()),

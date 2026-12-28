@@ -1,5 +1,4 @@
 use std::io::ErrorKind;
-use std::num::NonZeroU32;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 #[cfg(windows)]
@@ -15,15 +14,6 @@ use tokio::time::Instant;
 use crate::{Options, Pi};
 
 const FRESH: Duration = Duration::from_mins(10);
-
-/// Chats and sidecars pass the same initial value to the context-window extension.
-/// An empty value clears any override inherited from the parent process.
-pub fn context_window_env(limit: Option<NonZeroU32>) -> (String, String) {
-    (
-        "PIRON_CONTEXT_WINDOW_LIMIT".to_owned(),
-        limit.map(|value| value.to_string()).unwrap_or_default(),
-    )
-}
 
 /// pi's thinking levels, in order (`getSupportedThinkingLevels` in pi-ai).
 pub(crate) const THINKING_LEVELS: [&str; 7] =

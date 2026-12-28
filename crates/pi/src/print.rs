@@ -23,7 +23,10 @@ pub async fn generate(
     command
         .arg("--extension")
         .arg(extensions.join("context-window.js"))
-        .envs([crate::models::context_window_env(context_window_limit)]);
+        .env(
+            crate::EXTENSION_CONFIG,
+            serde_json::json!({"contextWindowLimit": context_window_limit}).to_string(),
+        );
     // Load no tools or user extensions: the sidecar must not act on the supplied text.
     command
         .args(["--thinking", "low"])

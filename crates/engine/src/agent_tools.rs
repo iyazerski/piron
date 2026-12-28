@@ -184,64 +184,60 @@ async fn ensure_search_tool(tool: &SearchTool, bin_dir: &Path, target: &str) -> 
     Ok(())
 }
 
-pub fn pi_options(dir: &Path, settings: &Settings) -> (Vec<PathBuf>, Vec<(String, String)>) {
+pub fn pi_options(dir: &Path, state: &Path, settings: &Settings) -> (Vec<PathBuf>, Value) {
     // Job results must still reach the chat after the user disables new jobs.
     let mut extensions = vec![dir.join("chat.js")];
-    let mut env = vec![piron_pi::models::context_window_env(
-        settings.context_window_limit,
-    )];
-    if !settings.background_jobs {
-        env.push(("PIRON_BACKGROUND_JOBS".to_owned(), "0".to_owned()));
-    }
+    #[cfg(unix)]
+    let socket = state
+        .join(piron_api::ENGINE_SOCKET)
+        .to_string_lossy()
+        .into_owned();
+    #[cfg(windows)]
+    let socket = &*crate::server::PIPE;
+    let mut config = serde_json::json!({
+        "socket": socket,
+        "settingsPath": Settings::path(state).to_string_lossy(),
+        "contextWindowLimit": settings.context_window_limit,
+        "backgroundJobs": settings.background_jobs,
+    });
     if settings.codemode_only {
         extensions.push(dir.join("codemode-only.js"));
     }
     if settings.second_opinion {
         extensions.push(dir.join("second-opinion.js"));
-        if !settings.chat_models.is_empty() {
-            env.push((
-                "PIRON_CHAT_MODELS".to_owned(),
-                settings.chat_models.join(","),
-            ));
-        }
+        config["chatModels"] = serde_json::json!(settings.chat_models);
     }
-    let mut gui = Vec::new();
-    for (enabled, role, command, key) in [
-        (settings.browser_use, "browser", "browse", "PIRON_BROWSE"),
+
+    for (enabled, role, command) in [
+        (settings.browser_use, "browser", "browse"),
         (
             settings.computer_use && COMPUTER_USE,
             "computer",
             "cua-driver",
-            "PIRON_CUA_DRIVER",
         ),
     ] {
         if !enabled {
             continue;
         }
-        // The parent PATH predates installation. Both MCP modes need the exact
-        // executable we probed, not a similarly named program in the project.
-        if cfg!(windows) {
-            let Ok(path) = gui_program(command) else {
-                continue;
-            };
-            env.push((key.to_owned(), path.to_string_lossy().into_owned()));
-        }
-        gui.push(role);
+        // On Windows the parent PATH predates installation. Use the exact executable we probed.
+        #[cfg(windows)]
+        let Ok(path) = gui_program(command) else {
+            continue;
+        };
+        #[cfg(windows)]
+        let command = path.to_string_lossy();
+        config["gui"][role] = serde_json::json!(command);
     }
-    if !gui.is_empty() {
+    if !config["gui"].is_null() {
         extensions.push(dir.join("gui.js"));
-        env.push(("PIRON_GUI_TOOLS".to_owned(), gui.join(",")));
         if settings.gui_mode == GuiMode::Subagent {
-            env.push(("PIRON_GUI_MODE".to_owned(), "subagent".to_owned()));
-            if let Some(model) = &settings.gui_model {
-                env.push(("PIRON_GUI_MODEL".to_owned(), model.clone()));
-            }
-            if let Some(thinking) = &settings.gui_thinking {
-                env.push(("PIRON_GUI_THINKING".to_owned(), thinking.clone()));
-            }
+            config["subagent"] = serde_json::json!({
+                "model": settings.gui_model,
+                "thinking": settings.gui_thinking,
+            });
         }
     }
-    (extensions, env)
+    (extensions, config)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

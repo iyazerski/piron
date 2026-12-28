@@ -136,27 +136,17 @@ impl Engine {
         if !cwd.is_dir() {
             bail!("this chat's folder, {}, no longer exists", cwd.display());
         }
-        let (extensions, mut env) =
-            agent_tools::pi_options(&self.0.config.extensions, &self.settings());
-        let state = &self.0.config.state_dir;
-        #[cfg(unix)]
-        let socket = state
-            .join(piron_api::ENGINE_SOCKET)
-            .to_string_lossy()
-            .into_owned();
-        #[cfg(windows)]
-        let socket = crate::server::PIPE.to_string();
-        env.push(("PIRON_ENGINE_SOCKET".to_owned(), socket));
-        env.push((
-            "PIRON_SETTINGS_PATH".to_owned(),
-            state.join("settings.json").to_string_lossy().into_owned(),
-        ));
+        let (extensions, extension_config) = agent_tools::pi_options(
+            &self.0.config.extensions,
+            &self.0.config.state_dir,
+            &self.settings(),
+        );
         let options = Options {
             program: self.0.config.pi.clone(),
             cwd,
             session,
             extensions,
-            env,
+            extension_config,
             no_mcp: false,
         };
         let sources = self.0.catalog.sources()?;

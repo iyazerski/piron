@@ -3,28 +3,18 @@ import { createServer } from "node:net";
 import { fauxAssistantMessage as reply, fauxProvider, fauxToolCall, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import chat from "../chat.ts";
 import codemodeOnly from "../codemode-only.ts";
-import { withTestSession } from "./helpers.ts";
+import { setConfig, withTestSession } from "./helpers.ts";
 
 async function withJobs(run: (socket: string) => Promise<void>) {
-	const previousSocket = process.env.PIRON_ENGINE_SOCKET;
-	const previousEnabled = process.env.PIRON_BACKGROUND_JOBS;
 	const socket = "/tmp/piron-" + crypto.randomUUID() + ".sock";
-	process.env.PIRON_ENGINE_SOCKET = socket;
-	delete process.env.PIRON_BACKGROUND_JOBS;
-	try {
-		await run(socket);
-	} finally {
-		if (previousSocket === undefined) delete process.env.PIRON_ENGINE_SOCKET;
-		else process.env.PIRON_ENGINE_SOCKET = previousSocket;
-		if (previousEnabled === undefined) delete process.env.PIRON_BACKGROUND_JOBS;
-		else process.env.PIRON_BACKGROUND_JOBS = previousEnabled;
-	}
+	setConfig({ socket, backgroundJobs: true });
+	await run(socket);
 }
 
 test("job continuations use the current chat's tools, even when jobs have since been disabled", async () => {
-	await withJobs(async () => {
+	await withJobs(async (socket) => {
 		for (const mode of ["direct", "codemode", "disabled"]) {
-			if (mode === "disabled") process.env.PIRON_BACKGROUND_JOBS = "0";
+			if (mode === "disabled") setConfig({ socket, backgroundJobs: false });
 			const faux = fauxProvider();
 			const extensions = mode === "direct" ? [chat] : [chat, codemodeOnly];
 			await withTestSession([...extensions, (pi) => pi.registerProvider(faux.provider)], async (session) => {

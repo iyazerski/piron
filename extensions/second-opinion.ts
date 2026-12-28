@@ -1,3 +1,4 @@
+import { extensionConfig } from "./lib/config.ts";
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -5,7 +6,6 @@ import { resolveModel, runPi, THINKING_LEVELS, type Thinking } from "./lib/child
 
 // Without extensions the child pi has no second_opinion tool, so reviews can't recurse.
 
-const TIMEOUT_MS = 20 * 60_000;
 const DEFAULT_THINKING: Thinking = "high";
 // Bounds the description for providers like OpenRouter that offer hundreds of models.
 const MAX_LISTED = 40;
@@ -37,7 +37,7 @@ const params = Type.Object({
 
 /** Reviewers think through the work, so only reasoning models, limited to the chat picker's models when the user chose some. */
 function reviewers(ctx: ExtensionContext): string[] {
-	const picked = process.env.PIRON_CHAT_MODELS?.split(",").filter(Boolean) ?? [];
+	const picked = extensionConfig().chatModels ?? [];
 	return ctx.modelRegistry.getAvailable()
 		.filter((model) => model.reasoning)
 		.map((model) => `${model.provider}/${model.id}`)
@@ -92,7 +92,6 @@ export default function (pi: ExtensionAPI) {
 					input: request,
 					cwd: ctx.cwd,
 					signal,
-					timeoutMs: TIMEOUT_MS,
 				});
 				return {
 					content: [{ type: "text", text: `Reviewer: ${model} (${thinking})\n\n${result.text}` }],

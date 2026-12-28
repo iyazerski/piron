@@ -1,3 +1,4 @@
+import { type ExtensionConfig, extensionConfig, subagentEnv } from "./lib/config.ts";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,16 +9,12 @@ import { resolveModel, runPi, THINKING_LEVELS } from "./lib/child-pi.ts";
 import { GuiArtifacts } from "./lib/gui-artifacts.ts";
 
 /**
- * Browser and computer use in one of two modes, set by PIRON_GUI_MODE:
+ * Browser and computer use in one of two modes:
  * - direct (default): the chat's pi connects to browse and cua-driver, and its own model drives them.
  * - subagent: child pi processes run them, so screenshots and DOM/a11y snapshots stay out of the main
  *   context. Codemode fits cua-driver there; browse is cheaper with direct tools.
  */
 
-const ROLE_ENV = "PI_GUI_SUBAGENT";
-const MODEL = process.env.PIRON_GUI_MODEL || undefined;
-const THINKING = THINKING_LEVELS.find((level) => level === process.env.PIRON_GUI_THINKING) ?? "medium";
-const TIMEOUT_MS = 20 * 60_000;
 const SESSION_DIR = path.join(getAgentDir(), "gui-subagent-sessions");
 const SERVER_WAIT_MS = 15_000;
 
@@ -44,12 +41,11 @@ interface Role {
 	serverExposure: "codemode" | "direct";
 }
 
-const ROLES: Record<string, Role> = {
+const ROLES: Record<string, Omit<Role, "command">> = {
 	computer: {
 		tool: "computer_use",
 		label: "Computer Use",
 		server: "cua-driver",
-		command: process.env.PIRON_CUA_DRIVER || "cua-driver",
 		description: [
 			`Delegate ${desktop} app, window, menu, and dialog tasks to a cua-driver subagent on the user's desktop.`,
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
@@ -69,7 +65,6 @@ ${REPORT_FORMAT}`,
 		tool: "browser_use",
 		label: "Browser Use",
 		server: "browse",
-		command: process.env.PIRON_BROWSE || "browse",
 		description: [
 			"Delegate interactive Chrome tasks, including forms, console/network inspection, and debugging, to a browse subagent in the user's running Chrome.",
 			"Returns Status (done, failed, needs_input), Result, Evidence, and Notes; check Status and Evidence before relying on results. State persists between calls.",
@@ -139,7 +134,9 @@ Call ${role.server} tools only in \`codemode\`: \`tools.${prefix}<name>(args)\`.
 	});
 }
 
-function setUpDelegation(pi: ExtensionAPI, roles: Record<string, Role>, extensionPath: string): void {
+function setUpDelegation(pi: ExtensionAPI, roles: Record<string, Role>, defaults: NonNullable<ExtensionConfig["subagent"]>): void {
+	const extensionPath = fileURLToPath(import.meta.url);
+	const fallback = THINKING_LEVELS.find((level) => level === defaults.thinking) ?? "medium";
 	for (const [roleName, role] of Object.entries(roles)) {
 		pi.registerTool({
 			name: role.tool,
@@ -152,9 +149,9 @@ function setUpDelegation(pi: ExtensionAPI, roles: Record<string, Role>, extensio
 
 			async execute(_toolCallId, { task, files, model: requestedModel, thinking }, signal, onUpdate, ctx) {
 				const sessionId = `${ctx.sessionManager.getSessionId()}-${roleName}`;
-				const requested = requestedModel ?? MODEL;
+				const requested = requestedModel ?? defaults.model;
 				const model = requested ? guiModel(ctx, requested) : undefined;
-				const level = THINKING_LEVELS.find((candidate) => candidate === thinking) ?? THINKING;
+				const level = THINKING_LEVELS.find((candidate) => candidate === thinking) ?? fallback;
 				const prefix = toolPrefix(role.server);
 				const args = [
 					"--session-dir",
@@ -188,9 +185,8 @@ function setUpDelegation(pi: ExtensionAPI, roles: Record<string, Role>, extensio
 						args,
 						input: `${artifacts.instructions()}\n\nTask:\n${task}`,
 						cwd: ctx.cwd,
-						env: { ...process.env, [ROLE_ENV]: roleName },
+						env: subagentEnv(roleName),
 						signal,
-						timeoutMs: TIMEOUT_MS,
 						onToolStart: (tool) => {
 							steps += 1;
 							const name = tool.startsWith(prefix) ? tool.slice(prefix.length) : tool;
@@ -264,16 +260,19 @@ function addGuidance(event: BeforeAgentStartEvent, lines: string[]): void {
 }
 
 export default function (pi: ExtensionAPI) {
-	const roleName = process.env[ROLE_ENV];
+	const { gui, subagent, role: roleName } = extensionConfig();
+	const roles: Record<string, Role> = {};
+	for (const [name, role] of Object.entries(ROLES)) {
+		const command = gui?.[name];
+		if (command) roles[name] = { ...role, command };
+	}
 	if (roleName) {
-		const role = ROLES[roleName];
-		if (!role) throw new Error(`Unknown ${ROLE_ENV}: ${roleName}`);
+		const role = roles[roleName];
+		if (!role) throw new Error(`Unknown GUI role: ${roleName}`);
 		setUpSubagent(pi, role);
 		return;
 	}
-	const enabled = process.env.PIRON_GUI_TOOLS?.split(",");
-	const roles = Object.fromEntries(Object.entries(ROLES).filter(([name]) => !enabled || enabled.includes(name)));
 	if (Object.keys(roles).length === 0) return;
-	if (process.env.PIRON_GUI_MODE === "subagent") setUpDelegation(pi, roles, fileURLToPath(import.meta.url));
+	if (subagent) setUpDelegation(pi, roles, subagent);
 	else setUpDirect(pi, roles);
 }

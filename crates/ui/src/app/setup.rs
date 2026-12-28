@@ -447,7 +447,7 @@ impl State {
         self.setup.tour = None;
         self.setup.dismissed = true;
         if self.prefs.borrow().needs_onboarding() {
-            self.prefs.borrow_mut().onboarding_done = Some(true);
+            self.prefs.borrow_mut().onboarding_done = true;
             self.save_prefs();
         }
         if self.engine_up {

@@ -36,7 +36,7 @@ pub struct Prefs {
     pub available_release: Option<String>,
     pub dismissed_release: Option<String>,
     pub last_version: Option<String>,
-    pub onboarding_done: Option<bool>,
+    pub onboarding_done: bool,
     #[cfg(windows)]
     pub environment: Option<Environment>,
     #[cfg(windows)]
@@ -69,7 +69,7 @@ impl Default for Prefs {
             available_release: None,
             dismissed_release: None,
             last_version: None,
-            onboarding_done: None,
+            onboarding_done: false,
             #[cfg(windows)]
             environment: None,
             #[cfg(windows)]
@@ -176,67 +176,32 @@ impl From<Option<String>> for ProjectPick {
 }
 
 impl Prefs {
-    pub fn load(path: &Path) -> (Self, bool) {
-        match piron_json_file::load::<Prefs>(path) {
-            Ok(Some(prefs)) => (prefs, true),
-            Ok(None) => (Self::default(), false),
+    pub fn load(path: &Path) -> Self {
+        match piron_json_file::load(path) {
+            Ok(prefs) => prefs.unwrap_or_default(),
             Err(e) => {
                 eprintln!("{e:#}");
-                (Self::default(), false)
+                Self::default()
             }
         }
     }
 
-    #[cfg(windows)]
-    pub fn migrate_environment(&mut self, existed: bool, native_index: bool) -> bool {
-        if !existed || self.environment.is_some() {
-            return false;
-        }
-        // Older versions ran only in WSL, except for native preview builds.
-        if native_index {
-            self.environment = Some(Environment::Windows);
-        } else if self.managed_wsl.is_some()
-            || self.wsl_distribution.is_some()
-            || !self.needs_onboarding()
-        {
-            self.environment = Some(Environment::Wsl);
-        }
-        self.environment.is_some()
-    }
-
-    pub fn note_launch_version(&mut self, current: &str, existed: bool) -> bool {
+    pub fn note_launch_version(&mut self, current: &str) -> bool {
         self.available_release
             .take_if(|v| cfg!(windows) || !crate::update::newer(v, current).unwrap_or(false));
 
-        match self.last_version.as_deref() {
-            Some(previous) => {
-                if crate::update::newer(current, previous).unwrap_or(false) {
-                    self.last_version = Some(current.to_owned());
-                    true
-                } else {
-                    false
-                }
-            }
-            None => {
-                self.last_version = Some(current.to_owned());
-                // Existing prefs from before `last_version` existed: treat a release build
-                // newer than the workspace version as an update.
-                existed && crate::update::newer(current, env!("CARGO_PKG_VERSION")).unwrap_or(false)
-            }
+        let updated = self
+            .last_version
+            .as_deref()
+            .is_some_and(|previous| crate::update::newer(current, previous).unwrap_or(false));
+        if updated || self.last_version.is_none() {
+            self.last_version = Some(current.to_owned());
         }
-    }
-
-    pub fn note_onboarding_default(&mut self, existed: bool) -> bool {
-        if self.onboarding_done.is_some() {
-            return false;
-        }
-        // Save false on first launch so an interrupted setup isn't mistaken for a legacy install.
-        self.onboarding_done = Some(existed);
-        true
+        updated
     }
 
     pub fn needs_onboarding(&self) -> bool {
-        self.onboarding_done != Some(true)
+        !self.onboarding_done
     }
 
     pub fn seen_rev(&self) -> u64 {
@@ -302,64 +267,31 @@ impl Prefs {
 mod tests {
     use super::Prefs;
 
-    #[cfg(windows)]
-    #[test]
-    fn preserve_existing_windows_environments_without_assuming_a_fresh_install_uses_wsl() {
-        use super::Environment::{Windows, Wsl};
-        let mut fresh = Prefs::default();
-        fresh.note_onboarding_default(false);
-        assert!(!fresh.migrate_environment(true, false));
-        assert_eq!(fresh.environment, None);
-
-        let mut old: Prefs = serde_json::from_str(r#"{"managed_wsl":"Ubuntu"}"#).unwrap();
-        assert!(old.migrate_environment(true, false));
-        assert_eq!(old.environment, Some(Wsl));
-        old.environment = Some(Windows);
-        let mut saved: Prefs = serde_json::from_value(serde_json::to_value(old).unwrap()).unwrap();
-        assert!(!saved.migrate_environment(true, false));
-        assert_eq!(saved.environment, Some(Windows));
-        assert_eq!(saved.managed_wsl.as_deref(), Some("Ubuntu"));
-
-        let mut preview = Prefs::default();
-        assert!(preview.migrate_environment(true, true));
-        assert_eq!(preview.environment, Some(Windows));
-    }
-
     #[test]
     fn note_launch_version_announces_only_upgrades() {
         let mut fresh = Prefs::default();
-        assert!(!fresh.note_launch_version("0.2.19", false));
+        assert!(!fresh.note_launch_version("0.2.19"));
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.19"));
         fresh.available_release = Some("0.2.20".into());
-        assert!(!fresh.note_launch_version("0.2.19", true));
+        assert!(!fresh.note_launch_version("0.2.19"));
         assert_eq!(
             fresh.available_release.as_deref(),
             (!cfg!(windows)).then_some("0.2.20")
         );
-        assert!(fresh.note_launch_version("0.2.20", true));
+        assert!(fresh.note_launch_version("0.2.20"));
         assert!(fresh.available_release.is_none());
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.20"));
-        assert!(!fresh.note_launch_version("0.2.0", true));
+        assert!(!fresh.note_launch_version("0.2.0"));
         assert_eq!(fresh.last_version.as_deref(), Some("0.2.20"));
-
-        let mut legacy = Prefs::default();
-        assert!(legacy.note_launch_version("0.2.19", true));
-        assert_eq!(legacy.last_version.as_deref(), Some("0.2.19"));
     }
 
     #[test]
     fn onboarding_survives_relaunch_until_finished_or_skipped() {
-        let mut fresh = Prefs::default();
-        assert!(fresh.note_onboarding_default(false));
+        let fresh = Prefs::default();
         assert!(fresh.needs_onboarding());
 
         let saved = serde_json::to_vec(&fresh).unwrap();
-        let mut reopened: Prefs = serde_json::from_slice(&saved).unwrap();
-        assert!(!reopened.note_onboarding_default(true));
+        let reopened: Prefs = serde_json::from_slice(&saved).unwrap();
         assert!(reopened.needs_onboarding());
-
-        let mut legacy: Prefs = serde_json::from_str("{}").unwrap();
-        assert!(legacy.note_onboarding_default(true));
-        assert!(!legacy.needs_onboarding());
     }
 }

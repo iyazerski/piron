@@ -7,7 +7,7 @@ use axum::extract::ws::{Message, WebSocket};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use futures_util::StreamExt;
-use piron_relay_proto::{PROTOCOL, PairStart, Paired};
+use piron_relay_proto::{PROTOCOL, PairStart, Paired, WRITE_TIMEOUT};
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -19,7 +19,6 @@ use crate::store::Machine;
 pub const CODE_TTL: Duration = Duration::from_secs(600);
 const MAX_CODES: usize = 32;
 const START_TIMEOUT: Duration = Duration::from_secs(10);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(25);
 const MAX_NAME: usize = 60;
 

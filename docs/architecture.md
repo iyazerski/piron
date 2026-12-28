@@ -87,7 +87,7 @@ Titles come from the sidecar model through `pi -p` with no session, tools, user 
 
 ### Agent tools
 
-Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and the GUI mode, GUI model and chat model selections through environment variables. Tool settings take effect when pi next starts. The context window is refreshed before prompts, between tool steps, and before background job continuations.
+Piron's pi extensions live in `extensions/` and ship as one JS file each in `Contents/Resources/pi`. The engine passes the ones turned on in Settings to each chat's pi with `--extension`, and replaces `PIRON_EXTENSION_CONFIG` with a single JSON snapshot on every launch. The login shell cannot override `PIRON_*` launch settings. Tool settings take effect when pi next starts. The context window is refreshed before prompts, between tool steps, and before background job continuations.
 
 - Piron's extensions stay out of pi's own setup, so a terminal pi doesn't load them. Settings that are pi's own, such as sign-in or which skills load, change pi's setup as pi's terminal UI would, so a terminal pi sees them too.
 - Codemode only filters tool declarations in provider requests, not pi’s active tools. Nested calls still go through pi’s hooks. Pi passes `tool_call` a copy of the arguments, keeping Piron’s helpers out of saved scripts.

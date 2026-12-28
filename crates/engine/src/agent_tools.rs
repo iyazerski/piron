@@ -452,11 +452,8 @@ async fn try_set_up(tool: AgentTool, ctx: &Installation) -> Result<Setup> {
     if gui_program(command).is_err() {
         #[cfg(windows)]
         let mut installer = {
-            let mut cmd = piron_process::windows::powershell(include_str!(
-                "../../../scripts/windows-gui-install.ps1"
-            ))?;
-            cmd.env("PIRON_GUI_INSTALL", command);
-            cmd
+            const INSTALL: &str = include_str!("../../../scripts/windows-gui-install.ps1");
+            piron_process::windows::powershell(&format!("& {{ {INSTALL} }} '{command}'"))?
         };
         #[cfg(unix)]
         let mut installer = {

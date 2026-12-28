@@ -13,6 +13,14 @@ use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
 
+/// An explicit development root keeps Piron separate from the installed app.
+pub fn state_dir_override() -> Option<PathBuf> {
+    std::env::var_os("PIRON_DIR").map(PathBuf::from)
+}
+
+#[cfg(unix)]
+pub const LOGIN_SHELL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Sets the environment apart from whatever the shell's startup files print.
 #[cfg(unix)]
 const ENV_MARK: &str = "_PIRON_ENV_";

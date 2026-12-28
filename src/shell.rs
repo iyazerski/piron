@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+use piron_process::LOGIN_SHELL_TIMEOUT;
 const SKIP: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 /// Add the login shell's environment to the engine's from now on, or keep
@@ -90,7 +90,10 @@ fn login_env() -> Result<Vec<(OsString, OsString)>> {
         drop(child.wait());
     })?;
     let mut vars = piron_process::parse_login_env(&out).unwrap_or_default();
-    vars.retain(|(name, _)| !SKIP.iter().any(|skip| name == skip));
+    // Shell startup files must not change the launcher's choice of Piron instance.
+    vars.retain(|(name, _)| {
+        !name.as_encoded_bytes().starts_with(b"PIRON_") && !SKIP.iter().any(|skip| name == skip)
+    });
     if !vars.iter().any(|(name, _)| name == "PATH") {
         bail!("{} printed no environment", shell.display());
     }
@@ -103,7 +106,7 @@ fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
     // thread can still be alive when `adopt_login_env` calls `set_var`.
     let mut out = Vec::new();
     let mut chunk = [0u8; 8192];
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + LOGIN_SHELL_TIMEOUT;
     let remaining = || {
         deadline
             .checked_duration_since(Instant::now())
@@ -111,7 +114,7 @@ fn read_shell(child: &mut Child, shell: &Path) -> Result<Vec<u8>> {
                 format!(
                     "{} didn't answer in {}s",
                     shell.display(),
-                    TIMEOUT.as_secs()
+                    LOGIN_SHELL_TIMEOUT.as_secs()
                 )
             })
     };

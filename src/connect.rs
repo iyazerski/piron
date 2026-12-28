@@ -65,7 +65,7 @@ async fn relay(state_dir: &Path) -> Result<()> {
 }
 
 fn outdated_engine_pid(state_dir: &Path) -> Option<Pid> {
-    let contents = std::fs::read_to_string(state_dir.join("engine.lock")).ok()?;
+    let contents = std::fs::read_to_string(state_dir.join(crate::engine::LOCK_FILE)).ok()?;
     let (pid, version) = parse_engine_lock(&contents)?;
     if version == piron_engine::VERSION {
         return None;

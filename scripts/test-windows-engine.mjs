@@ -95,8 +95,8 @@ try {
             }
         `;
         for (const tool of ["browse", "cua-driver"]) {
-            const install = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", fake + script], {
-                cwd: tools, env: { ...process.env, PIRON_GUI_INSTALL: tool }, encoding: "utf8",
+            const install = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", fake + `& { ${script} } '${tool}'`], {
+                cwd: tools, encoding: "utf8",
             });
             assert.equal(install.status, 0, install.stderr);
         }

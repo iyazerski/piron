@@ -121,22 +121,8 @@ fn click_label(ui: &mut Runtime<State>, label: &str) {
 
 fn test_settings() -> crate::data::Settings {
     crate::data::Settings {
-        context_window_limit: Some(300_000),
-        sidecar_model: None,
-        notify: crate::data::Notify::Away,
-        dictation: false,
-        open_at_login: false,
-        expand_tools: true,
-        send_behavior: crate::data::SendBehavior::Queue,
-        codemode_only: true,
-        background_jobs: true,
         second_opinion: false,
-        browser_use: false,
-        computer_use: false,
-        gui_mode: crate::data::GuiMode::Direct,
-        gui_model: None,
-        gui_thinking: None,
-        chat_models: vec![],
+        ..Default::default()
     }
 }
 

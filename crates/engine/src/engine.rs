@@ -269,7 +269,7 @@ impl Engine {
             quota_revision: 0,
             stopping: false,
         };
-        let settings = Settings::load(&config.state_dir)?;
+        let settings = crate::settings::load(&config.state_dir)?;
         if let Err(e) = login::apply(&config.home, config.app.as_deref(), settings.open_at_login) {
             eprintln!("login item: {e:#}");
         }

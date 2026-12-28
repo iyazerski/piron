@@ -320,7 +320,7 @@ pub async fn call(engine: &Engine, tool: Tool, args: Value) -> Result<Value> {
         Tool::CheckAgentToolUpdate => {
             let args: CheckAgentToolUpdateArgs = parse(args)?;
             let ctx = engine.agent_tool_context();
-            ok(args.tool.check_update(&ctx, args.force).await)
+            ok(agent_tools::check_update(args.tool, &ctx, args.force).await)
         }
         Tool::UpdateAgentTool => {
             let args: AgentToolArgs = parse(args)?;

@@ -10,10 +10,10 @@ use semver::Version;
 use serde::de::DeserializeOwned;
 
 pub use piron_api::{
-    Setup, ToolErrors, ToolStatus as Status, ToolUpdateCheck as UpdateCheck,
+    AgentTool, Setup, ToolStatus as Status, ToolStatuses, ToolUpdateCheck as UpdateCheck,
     ToolUpdateOutcome as UpdateOutcome,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::process::Command;
 
@@ -196,7 +196,7 @@ pub fn pi_options(dir: &Path, state: &Path, settings: &Settings) -> (Vec<PathBuf
     let socket = &*crate::server::PIPE;
     let mut config = serde_json::json!({
         "socket": socket,
-        "settingsPath": Settings::path(state).to_string_lossy(),
+        "settingsPath": crate::settings::path(state).to_string_lossy(),
         "contextWindowLimit": settings.context_window_limit,
         "backgroundJobs": settings.background_jobs,
     });
@@ -240,28 +240,6 @@ pub fn pi_options(dir: &Path, state: &Path, settings: &Settings) -> (Vec<PathBuf
     (extensions, config)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AgentTool {
-    Web,
-    Browser,
-    Computer,
-}
-
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolStatuses {
-    pub browser_pairing_code: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub web: Option<Status>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub browser: Option<Status>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub computer: Option<Status>,
-    #[serde(skip_serializing_if = "ToolErrors::is_empty")]
-    pub errors: ToolErrors,
-}
-
 /// Check every agent tool independently so one failing probe doesn't hide the others.
 pub async fn statuses(ctx: &Installation) -> ToolStatuses {
     let mut out = ToolStatuses {
@@ -269,9 +247,9 @@ pub async fn statuses(ctx: &Installation) -> ToolStatuses {
         ..ToolStatuses::default()
     };
     let (web, browser, computer) = tokio::join!(
-        AgentTool::Web.status(ctx),
-        AgentTool::Browser.status(ctx),
-        AgentTool::Computer.status(ctx),
+        status(AgentTool::Web, ctx),
+        status(AgentTool::Browser, ctx),
+        status(AgentTool::Computer, ctx),
     );
 
     fn split(result: Result<Status>) -> (Option<Status>, Option<String>) {
@@ -402,260 +380,256 @@ fn gui_program(command: &str) -> Result<PathBuf> {
     }
 }
 
-impl AgentTool {
-    pub async fn status(self, ctx: &Installation) -> Result<Status> {
-        match self {
-            Self::Web => Ok(web_status(&ctx.agent_dir)),
-            Self::Browser => {
-                let Ok(program) = gui_program("browse") else {
-                    return Ok(Status::Missing);
-                };
-                let paired = run_for(
-                    Command::new(program).args(["pair", "--list"]),
-                    PROBE_TIMEOUT,
-                )
-                .await
-                .context("browse couldn't list its paired browsers")?;
-                Ok(if paired.starts_with("No paired browsers") {
-                    Status::Unpaired
-                } else {
-                    Status::Ready
-                })
-            }
-            Self::Computer => {
-                let Ok(program) = gui_program("cua-driver") else {
-                    return Ok(Status::Missing);
-                };
-                if cfg!(windows) {
-                    run_for(Command::new(program).arg("--version"), PROBE_TIMEOUT)
-                        .await
-                        .context("cua-driver couldn't start")?;
-                    return Ok(Status::Ready);
-                }
-                let output = run_for(
-                    Command::new(program).args(["permissions", "status", "--json"]),
-                    PROBE_TIMEOUT,
-                )
-                .await
-                .context("cua-driver couldn't check its permissions")?;
-                parse_cua_permissions(&output)
-            }
-        }
-    }
-
-    pub async fn set_up(self, ctx: &Installation) -> Setup {
-        match self.try_set_up(ctx).await {
-            Ok(setup) => setup,
-            Err(e) => {
-                let (error, log) = failure_parts(e);
-                Setup::Failed { error, log }
-            }
-        }
-    }
-
-    async fn try_set_up(self, ctx: &Installation) -> Result<Setup> {
-        let command = match self {
-            Self::Web => {
-                let mut status = web_status(&ctx.agent_dir);
-                if status == Status::Missing {
-                    run(&mut ctx.install(WEB_ACCESS_SOURCE)?)
-                        .await
-                        .context("pi install npm:pi-web-access failed")?;
-                    status = web_status(&ctx.agent_dir);
-                }
-                if status == Status::Missing {
-                    bail!(
-                        "pi-web-access finished installing, but it wasn't found in pi's settings."
-                    );
-                }
-                return Ok(Setup::Done(status));
-            }
-            Self::Browser => "browse",
-            Self::Computer if COMPUTER_USE => "cua-driver",
-            Self::Computer => bail!("Computer use requires macOS or native Windows"),
-        };
-        if gui_program(command).is_err() {
-            #[cfg(windows)]
-            let mut installer = {
-                let mut cmd = piron_process::windows::powershell(include_str!(
-                    "../../../scripts/windows-gui-install.ps1"
-                ))?;
-                cmd.env("PIRON_GUI_INSTALL", command);
-                cmd
+pub async fn status(tool: AgentTool, ctx: &Installation) -> Result<Status> {
+    match tool {
+        AgentTool::Web => Ok(web_status(&ctx.agent_dir)),
+        AgentTool::Browser => {
+            let Ok(program) = gui_program("browse") else {
+                return Ok(Status::Missing);
             };
-            #[cfg(unix)]
-            let mut installer = {
-                let mut cmd = Command::new("/bin/bash");
-                cmd.args(["-c", if self == Self::Browser {
+            let paired = run_for(
+                Command::new(program).args(["pair", "--list"]),
+                PROBE_TIMEOUT,
+            )
+            .await
+            .context("browse couldn't list its paired browsers")?;
+            Ok(if paired.starts_with("No paired browsers") {
+                Status::Unpaired
+            } else {
+                Status::Ready
+            })
+        }
+        AgentTool::Computer => {
+            let Ok(program) = gui_program("cua-driver") else {
+                return Ok(Status::Missing);
+            };
+            if cfg!(windows) {
+                run_for(Command::new(program).arg("--version"), PROBE_TIMEOUT)
+                    .await
+                    .context("cua-driver couldn't start")?;
+                return Ok(Status::Ready);
+            }
+            let output = run_for(
+                Command::new(program).args(["permissions", "status", "--json"]),
+                PROBE_TIMEOUT,
+            )
+            .await
+            .context("cua-driver couldn't check its permissions")?;
+            parse_cua_permissions(&output)
+        }
+    }
+}
+
+pub async fn set_up(tool: AgentTool, ctx: &Installation) -> Setup {
+    match try_set_up(tool, ctx).await {
+        Ok(setup) => setup,
+        Err(e) => {
+            let (error, log) = failure_parts(e);
+            Setup::Failed { error, log }
+        }
+    }
+}
+
+async fn try_set_up(tool: AgentTool, ctx: &Installation) -> Result<Setup> {
+    let command = match tool {
+        AgentTool::Web => {
+            let mut status = web_status(&ctx.agent_dir);
+            if status == Status::Missing {
+                run(&mut ctx.install(WEB_ACCESS_SOURCE)?)
+                    .await
+                    .context("pi install npm:pi-web-access failed")?;
+                status = web_status(&ctx.agent_dir);
+            }
+            if status == Status::Missing {
+                bail!("pi-web-access finished installing, but it wasn't found in pi's settings.");
+            }
+            return Ok(Setup::Done(status));
+        }
+        AgentTool::Browser => "browse",
+        AgentTool::Computer if COMPUTER_USE => "cua-driver",
+        AgentTool::Computer => bail!("Computer use requires macOS or native Windows"),
+    };
+    if gui_program(command).is_err() {
+        #[cfg(windows)]
+        let mut installer = {
+            let mut cmd = piron_process::windows::powershell(include_str!(
+                "../../../scripts/windows-gui-install.ps1"
+            ))?;
+            cmd.env("PIRON_GUI_INSTALL", command);
+            cmd
+        };
+        #[cfg(unix)]
+        let mut installer = {
+            let mut cmd = Command::new("/bin/bash");
+            cmd.args(["-c", if tool == AgentTool::Browser {
                     "curl -fsSL https://opencode.ai/browse/install | bash -s -- --agent none --no-wait --no-open"
                 } else {
                     "curl -fsSL https://cua.ai/driver/install.sh | bash"
                 }]);
-                cmd
-            };
-            run(&mut installer)
-                .await
-                .with_context(|| format!("{command}'s installer failed"))?;
-        }
-        let Ok(program) = gui_program(command) else {
-            bail!(
-                "{command} installed, but it isn't on PATH. Add its folder to PATH, then restart Piron."
-            );
+            cmd
         };
-        let status = match self.status(ctx).await? {
-            Status::NeedsPermissions => {
-                run(Command::new(program).args(["permissions", "grant"]))
-                    .await
-                    .context("cua-driver couldn't ask for Accessibility and Screen Recording")?;
-                self.status(ctx).await?
-            }
-            // In WSL, the browser runs on Windows, where browse can't find or open it. Its
-            // extension still reaches the relay inside WSL, which forwards localhost.
-            Status::Unpaired if BROWSER_PAIRING_CODE => {
-                let output =
-                    match run(Command::new(program).args(["pair", "--wait-seconds", "0"])).await {
-                        Ok(stdout) => stdout,
-                        // With no time to wait, it can't confirm the pairing, so it exits with 1.
-                        Err(e) => e.downcast::<CommandFailed>()?.log,
-                    };
-                let code = output
-                    .lines()
-                    .find_map(|line| line.strip_prefix("Pairing code: "));
-                return Ok(match code {
-                    Some(code) => Setup::Pair {
-                        code: code.trim().to_owned(),
-                        url: BROWSE_STORE.to_owned(),
-                    },
-                    None => Setup::Failed {
-                        error: "browse didn't print a pairing code".to_owned(),
-                        log: Some(output),
-                    },
-                });
-            }
-            Status::Unpaired => {
-                let paired = run(Command::new(program).args([
-                    "install",
-                    "--agent",
-                    "none",
-                    "--no-modify-path",
-                    "--wait-seconds",
-                    "180",
-                ]))
-                .await;
-                let status = self.status(ctx).await?;
-                if status == Status::Unpaired {
-                    paired.context(
+        run(&mut installer)
+            .await
+            .with_context(|| format!("{command}'s installer failed"))?;
+    }
+    let Ok(program) = gui_program(command) else {
+        bail!(
+            "{command} installed, but it isn't on PATH. Add its folder to PATH, then restart Piron."
+        );
+    };
+    let status = match status(tool, ctx).await? {
+        Status::NeedsPermissions => {
+            run(Command::new(program).args(["permissions", "grant"]))
+                .await
+                .context("cua-driver couldn't ask for Accessibility and Screen Recording")?;
+            status(tool, ctx).await?
+        }
+        // In WSL, the browser runs on Windows, where browse can't find or open it. Its
+        // extension still reaches the relay inside WSL, which forwards localhost.
+        Status::Unpaired if BROWSER_PAIRING_CODE => {
+            let output =
+                match run(Command::new(program).args(["pair", "--wait-seconds", "0"])).await {
+                    Ok(stdout) => stdout,
+                    // With no time to wait, it can't confirm the pairing, so it exits with 1.
+                    Err(e) => e.downcast::<CommandFailed>()?.log,
+                };
+            let code = output
+                .lines()
+                .find_map(|line| line.strip_prefix("Pairing code: "));
+            return Ok(match code {
+                Some(code) => Setup::Pair {
+                    code: code.trim().to_owned(),
+                    url: BROWSE_STORE.to_owned(),
+                },
+                None => Setup::Failed {
+                    error: "browse didn't print a pairing code".to_owned(),
+                    log: Some(output),
+                },
+            });
+        }
+        Status::Unpaired => {
+            let paired = run(Command::new(program).args([
+                "install",
+                "--agent",
+                "none",
+                "--no-modify-path",
+                "--wait-seconds",
+                "180",
+            ]))
+            .await;
+            let status = status(tool, ctx).await?;
+            if status == Status::Unpaired {
+                paired.context(
                         "no browser connected in time. Add the browse extension in your browser, then try again",
                     )?;
-                }
-                status
             }
-            other => other,
-        };
-        Ok(Setup::Done(status))
-    }
+            status
+        }
+        other => other,
+    };
+    Ok(Setup::Done(status))
+}
 
-    async fn installed_version(self, ctx: &Installation) -> Option<String> {
-        match self {
-            Self::Web => find_web_package(&ctx.agent_dir)?.version(&ctx.agent_dir),
-            Self::Browser => cli_version("browse").await,
-            Self::Computer => cli_version("cua-driver").await,
+async fn installed_version(tool: AgentTool, ctx: &Installation) -> Option<String> {
+    match tool {
+        AgentTool::Web => find_web_package(&ctx.agent_dir)?.version(&ctx.agent_dir),
+        AgentTool::Browser => cli_version("browse").await,
+        AgentTool::Computer => cli_version("cua-driver").await,
+    }
+}
+
+pub async fn check_update(tool: AgentTool, ctx: &Installation, force: bool) -> UpdateCheck {
+    match tool {
+        AgentTool::Web => check_web_update(&ctx.agent_dir).await,
+        AgentTool::Browser => {
+            let Ok(program) = gui_program("browse") else {
+                return UpdateCheck::default();
+            };
+            let installed = cli_version_of(&program, "browse").await;
+            let output = run_for(
+                Command::new(&program).args(["update", "--check"]),
+                PROBE_TIMEOUT,
+            )
+            .await
+            .context(CHECK_FAILED);
+            let available = output.map(|output| {
+                parse_browse_available(&output)
+                    .filter(|next| installed.as_deref() != Some(next.as_str()))
+            });
+            update_check(installed, available)
+        }
+        AgentTool::Computer => {
+            let Ok(program) = gui_program("cua-driver") else {
+                return UpdateCheck::default();
+            };
+            let installed = cli_version_of(&program, "cua-driver").await;
+            let mut cmd = Command::new(&program);
+            cmd.args(["check-update", "--json"]);
+            if force {
+                cmd.arg("--no-cache");
+            }
+            let output = run_for(&mut cmd, PROBE_TIMEOUT).await.context(CHECK_FAILED);
+            let check = match output.and_then(|output| read_check::<CuaUpdateCheck>(&output)) {
+                Ok(check) => check,
+                Err(e) => return update_check(installed, Err(e)),
+            };
+            let current = normalize_version(&check.current_version)
+                .map(str::to_owned)
+                .or(installed);
+            let error = check
+                .error
+                .map(|e| e.trim().to_owned())
+                .filter(|e| !e.is_empty());
+            let available = check
+                .update_available
+                .then_some(check.latest_version)
+                .flatten()
+                .and_then(|v| normalize_version(&v).map(str::to_owned))
+                .filter(|next| current.as_deref() != Some(next.as_str()));
+            UpdateCheck {
+                installed: current,
+                available,
+                error,
+            }
         }
     }
+}
 
-    pub async fn check_update(self, ctx: &Installation, force: bool) -> UpdateCheck {
-        match self {
-            Self::Web => check_web_update(&ctx.agent_dir).await,
-            Self::Browser => {
-                let Ok(program) = gui_program("browse") else {
-                    return UpdateCheck::default();
-                };
-                let installed = cli_version_of(&program, "browse").await;
-                let output = run_for(
-                    Command::new(&program).args(["update", "--check"]),
-                    PROBE_TIMEOUT,
-                )
+pub async fn update(tool: AgentTool, ctx: &Installation) -> UpdateOutcome {
+    match try_update(tool, ctx).await {
+        Ok(outcome) => outcome,
+        Err(e) => {
+            let (error, log) = failure_parts(e);
+            UpdateOutcome::Failed { error, log }
+        }
+    }
+}
+
+async fn try_update(tool: AgentTool, ctx: &Installation) -> Result<UpdateOutcome> {
+    match tool {
+        AgentTool::Web => {
+            let pkg =
+                installed_web_package(&ctx.agent_dir).context("pi-web-access isn't installed")?;
+            run(&mut ctx.update(&pkg.source)?)
                 .await
-                .context(CHECK_FAILED);
-                let available = output.map(|output| {
-                    parse_browse_available(&output)
-                        .filter(|next| installed.as_deref() != Some(next.as_str()))
-                });
-                update_check(installed, available)
-            }
-            Self::Computer => {
-                let Ok(program) = gui_program("cua-driver") else {
-                    return UpdateCheck::default();
-                };
-                let installed = cli_version_of(&program, "cua-driver").await;
-                let mut cmd = Command::new(&program);
-                cmd.args(["check-update", "--json"]);
-                if force {
-                    cmd.arg("--no-cache");
-                }
-                let output = run_for(&mut cmd, PROBE_TIMEOUT).await.context(CHECK_FAILED);
-                let check = match output.and_then(|output| read_check::<CuaUpdateCheck>(&output)) {
-                    Ok(check) => check,
-                    Err(e) => return update_check(installed, Err(e)),
-                };
-                let current = normalize_version(&check.current_version)
-                    .map(str::to_owned)
-                    .or(installed);
-                let error = check
-                    .error
-                    .map(|e| e.trim().to_owned())
-                    .filter(|e| !e.is_empty());
-                let available = check
-                    .update_available
-                    .then_some(check.latest_version)
-                    .flatten()
-                    .and_then(|v| normalize_version(&v).map(str::to_owned))
-                    .filter(|next| current.as_deref() != Some(next.as_str()));
-                UpdateCheck {
-                    installed: current,
-                    available,
-                    error,
-                }
-            }
+                .context("pi-web-access update failed")?;
+        }
+        AgentTool::Browser => {
+            let program = gui_program("browse").context("browse isn't installed")?;
+            run(Command::new(&program).arg("update"))
+                .await
+                .context("browse update failed")?;
+        }
+        AgentTool::Computer => {
+            let program = gui_program("cua-driver").context("cua-driver isn't installed")?;
+            run(Command::new(&program).args(["update", "--apply"]))
+                .await
+                .context("cua-driver update failed")?;
         }
     }
-
-    pub async fn update(self, ctx: &Installation) -> UpdateOutcome {
-        match self.try_update(ctx).await {
-            Ok(outcome) => outcome,
-            Err(e) => {
-                let (error, log) = failure_parts(e);
-                UpdateOutcome::Failed { error, log }
-            }
-        }
-    }
-
-    async fn try_update(self, ctx: &Installation) -> Result<UpdateOutcome> {
-        match self {
-            Self::Web => {
-                let pkg = installed_web_package(&ctx.agent_dir)
-                    .context("pi-web-access isn't installed")?;
-                run(&mut ctx.update(&pkg.source)?)
-                    .await
-                    .context("pi-web-access update failed")?;
-            }
-            Self::Browser => {
-                let program = gui_program("browse").context("browse isn't installed")?;
-                run(Command::new(&program).arg("update"))
-                    .await
-                    .context("browse update failed")?;
-            }
-            Self::Computer => {
-                let program = gui_program("cua-driver").context("cua-driver isn't installed")?;
-                run(Command::new(&program).args(["update", "--apply"]))
-                    .await
-                    .context("cua-driver update failed")?;
-            }
-        }
-        let version = self.installed_version(ctx).await;
-        let status = self.status(ctx).await?;
-        Ok(UpdateOutcome::Done { version, status })
-    }
+    let version = installed_version(tool, ctx).await;
+    let status = status(tool, ctx).await?;
+    Ok(UpdateOutcome::Done { version, status })
 }
 
 fn failure_parts(mut e: anyhow::Error) -> (String, Option<String>) {
@@ -953,7 +927,7 @@ mod tests {
     use super::{
         AgentTool, Installation, Status, WebPackageKind, find_web_package, parse_browse_available,
         parse_cua_permissions, parse_github_release_tag, parse_version, parse_web_access_source,
-        web_status,
+        status, web_status,
     };
 
     #[test]
@@ -1058,7 +1032,7 @@ mod tests {
         let pkg = dir.path().join("git/github.com/nicobailon/pi-web-access");
         std::fs::create_dir_all(&pkg).unwrap();
         std::fs::write(pkg.join("package.json"), r#"{"version":"1.0.0"}"#).unwrap();
-        assert_eq!(AgentTool::Web.status(&ctx).await.unwrap(), Status::Ready);
+        assert_eq!(status(AgentTool::Web, &ctx).await.unwrap(), Status::Ready);
     }
 
     #[test]

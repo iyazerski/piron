@@ -31,6 +31,7 @@ fn the_context_limit_accepts_grouped_tokens_and_clears_to_model_defaults() {
             .as_ref()
             .unwrap()
             .context_window_limit
+            .map(u32::from)
     };
     assert_eq!(limit(&ui.state), Some(250_000));
 
@@ -470,9 +471,9 @@ fn agent_tools_keep_working_when_a_tool_check_fails() {
             browser: Some(crate::data::ToolStatus::Ready),
             computer: None,
             browser_pairing_code: false,
-            errors: crate::data::ToolErrors {
+            errors: piron_api::ToolErrors {
                 computer: Some("cua-driver crashed".to_owned()),
-                ..crate::data::ToolErrors::default()
+                ..piron_api::ToolErrors::default()
             },
         });
     });

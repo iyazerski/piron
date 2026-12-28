@@ -240,7 +240,10 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn terminal_model_changes_refresh_the_catalog_and_an_existing_pi() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    let links = tempfile::tempdir().unwrap();
+    let alias = links.path().join("agent");
+    std::os::unix::fs::symlink(dir.path(), &alias).unwrap();
+    let engine = engine(&alias, Duration::from_secs(60)).await;
     let id = engine.create(dir.path()).await.unwrap();
     engine.send(&id, "hello", vec![]).await.unwrap();
     until(&engine, |c| {

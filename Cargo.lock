@@ -1994,6 +1994,8 @@ dependencies = [
  "log",
  "mio",
  "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
  "walkdir 2.5.1",
  "windows-sys 0.101.0",
  "xxhash-rust",
@@ -2158,7 +2160,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
 dependencies = [
- "dispatch2",
+ "libc",
  "objc2-core-foundation",
 ]
 
@@ -2331,14 +2333,11 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "chrono",
- "dispatch2",
  "futures-util",
  "libc",
  "nix",
  "notify",
- "objc2-core-foundation",
  "objc2-core-graphics",
- "objc2-core-services",
  "piron-git",
  "piron-json-file",
  "piron-pi",

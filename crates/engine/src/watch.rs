@@ -1,11 +1,64 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
-#[cfg_attr(target_os = "macos", path = "watch/fsevents.rs")]
-#[cfg_attr(not(target_os = "macos"), path = "watch/notify.rs")]
-mod backend;
+use anyhow::{Context, Result};
+use notify::event::CreateKind;
+use notify::{Config, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
 
-pub use backend::Watcher;
+#[derive(Debug)]
+pub struct Watcher {
+    _watcher: RecommendedWatcher,
+    shared: Arc<Pending>,
+    latency: Duration,
+}
+
+impl Watcher {
+    pub fn start(dir: &Path, latency: Duration) -> Result<Self> {
+        let shared = Arc::new(Pending::default());
+        let events = shared.clone();
+        // Exclude access events at the kernel level so the engine's own reads never wake the watcher.
+        let config = Config::default().with_event_kinds(EventKindMask::CORE);
+        // FSEvents batches at the source. Don't debounce those events twice.
+        #[cfg(target_os = "macos")]
+        let (config, latency) = (config.with_fsevent_latency(latency), Duration::ZERO);
+        let mut watcher = RecommendedWatcher::new(
+            move |event: notify::Result<notify::Event>| {
+                events.record(|pending| {
+                    match event {
+                        // Files written into a new folder before its watch begins send no events.
+                        Ok(event)
+                            if event.need_rescan()
+                                || event.kind == EventKind::Create(CreateKind::Folder) =>
+                        {
+                            pending.rescan = true;
+                        }
+                        Ok(event) => pending.paths.extend(event.paths),
+                        Err(e) => {
+                            eprintln!("watching pi's folder: {e}");
+                            pending.rescan = true;
+                        }
+                    }
+                });
+            },
+            config,
+        )
+        .context("starting watcher")?;
+        watcher
+            .watch(dir, RecursiveMode::Recursive)
+            .with_context(|| format!("watching {}", dir.display()))?;
+        Ok(Self {
+            _watcher: watcher,
+            shared,
+            latency,
+        })
+    }
+
+    pub async fn changes(&self) -> Changes {
+        self.shared.drain(self.latency).await
+    }
+}
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -31,7 +84,7 @@ impl Pending {
         }
     }
 
-    async fn drain(&self, latency: std::time::Duration) -> Changes {
+    async fn drain(&self, latency: Duration) -> Changes {
         loop {
             let notified = self.ready.notified();
             let changes = std::mem::take(&mut *self.changes.lock().expect("lock poisoned"));

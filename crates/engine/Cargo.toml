@@ -16,6 +16,7 @@ base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 libc.workspace = true
+notify.workspace = true
 piron-git.workspace = true
 piron-json-file.workspace = true
 piron-pi.workspace = true
@@ -37,17 +38,11 @@ walkdir.workspace = true
 which.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-dispatch2.workspace = true
-objc2-core-foundation.workspace = true
 objc2-core-graphics.workspace = true
-objc2-core-services.workspace = true
 
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["signal"] }
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-notify.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

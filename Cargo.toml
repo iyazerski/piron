@@ -53,7 +53,6 @@ cpal = "0.18"
 freedesktop-icons = "0.4"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-dispatch2 = { version = "0.3", default-features = false, features = ["alloc"] }
 libc = "0.2"
 linkify = "0.12"
 memchr = "2"
@@ -61,7 +60,7 @@ rustc-hash = "2"
 shlex = "2"
 smallvec = "2"
 nix = { version = "0.32", features = ["user"] }
-notify = { version = "9", default-features = false }
+notify = "9"
 piron-git = { path = "crates/git" }
 piron-json-file = { path = "crates/json-file" }
 piron-pi = { path = "crates/pi" }
@@ -72,9 +71,7 @@ piron-relay-proto = { path = "crates/relay-proto" }
 piron-ui = { path = "crates/ui" }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSGraphicsContext", "NSBitmapImageRep", "objc2-core-graphics"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFString", "std"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes", "std"] }
-objc2-core-services = { version = "0.3", default-features = false, features = ["FSEvents", "dispatch2", "std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSString"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 plist = { version = "1", default-features = false, features = ["serde"] }

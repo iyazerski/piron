@@ -23,7 +23,7 @@ use axum_extra::extract::cookie::CookieJar;
 use axum_extra::headers::Authorization;
 use axum_extra::headers::authorization::Bearer;
 use clap::Parser;
-use piron_relay_proto::{CONNECT_PATH, PAIR_PATH, Sealed};
+use piron_relay_proto::{CONNECT_PATH, MAX_WS_MESSAGE, PAIR_PATH, Sealed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
@@ -36,9 +36,8 @@ use pair::{ClaimError, Code, Pairings};
 use push::{Payload, Push, Subscription};
 use store::{Machine, Store};
 
-/// Allow photos plus base64 and sealing overhead; the engine accepts 24 MiB frames.
+/// Allow photos plus base64 and sealing overhead; leave room for the WebSocket envelope.
 const MAX_CALL: usize = 20 << 20;
-const MAX_WS_MESSAGE: usize = 24 << 20;
 const MAX_PAIR_MESSAGE: usize = 64 << 10;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 

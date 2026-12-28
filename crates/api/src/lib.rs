@@ -1,6 +1,16 @@
 //! Shared wire types for engine requests and responses.
 
+use std::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
+
+pub const VERSION: &str = match option_env!("PIRON_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
+#[cfg(unix)]
+pub const ENGINE_SOCKET: &str = "engine.sock";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,4 +127,124 @@ pub enum Setup {
         error: String,
         log: Option<String>,
     },
+}
+
+/// Unknown fields are ignored, so settings another version saved don't stop the engine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// None leaves each model's configured context window unchanged.
+    pub context_window_limit: Option<NonZeroU32>,
+    /// `provider/model`; None uses pi's default for titles.
+    pub sidecar_model: Option<String>,
+    pub notify: Notify,
+    pub dictation: bool,
+    pub open_at_login: bool,
+    pub expand_tools: bool,
+    pub send_behavior: SendBehavior,
+    pub codemode_only: bool,
+    pub background_jobs: bool,
+    pub second_opinion: bool,
+    pub browser_use: bool,
+    pub computer_use: bool,
+    pub gui_mode: GuiMode,
+    /// `provider/model` for the browser and computer subagent; None uses pi's default.
+    pub gui_model: Option<String>,
+    pub gui_thinking: Option<String>,
+    /// `provider/model` ids the chat model picker offers; empty offers every model.
+    pub chat_models: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            context_window_limit: NonZeroU32::new(300_000),
+            sidecar_model: None,
+            notify: Notify::default(),
+            dictation: false,
+            open_at_login: false,
+            expand_tools: true,
+            send_behavior: SendBehavior::default(),
+            codemode_only: true,
+            background_jobs: true,
+            second_opinion: true,
+            // They install tools and ask for macOS permissions, so only on request.
+            browser_use: false,
+            computer_use: false,
+            gui_mode: GuiMode::default(),
+            gui_model: None,
+            gui_thinking: None,
+            chat_models: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentTool {
+    Web,
+    Browser,
+    Computer,
+}
+
+/// A failed probe leaves its status unset and records the reason in `errors`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolStatuses {
+    #[serde(default)]
+    pub browser_pairing_code: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<ToolStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<ToolStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<ToolStatus>,
+    #[serde(default, skip_serializing_if = "ToolErrors::is_empty")]
+    pub errors: ToolErrors,
+}
+
+impl ToolStatuses {
+    pub fn get(&self, tool: AgentTool) -> Option<ToolStatus> {
+        match tool {
+            AgentTool::Web => self.web,
+            AgentTool::Browser => self.browser,
+            AgentTool::Computer => self.computer,
+        }
+    }
+
+    pub fn set(&mut self, tool: AgentTool, status: ToolStatus) {
+        let (current, error) = match tool {
+            AgentTool::Web => (&mut self.web, &mut self.errors.web),
+            AgentTool::Browser => (&mut self.browser, &mut self.errors.browser),
+            AgentTool::Computer => (&mut self.computer, &mut self.errors.computer),
+        };
+        *current = Some(status);
+        *error = None;
+    }
+
+    pub fn error(&self, tool: AgentTool) -> Option<&str> {
+        match tool {
+            AgentTool::Web => self.errors.web.as_deref(),
+            AgentTool::Browser => self.errors.browser.as_deref(),
+            AgentTool::Computer => self.errors.computer.as_deref(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn gui_tool(&self, tool: AgentTool) -> bool {
+        match tool {
+            AgentTool::Web => false,
+            AgentTool::Browser => self.browser_use,
+            AgentTool::Computer => self.computer_use,
+        }
+    }
+
+    pub fn set_gui_tool(&mut self, tool: AgentTool, on: bool) {
+        match tool {
+            AgentTool::Web => {}
+            AgentTool::Browser => self.browser_use = on,
+            AgentTool::Computer => self.computer_use = on,
+        }
+    }
 }

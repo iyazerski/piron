@@ -1,3 +1,4 @@
+import { extensionConfig } from "./lib/config.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { createConnection } from "node:net";
@@ -84,9 +85,9 @@ function pollingHints(pi: ExtensionAPI) {
 }
 
 export default function (pi: ExtensionAPI, refreshWindow: (ctx: ExtensionContext) => Promise<void>) {
-	const socket = process.env.PIRON_ENGINE_SOCKET;
+	const { socket, backgroundJobs } = extensionConfig();
 	if (!socket) return;
-	if (process.env.PIRON_BACKGROUND_JOBS !== "0") {
+	if (backgroundJobs) {
 		pollingHints(pi);
 		pi.registerTool({
 			name: "background_job",

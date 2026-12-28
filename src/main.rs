@@ -54,10 +54,7 @@ fn main() -> ExitCode {
             shell::pi_setup(&action)
         }
         None if cli.version => {
-            println!(
-                "{}",
-                option_env!("PIRON_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
-            );
+            println!("{}", piron_engine::VERSION);
             Ok(())
         }
         #[cfg(windows)]
@@ -98,7 +95,7 @@ fn app(hidden: bool) -> Result<()> {
         let exe = std::env::current_exe().context("finding the piron binary")?;
         if let Some(bundle) = engine::bundle_of(&exe)
             && !piron_ui::is_ephemeral_bundle(bundle)
-            && std::env::var_os("PIRON_DIR").is_none()
+            && piron_process::state_dir_override().is_none()
         {
             let (home, state_dir) = (home()?, state_dir.clone());
             let replacing = agent::needs_replace(&home, &state_dir)?;
@@ -155,8 +152,8 @@ fn home() -> Result<PathBuf> {
 }
 
 fn state_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("PIRON_DIR") {
-        return Ok(PathBuf::from(dir));
+    if let Some(dir) = piron_process::state_dir_override() {
+        return Ok(dir);
     }
     #[cfg(target_os = "macos")]
     let dir = home()?.join("Library/Application Support/Piron");

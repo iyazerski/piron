@@ -1,7 +1,6 @@
-pub const VERSION: &str = match option_env!("PIRON_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
+#[cfg(unix)]
+pub use piron_api::ENGINE_SOCKET;
+pub use piron_api::VERSION;
 
 pub mod agent_tools;
 pub mod attachments;

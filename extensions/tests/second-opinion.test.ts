@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import secondOpinion from "../second-opinion.ts";
-import { withTestSession, type ProviderInput } from "./helpers.ts";
+import { setConfig, withTestSession, type ProviderInput } from "./helpers.ts";
 
 const model = (id: string, reasoning = true) => ({ id, name: id, input: ["text" as const], reasoning,
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10000, maxTokens: 1000 });
@@ -17,19 +17,12 @@ const stubCodemode = (pi: ExtensionAPI) => {
 	});
 };
 
-async function withReview(chatModels: string | undefined, run: Parameters<typeof withTestSession>[1]): Promise<void> {
-	const previous = process.env.PIRON_CHAT_MODELS;
-	if (chatModels === undefined) delete process.env.PIRON_CHAT_MODELS;
-	else process.env.PIRON_CHAT_MODELS = chatModels;
-	try {
-		await withTestSession([stubCodemode, secondOpinion], async (session, root) => {
-			await session.bindExtensions({});
-			await run(session, root);
-		}, { test: provider });
-	} finally {
-		if (previous === undefined) delete process.env.PIRON_CHAT_MODELS;
-		else process.env.PIRON_CHAT_MODELS = previous;
-	}
+async function withReview(chatModels: string[] | undefined, run: Parameters<typeof withTestSession>[1]): Promise<void> {
+	setConfig({ chatModels });
+	await withTestSession([stubCodemode, secondOpinion], async (session, root) => {
+		await session.bindExtensions({});
+		await run(session, root);
+	}, { test: provider });
 }
 
 test("lists reasoning models, advertises in tool_guidance, and asks the model the agent picks", async () => {
@@ -66,7 +59,7 @@ test("lists reasoning models, advertises in tool_guidance, and asks the model th
 });
 
 test("lists only the chat picker's models when the user chose some", async () => {
-	await withReview("test/gpt-review,other/model", async (session) => {
+	await withReview(["test/gpt-review", "other/model"], async (session) => {
 		const review = session.extensionRunner.getToolDefinition("second_opinion");
 		expect(review?.description).toContain("Available models: test/gpt-review.");
 	});

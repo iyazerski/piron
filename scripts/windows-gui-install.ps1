@@ -1,6 +1,6 @@
 # Piron owns the MCP configuration. Don't connect any other agents or run a demo.
 $ErrorActionPreference = 'Stop'
-switch ($env:PIRON_GUI_INSTALL) {
+switch ($args[0]) {
     'browse' {
         $script = Invoke-RestMethod -UseBasicParsing -TimeoutSec 45 -Uri https://opencode.ai/browse/install.ps1
         & ([scriptblock]::Create($script)) --no-setup

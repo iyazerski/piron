@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use rune::{El, col};
 use rune_kit::{Kit, NumberField, Placement};
 
@@ -25,7 +27,7 @@ fn context_window(page: &SettingsPage, k: &Kit) -> El {
     let limit = page.settings.as_ref().and_then(|v| v.context_window_limit);
     let mut field = NumberField::new(&page.context_window)
         .label("Context window limit")
-        .controlled_value(limit.map(f64::from))
+        .controlled_value(limit.map(|n| f64::from(n.get())))
         .integer()
         .grouping_separator(Some(','))
         .range(1.0..=f64::from(u32::MAX))
@@ -34,7 +36,9 @@ fn context_window(page: &SettingsPage, k: &Kit) -> El {
         .placeholder("Model default")
         .on_edit_opt(|s: &mut State| s.settings_page_mut().map(|p| &mut p.context_window))
         .on_commit(|s: &mut State, value| {
-            s.change_settings(|v| v.context_window_limit = value.map(|n| n as u32));
+            s.change_settings(|v| {
+                v.context_window_limit = value.and_then(|n| NonZeroU32::new(n as u32))
+            });
         });
     if limit.is_some() {
         field = field.suffix("tokens");

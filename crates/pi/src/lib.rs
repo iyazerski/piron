@@ -32,3 +32,6 @@ pub struct Spent {
     pub tokens: u64,
     pub cost: f64,
 }
+
+// Always replace inherited settings, including for probes and title generation.
+const EXTENSION_CONFIG: &str = "PIRON_EXTENSION_CONFIG";

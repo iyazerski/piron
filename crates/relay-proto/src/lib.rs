@@ -36,6 +36,11 @@ impl CallError {
     }
 }
 
+/// Frame and message budget on both sides of the engine connection.
+pub const MAX_WS_MESSAGE: usize = 24 << 20;
+/// Cap WebSocket writes so a half-open link can't stall past the silence deadline.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+
 pub const CONNECT_PATH: &str = "/connect";
 
 /// How often a connected Mac pings the relay. Both sides drop a link that

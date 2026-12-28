@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -7,11 +7,9 @@ import { Type } from "typebox";
 import gui from "../gui.ts";
 import codemodeOnly from "../codemode-only.ts";
 import { GuiArtifacts } from "../lib/gui-artifacts.ts";
-import { withTestSession } from "./helpers.ts";
+import { setConfig, withTestSession } from "./helpers.ts";
 
-afterEach(() => {
-	delete process.env.PIRON_GUI_MODE;
-});
+const commands = { browser: "browse", computer: "cua-driver" };
 
 test("stages explicit GUI inputs privately, exports outputs, and cleans staging", async () => {
 	const root = await mkdtemp(join(tmpdir(), "pi-gui-test-"));
@@ -53,7 +51,7 @@ test("stages explicit GUI inputs privately, exports outputs, and cleans staging"
 });
 
 test("rejects unavailable GUI models", async () => {
-	process.env.PIRON_GUI_MODE = "subagent";
+	setConfig({ gui: commands, subagent: {} });
 	await withTestSession([gui], async (session) => {
 		const runner = session.extensionRunner;
 		const browser = runner.getToolDefinition("browser_use");
@@ -63,7 +61,7 @@ test("rejects unavailable GUI models", async () => {
 });
 
 test("exposes GUI subagents as deferred tools and merges GUI and web guidance into tool_guidance", async () => {
-	process.env.PIRON_GUI_MODE = "subagent";
+	setConfig({ gui: commands, subagent: {} });
 	const stubTools = (pi: ExtensionAPI) => {
 		pi.registerTool({ name: "web_search", label: "web_search", description: "", exposure: "deferred", parameters: Type.Object({}), execute: async () => ({ content: [], details: undefined }) });
 	};
@@ -115,6 +113,7 @@ test("exposes GUI subagents as deferred tools and merges GUI and web guidance in
 });
 
 test("connects the chat to the GUI servers by default, without subagent tools", async () => {
+	setConfig({ gui: commands });
 	let servers: ReturnType<ExtensionAPI["getMcpServers"]> = [];
 	const inspect = (pi: ExtensionAPI) => {
 		pi.on("before_agent_start", () => {

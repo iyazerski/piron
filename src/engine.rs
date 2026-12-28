@@ -7,6 +7,8 @@ use piron_engine::server;
 #[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 
+#[cfg(not(target_os = "macos"))]
+pub(crate) const LOCK_FILE: &str = "engine.lock";
 const IDLE: Duration = Duration::from_secs(5 * 60);
 const GRACE: Duration = Duration::from_secs(10);
 
@@ -18,7 +20,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         .unwrap_or_else(|| home.join(".pi/agent"));
     let exe = std::env::current_exe().context("finding the piron binary")?;
     let app = bundle_of(&exe)
-        .filter(|_| std::env::var_os("PIRON_DIR").is_none())
+        .filter(|_| piron_process::state_dir_override().is_none())
         .map(Path::to_owned);
     let extensions = extensions_dir(&exe)?;
     let speech = match bundle_of(&exe) {
@@ -50,7 +52,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
     #[cfg(not(target_os = "macos"))]
     let _lock = {
         use std::io::Write;
-        let path = config.state_dir.join("engine.lock");
+        let path = config.state_dir.join(LOCK_FILE);
         let lock = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -72,7 +74,7 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         lock
     };
     #[cfg(unix)]
-    let socket = config.state_dir.join("engine.sock");
+    let socket = config.state_dir.join(piron_engine::ENGINE_SOCKET);
     #[cfg(unix)]
     let listener = server::bind(&socket)?;
     let engine = Engine::start(config).await?;

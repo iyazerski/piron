@@ -5,7 +5,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
 use piron_relay_proto::{
-    CONNECT_PATH, Down, PAIR_PATH, PING_EVERY, PROTOCOL, PairStart, Paired, Up,
+    CONNECT_PATH, Down, MAX_WS_MESSAGE, PAIR_PATH, PING_EVERY, PROTOCOL, PairStart, Paired, Up,
+    WRITE_TIMEOUT,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -23,9 +24,7 @@ use crate::phones::{self, Phones};
 use crate::{Handler, seal::Purpose};
 
 /// The relay answers every ping, so this is two missed pongs.
-const SILENCE_LIMIT: Duration = Duration::from_secs(30);
-/// Cap WebSocket writes so a half-open link can't stall past the silence deadline.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+const SILENCE_LIMIT: Duration = PING_EVERY.saturating_mul(2);
 /// After a network change, such as a VPN coming up, the old link is often
 /// open but dead, so it gets a quick ping that must be answered.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,7 +39,6 @@ const MAX_QUEUED_CALLS: usize = 64;
 const MAX_WATCHES: usize = 32;
 const FRAME_QUEUE: usize = 16;
 const FORGET_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_MESSAGE: usize = 24 << 20;
 
 /// Reconnect until the relay rejects the token; retrying a rejected token cannot help.
 pub async fn run(
@@ -319,8 +317,8 @@ async fn dial(url: &str, token: Option<&str>) -> Result<Socket> {
         request.headers_mut().insert(header::AUTHORIZATION, bearer);
     }
     let config = WebSocketConfig::default()
-        .max_message_size(Some(MAX_MESSAGE))
-        .max_frame_size(Some(MAX_MESSAGE));
+        .max_message_size(Some(MAX_WS_MESSAGE))
+        .max_frame_size(Some(MAX_WS_MESSAGE));
     let connect = tokio_tungstenite::connect_async_with_config(request, Some(config), false);
     let (socket, _) = tokio::time::timeout(DIAL_TIMEOUT, connect)
         .await

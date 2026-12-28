@@ -34,7 +34,7 @@ pub fn run(state_dir: &Path) -> Result<()> {
 }
 
 async fn relay(state_dir: &Path) -> Result<()> {
-    let socket = state_dir.join("engine.sock");
+    let socket = state_dir.join(piron_engine::ENGINE_SOCKET);
     let engine = match UnixStream::connect(&socket).await {
         Ok(stream) => {
             if let Some(pid) = outdated_engine_pid(state_dir) {
@@ -65,7 +65,7 @@ async fn relay(state_dir: &Path) -> Result<()> {
 }
 
 fn outdated_engine_pid(state_dir: &Path) -> Option<Pid> {
-    let contents = std::fs::read_to_string(state_dir.join("engine.lock")).ok()?;
+    let contents = std::fs::read_to_string(state_dir.join(crate::engine::LOCK_FILE)).ok()?;
     let (pid, version) = parse_engine_lock(&contents)?;
     if version == piron_engine::VERSION {
         return None;

@@ -8,6 +8,7 @@ use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use piron_relay_proto::{
     CallError, Down, PING_EVERY, PROTOCOL, RELAY_CALL_TIMEOUT as CALL_TIMEOUT, Sealed, Up,
+    WRITE_TIMEOUT,
 };
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
@@ -17,8 +18,6 @@ use crate::store::Machine;
 
 /// Until then, calls to a computer whose link died quietly wait out their timeout.
 const SILENCE_LIMIT: Duration = PING_EVERY.saturating_mul(3);
-/// Cap WebSocket writes so a half-open link can't stall past the silence deadline.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const CALL_QUEUE: usize = 64;
 /// A lagging phone must reconnect: dropping individual frames corrupts its page.

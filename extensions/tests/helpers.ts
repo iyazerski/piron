@@ -1,3 +1,5 @@
+import { onTestFinished } from "bun:test";
+import type { ExtensionConfig } from "../lib/config.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, type AgentSession, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
@@ -35,4 +37,13 @@ export async function withTestSession(factories: ExtensionFactory[], run: (sessi
 		session?.dispose();
 		await rm(root, { recursive: true, force: true });
 	}
+}
+
+export function setConfig(config: ExtensionConfig) {
+	const previous = process.env.PIRON_EXTENSION_CONFIG;
+	process.env.PIRON_EXTENSION_CONFIG = JSON.stringify(config);
+	onTestFinished(() => {
+		if (previous === undefined) delete process.env.PIRON_EXTENSION_CONFIG;
+		else process.env.PIRON_EXTENSION_CONFIG = previous;
+	});
 }

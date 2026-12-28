@@ -10,7 +10,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 #[cfg(unix)]
-const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
+use piron_process::LOGIN_SHELL_TIMEOUT;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -72,7 +72,7 @@ pub fn open_applications() -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn running_from_ephemeral_bundle() -> bool {
-    if std::env::var_os("PIRON_DIR").is_some() {
+    if piron_process::state_dir_override().is_some() {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else {
@@ -371,7 +371,7 @@ async fn run_pi_version(pi: &Path, path: Option<&OsStr>) -> Result<String> {
 #[cfg(unix)]
 async fn login_path() -> Option<OsString> {
     let mut command = Command::from(piron_process::login_env_command());
-    let output = tokio::time::timeout(SHELL_TIMEOUT, command.kill_on_drop(true).output())
+    let output = tokio::time::timeout(LOGIN_SHELL_TIMEOUT, command.kill_on_drop(true).output())
         .await
         .ok()?
         .ok()?;

@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub use piron_api::{
-    GuiMode, Notify, Queued, QuotaWindow, SendBehavior, Setup, ToolErrors, ToolStatus,
-    ToolUpdateCheck, ToolUpdateOutcome,
+    AgentTool, GuiMode, Notify, Queued, QuotaWindow, SendBehavior, Settings, Setup, ToolStatus,
+    ToolStatuses, ToolUpdateCheck, ToolUpdateOutcome,
 };
 
 #[derive(Debug, Clone, PartialEq, Hash, Deserialize)]
@@ -606,95 +606,6 @@ pub enum McpState {
     Closed,
     #[serde(other)]
     Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Settings {
-    pub context_window_limit: Option<u32>,
-    pub sidecar_model: Option<String>,
-    pub notify: Notify,
-    #[serde(default)]
-    pub dictation: bool,
-    pub open_at_login: bool,
-    pub expand_tools: bool,
-    pub send_behavior: SendBehavior,
-    pub codemode_only: bool,
-    pub background_jobs: bool,
-    pub second_opinion: bool,
-    pub browser_use: bool,
-    pub computer_use: bool,
-    pub gui_mode: GuiMode,
-    pub gui_model: Option<String>,
-    pub gui_thinking: Option<String>,
-    pub chat_models: Vec<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AgentTool {
-    Web,
-    Browser,
-    Computer,
-}
-
-/// Linux and WSL omit computer use. A tool's status is `None` when checking it failed,
-/// with the reason in `errors`, so one failing probe doesn't hide the other tools.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct ToolStatuses {
-    #[serde(rename = "browserPairingCode", default)]
-    pub browser_pairing_code: bool,
-    pub web: Option<ToolStatus>,
-    pub browser: Option<ToolStatus>,
-    pub computer: Option<ToolStatus>,
-    #[serde(default)]
-    pub errors: ToolErrors,
-}
-
-impl ToolStatuses {
-    pub fn get(&self, tool: AgentTool) -> Option<ToolStatus> {
-        match tool {
-            AgentTool::Web => self.web,
-            AgentTool::Browser => self.browser,
-            AgentTool::Computer => self.computer,
-        }
-    }
-
-    pub fn set(&mut self, tool: AgentTool, status: ToolStatus) {
-        let (current, error) = match tool {
-            AgentTool::Web => (&mut self.web, &mut self.errors.web),
-            AgentTool::Browser => (&mut self.browser, &mut self.errors.browser),
-            AgentTool::Computer => (&mut self.computer, &mut self.errors.computer),
-        };
-        *current = Some(status);
-        *error = None;
-    }
-
-    pub fn error(&self, tool: AgentTool) -> Option<&str> {
-        match tool {
-            AgentTool::Web => self.errors.web.as_deref(),
-            AgentTool::Browser => self.errors.browser.as_deref(),
-            AgentTool::Computer => self.errors.computer.as_deref(),
-        }
-    }
-}
-
-impl Settings {
-    pub fn gui_tool(&self, tool: AgentTool) -> bool {
-        match tool {
-            AgentTool::Web => false,
-            AgentTool::Browser => self.browser_use,
-            AgentTool::Computer => self.computer_use,
-        }
-    }
-
-    pub fn set_gui_tool(&mut self, tool: AgentTool, on: bool) {
-        match tool {
-            AgentTool::Web => {}
-            AgentTool::Browser => self.browser_use = on,
-            AgentTool::Computer => self.computer_use = on,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

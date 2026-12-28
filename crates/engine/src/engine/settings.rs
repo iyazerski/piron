@@ -42,10 +42,10 @@ impl Engine {
     pub async fn set_up_agent_tool(&self, tool: agent_tools::AgentTool) -> agent_tools::Setup {
         let ctx = self.agent_tool_context();
         if tool != agent_tools::AgentTool::Web {
-            return tool.set_up(&ctx).await;
+            return agent_tools::set_up(tool, &ctx).await;
         }
         let _one = self.0.resources.lock().await;
-        let setup = tool.set_up(&ctx).await;
+        let setup = agent_tools::set_up(tool, &ctx).await;
         if !matches!(
             setup,
             agent_tools::Setup::Done(agent_tools::Status::Disabled)
@@ -68,9 +68,9 @@ impl Engine {
         let ctx = self.agent_tool_context();
         if tool == agent_tools::AgentTool::Web {
             let _one = self.0.resources.lock().await;
-            return tool.update(&ctx).await;
+            return agent_tools::update(tool, &ctx).await;
         }
-        tool.update(&ctx).await
+        agent_tools::update(tool, &ctx).await
     }
 
     pub async fn set_web_access(&self, enabled: bool) -> Result<agent_tools::Status> {
@@ -81,9 +81,7 @@ impl Engine {
     /// Callers hold `resources`.
     async fn change_web_access(&self, enabled: bool) -> Result<agent_tools::Status> {
         self.pi_setup(Request::SetWebAccess { enabled }).await?;
-        agent_tools::AgentTool::Web
-            .status(&self.agent_tool_context())
-            .await
+        agent_tools::status(agent_tools::AgentTool::Web, &self.agent_tool_context()).await
     }
 
     /// The user's skills and extensions, after `change` if given. Chats pick changes up when their
@@ -309,7 +307,7 @@ impl Engine {
         let config = &self.0.config;
         let mut saved = self.settings_guard();
         login::apply(&config.home, config.app.as_deref(), settings.open_at_login)?;
-        settings.save(&config.state_dir)?;
+        crate::settings::save(&config.state_dir, &settings)?;
         let picked = saved.chat_models != settings.chat_models;
         let window_changed = saved.context_window_limit != settings.context_window_limit;
         if saved.dictation != settings.dictation {

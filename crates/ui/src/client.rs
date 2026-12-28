@@ -45,7 +45,7 @@ pub struct Link {
 impl Link {
     #[cfg(target_os = "macos")]
     pub fn new(state_dir: &Path) -> std::io::Result<Self> {
-        Ok(Self(state_dir.join("engine.sock")))
+        Ok(Self(state_dir.join(piron_api::ENGINE_SOCKET)))
     }
 
     #[cfg(target_os = "linux")]

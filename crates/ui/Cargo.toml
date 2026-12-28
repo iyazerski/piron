@@ -17,6 +17,7 @@ chrono.workspace = true
 cpal.workspace = true
 image.workspace = true
 linkify.workspace = true
+piron-api.workspace = true
 piron-json-file.workspace = true
 piron-process.workspace = true
 piron-prompt.workspace = true

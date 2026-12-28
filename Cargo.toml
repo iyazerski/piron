@@ -66,6 +66,7 @@ jiter = { version = "0.21", default-features = false }
 notify = "9"
 nucleo-matcher = "0.3"
 win32job = "2"
+piron-api = { path = "crates/api" }
 piron-git = { path = "crates/git" }
 piron-json-file = { path = "crates/json-file" }
 piron-pi = { path = "crates/pi" }

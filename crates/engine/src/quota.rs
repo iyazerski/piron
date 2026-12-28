@@ -1,20 +1,10 @@
 //! Subscription quota that Piron's quota extension reports for the chat's provider.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+
+pub use piron_api::QuotaWindow as Window;
 
 pub const STATUS_KEY: &str = "piron-quota";
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Window {
-    pub label: String,
-    pub used: f64,
-    pub resets_at: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub limit: Option<f64>,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct Report {

@@ -18,6 +18,7 @@ futures-util.workspace = true
 glob.workspace = true
 libc.workspace = true
 notify.workspace = true
+piron-api.workspace = true
 piron-git.workspace = true
 piron-json-file.workspace = true
 piron-pi.workspace = true

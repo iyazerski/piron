@@ -174,22 +174,16 @@ pub fn run(opts: Opts) -> Result<()> {
         .context("starting the runtime")?;
     let link = client::Link::new(&opts.state_dir).context("finding the engine")?;
     let prefs_path = opts.state_dir.join("ui.json");
-    let (mut prefs, existed) = Prefs::load(&prefs_path);
-    let previous_version = prefs.last_version.clone();
-    let updated_notice = prefs
-        .note_launch_version(VERSION, existed)
-        .then(|| VERSION.to_owned());
-    let onboarding_changed = prefs.note_onboarding_default(existed);
+    let mut prefs = Prefs::load(&prefs_path);
     #[cfg(windows)]
-    let onboarding_changed = {
-        let migrated =
-            prefs.migrate_environment(existed, opts.state_dir.join("native/index.json").is_file());
-        if let Some(environment) = prefs.environment {
-            let _ = ENVIRONMENT.set(environment);
-        }
-        onboarding_changed || migrated
-    };
-    if (prefs.last_version != previous_version || onboarding_changed)
+    if let Some(environment) = prefs.environment {
+        let _ = ENVIRONMENT.set(environment);
+    }
+    let first_launch = prefs.last_version.is_none();
+    let updated_notice = prefs
+        .note_launch_version(VERSION)
+        .then(|| VERSION.to_owned());
+    if (first_launch || updated_notice.is_some())
         && let Err(e) = piron_json_file::save_compact(&prefs_path, &prefs)
     {
         eprintln!("{e:#}");

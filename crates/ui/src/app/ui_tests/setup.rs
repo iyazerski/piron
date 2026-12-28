@@ -94,7 +94,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
 
     let (_rt, mut ui) = runtime(1120.0, Window::Main);
     ui.update(|s, _| {
-        s.prefs.borrow_mut().onboarding_done = None;
+        s.prefs.borrow_mut().onboarding_done = false;
         s.setup.status = Some(Status::NeedsPi(None));
         s.setup.tour = Some(Tour::new(TourStep::Pi));
     });
@@ -286,7 +286,7 @@ fn guided_setup_tour_walks_pi_accounts_and_agent_tools() {
 
     click_label(&mut ui, "Start chatting");
     assert!(ui.state.setup.tour.is_none());
-    assert_eq!(ui.state.prefs.borrow().onboarding_done, Some(true));
+    assert!(ui.state.prefs.borrow().onboarding_done);
 }
 
 #[test]

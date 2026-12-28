@@ -39,7 +39,7 @@ fn runtime(width: f32, window: Window) -> (tokio::runtime::Runtime, Runtime<Stat
     ));
     let api = Api::start(&shared, app.handle(), app.handle());
     let mut prefs = crate::prefs::Prefs::default();
-    prefs.onboarding_done = Some(true);
+    prefs.onboarding_done = true;
     let state = State::new(
         api,
         window,

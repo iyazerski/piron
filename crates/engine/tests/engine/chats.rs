@@ -377,15 +377,6 @@ async fn chats_are_titled_as_soon_as_they_start() {
     });
     assert!(direct["gui"]["browser"].is_string());
     assert!(direct["subagent"].is_null());
-    let old = tempfile::tempdir().unwrap();
-    std::fs::write(
-        settings::path(old.path()),
-        r#"{"toolRouting": false, "secondOpinion": false, "secondOpinionReviewers": [{"model": "faux/quick", "thinking": "high"}]}"#,
-    )
-    .unwrap();
-    let migrated = settings::load(old.path()).unwrap();
-    assert!(!migrated.second_opinion);
-    assert!(!migrated.codemode_only);
 
     let item = piron_engine::login::path(&engine.config().home);
     assert!(!item.exists());

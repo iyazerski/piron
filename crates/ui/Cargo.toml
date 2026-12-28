@@ -31,6 +31,7 @@ rune-theme-opencode.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 shlex.workspace = true
 tokio = { workspace = true, features = ["fs"] }
 url.workspace = true

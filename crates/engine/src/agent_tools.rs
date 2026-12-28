@@ -935,7 +935,15 @@ fn matches_dist_exact(pattern: &str) -> bool {
 
 fn matches_dist_pattern(pattern: &str) -> bool {
     let p = pattern.trim().trim_start_matches("./");
-    matches_dist_exact(p) || matches!(p, "*" | "**" | "**/*.js" | "dist/*" | "dist/**")
+    glob::Pattern::new(p).is_ok_and(|pattern| {
+        let options = glob::MatchOptions {
+            require_literal_separator: true,
+            ..Default::default()
+        };
+        ["dist", "index.js", "dist/index.js"]
+            .iter()
+            .any(|path| pattern.matches_with(path, options))
+    })
 }
 
 fn normalize_version(raw: &str) -> Option<&str> {
@@ -1068,6 +1076,13 @@ mod tests {
         std::fs::write(
             agent.join("settings.json"),
             r#"{"packages":[{"source":"npm:pi-web-access","extensions":["+dist/index.js"]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(web_status(agent), Status::Ready);
+
+        std::fs::write(
+            agent.join("settings.json"),
+            r#"{"packages":[{"source":"npm:pi-web-access","extensions":["dist/i?dex.[jt]s"]}]}"#,
         )
         .unwrap();
         assert_eq!(web_status(agent), Status::Ready);

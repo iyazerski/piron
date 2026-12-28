@@ -14,27 +14,46 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 
-#[cfg(target_os = "macos")]
-const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron uninstall";
-#[cfg(target_os = "linux")]
-const USAGE: &str = "usage: piron [--hidden]\n       piron engine\n       piron connect";
-#[cfg(windows)]
-const USAGE: &str = "usage: piron [--hidden]\n       piron engine";
+use clap::Parser;
+
+#[derive(Parser)]
+#[command(args_conflicts_with_subcommands = true)]
+#[cfg_attr(not(feature = "desktop"), command(arg_required_else_help = true))]
+struct Cli {
+    #[cfg(feature = "desktop")]
+    #[arg(long)]
+    hidden: bool,
+    // Install scripts compare the bare version, without the program name.
+    #[arg(long)]
+    version: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    Engine,
+    #[cfg(target_os = "linux")]
+    Connect,
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    PiSetup {
+        action: std::ffi::OsString,
+    },
+    #[cfg(target_os = "macos")]
+    Uninstall,
+}
 
 fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
-    let result = match (args.next().as_deref(), args.next()) {
+    let cli = Cli::parse();
+    let result = match cli.command {
         #[cfg(target_os = "linux")]
-        (Some(arg), Some(action)) if arg == "pi-setup" && args.next().is_none() => {
+        Some(Command::PiSetup { action }) => {
             // SAFETY: as for engine startup, there are no other threads yet.
             unsafe { shell::adopt_login_env() };
             shell::pi_setup(&action)
         }
-        #[cfg(feature = "desktop")]
-        (None, None) => app(false),
-        #[cfg(feature = "desktop")]
-        (Some(arg), None) if arg == "--hidden" => app(true),
-        (Some(arg), None) if arg == "--version" => {
+        None if cli.version => {
             println!(
                 "{}",
                 option_env!("PIRON_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
@@ -42,25 +61,23 @@ fn main() -> ExitCode {
             Ok(())
         }
         #[cfg(windows)]
-        (Some(arg), None) if arg == "engine" => {
-            state_dir().and_then(|dir| engine::run(dir.join("native")))
-        }
+        Some(Command::Engine) => state_dir().and_then(|dir| engine::run(dir.join("native"))),
         #[cfg(unix)]
         // The state folder comes first, so the login shell can't move it away from
         // where `piron connect` looks.
-        (Some(arg), None) if arg == "engine" => state_dir().and_then(|dir| {
+        Some(Command::Engine) => state_dir().and_then(|dir| {
             // SAFETY: the engine's runtime, and so its threads, start after.
             unsafe { shell::adopt_login_env() };
             engine::run(dir)
         }),
         #[cfg(target_os = "linux")]
-        (Some(arg), None) if arg == "connect" => state_dir().and_then(|dir| connect::run(&dir)),
+        Some(Command::Connect) => state_dir().and_then(|dir| connect::run(&dir)),
         #[cfg(target_os = "macos")]
-        (Some(arg), None) if arg == "uninstall" => uninstall(),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
+        Some(Command::Uninstall) => uninstall(),
+        #[cfg(feature = "desktop")]
+        None => app(cli.hidden),
+        #[cfg(not(feature = "desktop"))]
+        None => return ExitCode::from(2),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -83,32 +83,10 @@ struct Entry {
     oid: String,
 }
 
-#[derive(Debug)]
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(runs: &Path) -> Result<Self> {
-        let dir = runs.join(uuid::Uuid::new_v4().to_string());
-        std::fs::create_dir_all(dir.join("objects"))
-            .with_context(|| format!("creating {}", dir.display()))?;
-        Ok(Self(dir))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        if let Err(e) = std::fs::remove_dir_all(&self.0)
-            && e.kind() != ErrorKind::NotFound
-        {
-            eprintln!("removing {}: {e}", self.0.display());
-        }
-    }
-}
-
 /// Git commands that write to a scratch object store, never to the repository or a chat's store.
 #[derive(Debug)]
 struct Git {
-    scratch: Scratch,
+    scratch: tempfile::TempDir,
     dir: PathBuf,
     /// Whether `dir` is a chat's bare store, not a working tree.
     bare: bool,
@@ -117,7 +95,7 @@ struct Git {
 }
 
 impl Git {
-    fn in_repo(repo: &Repo, scratch: Scratch, extra: &[&Path]) -> Self {
+    fn in_repo(repo: &Repo, scratch: tempfile::TempDir, extra: &[&Path]) -> Self {
         Self {
             scratch,
             dir: repo.top.clone(),
@@ -126,7 +104,7 @@ impl Git {
         }
     }
 
-    fn in_store(store: PathBuf, scratch: Scratch) -> Self {
+    fn in_store(store: PathBuf, scratch: tempfile::TempDir) -> Self {
         Self {
             scratch,
             alternates: alternate_dirs(&[&store.join("objects")]),
@@ -141,7 +119,7 @@ impl Git {
         command
             .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
             .args(args)
-            .env("GIT_OBJECT_DIRECTORY", self.scratch.0.join("objects"))
+            .env("GIT_OBJECT_DIRECTORY", self.scratch.path().join("objects"))
             .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", &self.alternates)
             .env("GIT_LITERAL_PATHSPECS", "1");
         if self.bare {
@@ -213,6 +191,7 @@ impl Turns {
             }
             _ => {}
         }
+        std::fs::create_dir_all(runs)?;
         Ok(Self {
             dir,
             cache: Mutex::default(),
@@ -230,7 +209,11 @@ impl Turns {
 
     pub async fn after(&self, session: &str, before: &Snapshot) -> Result<Run> {
         let SnapshotInner { repo, git, tree } = &*before.0;
-        let git = Git::in_repo(repo, self.scratch()?, &[&git.scratch.0.join("objects")]);
+        let git = Git::in_repo(
+            repo,
+            self.scratch()?,
+            &[&git.scratch.path().join("objects")],
+        );
         let trees = Trees {
             before: tree.clone(),
             after: self::tree(repo, &git).await?,
@@ -496,7 +479,7 @@ impl Turns {
             return Ok(None);
         }
         let SnapshotInner { repo, git, tree } = &*live.before.0;
-        let live_objects = git.scratch.0.join("objects");
+        let live_objects = git.scratch.path().join("objects");
         let saved_objects = self.store(session)?.join("objects");
         let mut objects = vec![live_objects.as_path()];
         if saved_objects.exists() {
@@ -533,8 +516,10 @@ impl Turns {
         write_pair(git, changes).await.map(Some)
     }
 
-    fn scratch(&self) -> Result<Scratch> {
-        Scratch::new(&self.dir.join("runs"))
+    fn scratch(&self) -> Result<tempfile::TempDir> {
+        let scratch = tempfile::tempdir_in(self.dir.join("runs"))?;
+        std::fs::create_dir(scratch.path().join("objects"))?;
+        Ok(scratch)
     }
 
     fn store(&self, session: &str) -> Result<PathBuf> {
@@ -621,7 +606,7 @@ async fn write_tree(
         }
         let _ = write!(info, "{} {}\t{path}\0", entry.mode, entry.oid);
     }
-    let index = git.scratch.0.join(index);
+    let index = git.scratch.path().join(index);
     let mut update = git.command(&["update-index", "-z", "--index-info"]);
     update.env("GIT_INDEX_FILE", &index);
     run(update, &[], Some(info)).await?;
@@ -837,7 +822,7 @@ async fn tree(repo: &Repo, git: &Git) -> Result<String> {
         }
         // A fresh copy each time, so the after tree has what a run committed.
         let src = repo.index.clone();
-        let index = git.scratch.0.join("index");
+        let index = git.scratch.path().join("index");
         let dst = index.clone();
         tokio::task::spawn_blocking(move || match std::fs::copy(&src, &dst) {
             Ok(_) => Ok(()),
@@ -1258,7 +1243,7 @@ mod tests {
 
         let turns = Turns::new(dir.path().join("turns")).unwrap();
         let before = turns.before(&repo).await.unwrap().unwrap();
-        assert!(!before.0.git.scratch.0.join("index").exists());
+        assert!(!before.0.git.scratch.path().join("index").exists());
 
         std::fs::create_dir_all(repo.join("newdir/sub")).unwrap();
         std::fs::write(repo.join("newdir/keep.txt"), "keep\n").unwrap();

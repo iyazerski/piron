@@ -2316,6 +2316,7 @@ name = "piron"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "clap",
  "embed-resource",
  "nix",
  "piron-engine",
@@ -2334,6 +2335,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "futures-util",
+ "glob",
  "libc",
  "nix",
  "notify",
@@ -2370,7 +2372,6 @@ dependencies = [
  "serde",
  "tempfile",
  "tokio",
- "uuid",
  "walkdir 3.1.1",
 ]
 
@@ -2471,6 +2472,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "url",
  "windows-sys 0.101.0",
 ]
 
@@ -2511,6 +2513,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shlex",
+ "tempfile",
  "tokio",
  "url",
  "uuid",

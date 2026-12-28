@@ -16,6 +16,7 @@ desktop = ["dep:piron-ui"]
 
 [dependencies]
 anyhow.workspace = true
+clap.workspace = true
 piron-ui = { workspace = true, optional = true }
 piron-process.workspace = true
 piron-engine = { path = "crates/engine" }
@@ -43,6 +44,7 @@ repository = "https://github.com/iyazerski/piron"
 publish = false
 
 [workspace.dependencies]
+glob = "0.3"
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 axum-extra = { version = "0.12", default-features = false, features = ["cookie", "typed-header"] }

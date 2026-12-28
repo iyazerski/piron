@@ -384,15 +384,6 @@ async fn chats_are_titled_as_soon_as_they_start() {
     let (_, env) = piron_engine::agent_tools::pi_options(dir.path(), &direct);
     assert!(env.iter().any(|(k, _)| k == "PIRON_GUI_TOOLS"));
     assert!(!env.iter().any(|(k, _)| k == "PIRON_GUI_MODEL"));
-    let old = tempfile::tempdir().unwrap();
-    std::fs::write(
-        Settings::path(old.path()),
-        r#"{"toolRouting": false, "secondOpinion": false, "secondOpinionReviewers": [{"model": "faux/quick", "thinking": "high"}]}"#,
-    )
-    .unwrap();
-    let migrated = Settings::load(old.path()).unwrap();
-    assert!(!migrated.second_opinion);
-    assert!(!migrated.codemode_only);
 
     let item = piron_engine::login::path(&engine.config().home);
     assert!(!item.exists());

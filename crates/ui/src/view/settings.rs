@@ -115,14 +115,15 @@ pub fn sidebar(s: &State, page: &SettingsPage, k: &Kit) -> El {
     let item = |section| {
         let (title, key, _, icon) = section_meta(section);
         let selected = page.section == section;
-        let row = if section == Section::About && s.prefs.borrow().available_release.is_some() {
-            super::sidebar::update_row(k, title, icon, selected)
-        } else {
-            SidebarRow::new(title)
-                .icon(icon)
-                .selected(selected)
-                .build(k)
-        };
+        let mut row = SidebarRow::new(title)
+            .icon(icon)
+            .selected(selected)
+            .build(k);
+        if section == Section::About && s.prefs.borrow().available_release.is_some() {
+            row = row
+                .description("Piron update available")
+                .child(super::widgets::update_dot(k).pin(None, Some(4.0), Some(8.0), None));
+        }
         row.key(key)
             .on_press(move |s: &mut State| s.show_settings_section(section))
             .role("listitem")

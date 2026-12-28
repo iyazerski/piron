@@ -1,7 +1,7 @@
 use std::hash::{Hash, Hasher};
 
 use chrono::{DateTime, Utc};
-use rune::{Anim, El, Icon, el, icon, memo, row, text};
+use rune::{El, el, memo, row, text};
 use rune_kit::shell::{ROW_HEIGHT, RowStatus, Sidebar, SidebarRow};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 use rustc_hash::FxHasher;
@@ -69,21 +69,14 @@ fn build_view(s: &State, k: &Kit, on_new: bool, now: DateTime<Utc>) -> El {
             .build(k)
             .key("search-row")
     };
+    let settings = SidebarRow::new("Settings").icon(&icons::SETTINGS);
     let settings = if s.prefs.borrow().available_release.is_some() {
-        update_row(k, "Settings", &icons::SETTINGS, false)
-            .description("⌘, · Piron update available")
-            .child(el().grow(1.0))
-            .child(
-                text("⌘,")
-                    .font(k.ty.small)
-                    .color(k.c.text_faint)
-                    .a11y_hidden(),
-            )
-    } else {
-        SidebarRow::new("Settings")
-            .icon(&icons::SETTINGS)
-            .detail("⌘,")
+        settings
+            .trailing(update_dot(k))
             .build(k)
+            .description("Piron update available")
+    } else {
+        settings.build(k)
     }
     .key("settings")
     .on_press(State::open_settings)
@@ -134,35 +127,6 @@ fn build_view(s: &State, k: &Kit, on_new: bool, now: DateTime<Utc>) -> El {
         bar = bar.child(project(s, &prefs, k, key, &items, now));
     }
     bar.build(k)
-}
-
-// SidebarRow stretches its label, so its status and trailing slots both sit at the far edge.
-pub(super) fn update_row(k: &Kit, title: &str, glyph: &'static Icon, selected: bool) -> El {
-    let (ink, tint) = if selected {
-        (k.c.text_base, k.c.icon_base)
-    } else {
-        (k.c.text_muted, k.c.icon_muted)
-    };
-    let mut item = row()
-        .label(title)
-        .description("Piron update available")
-        .w_full()
-        .h(k.text_size(ROW_HEIGHT))
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(k.radius.md)
-        .motion(k.motion.control)
-        .hover_motion(Anim::INSTANT, Anim::INSTANT)
-        .focusable(true)
-        .focus_selected(selected)
-        .child(icon(glyph, k.text_size(16.0)).color(tint).a11y_hidden())
-        .child(text(title).font(k.ty.ui).color(ink).a11y_hidden())
-        .child(update_dot(k));
-    if selected {
-        item = item.fill(k.c.pressed);
-    }
-    k.interactive(item)
 }
 
 fn project(

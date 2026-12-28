@@ -53,7 +53,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
         .or_else(|| levels.first())
         .map(String::as_str);
 
-    let tools = if crate::supports_computer_use() {
+    let tools = if page.supports_computer_use() {
         "Browser and computer use"
     } else {
         "Browser use"
@@ -93,7 +93,7 @@ fn gui_model(s: &State, page: &SettingsPage, k: &Kit, layer: &mut Vec<El>) -> El
     setting_row(
         k,
         "Model",
-        Some(if crate::supports_computer_use() {
+        Some(if page.supports_computer_use() {
             "Runs browser and computer tasks for the agent."
         } else {
             "Runs browser tasks for the agent."
@@ -142,11 +142,11 @@ pub(super) fn agent_tools(
         .w_full()
         .pt(4.0)
         .children(agent_tool(page, k, AgentTool::Browser));
-    if crate::supports_computer_use() {
+    if page.supports_computer_use() {
         gui_body = gui_body.children(agent_tool(page, k, AgentTool::Computer));
     }
     if let Some(settings) = &page.settings
-        && (settings.browser_use || settings.computer_use)
+        && (settings.browser_use || (page.supports_computer_use() && settings.computer_use))
         && let Some((s, layer)) = &mut pickers
     {
         gui_body = gui_body.child(gui_mode(settings.gui_mode, k));
@@ -158,7 +158,7 @@ pub(super) fn agent_tools(
         gui_body = gui_body.child(error_line(k, &format!("Couldn't check the tools: {why}")));
     }
 
-    let gui_heading = if crate::supports_computer_use() {
+    let gui_heading = if page.supports_computer_use() {
         "Browser and computer"
     } else {
         "Browser"
@@ -182,10 +182,15 @@ fn agent_tool(page: &SettingsPage, k: &Kit, tool: AgentTool) -> Vec<El> {
         AgentTool::Browser => (
             "Browser use",
             "Lets the agent use Chrome, Brave, Opera, and other Chromium browsers.",
-            if crate::supports_computer_use() {
-                "Install browse from opencode.ai? It then opens your browser to add its extension."
-            } else {
+            if page
+                .tools
+                .status
+                .as_ref()
+                .is_some_and(|s| s.browser_pairing_code)
+            {
                 "Install browse from opencode.ai? You then add its browser extension and enter a code."
+            } else {
+                "Install browse from opencode.ai? It then opens your browser to add its extension."
             },
             "browse is connected to your browser.",
         ),

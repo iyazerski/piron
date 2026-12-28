@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use super::{AlertKind, Engine, State, cwd_of, known};
 use crate::runtime::Runtime;
-use piron_pi::Group;
+use piron_process::Group;
 
 const MAX_RUNNING: usize = 8;
 const MAX_RETAINED: usize = 32;

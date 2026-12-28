@@ -115,7 +115,7 @@ impl Client {
         let saved = store.load()?;
         let relay = match (&saved, relay.map(|r| r.trim().trim_end_matches('/'))) {
             (Some(link), Some(other)) if other != link.relay => {
-                bail!("this Mac is linked to {}; unlink it first", link.relay)
+                bail!("this computer is linked to {}; unlink it first", link.relay)
             }
             (Some(link), _) => link.relay.clone(),
             (None, relay) => relay.unwrap_or(DEFAULT_RELAY).to_owned(),
@@ -184,7 +184,7 @@ impl Client {
             None => {
                 let mut link = store
                     .load()?
-                    .context("this Mac was unlinked while a phone linked")?;
+                    .context("this computer was unlinked while a phone linked")?;
                 link.phones.push(secret.clone());
                 store.save(&link)?;
                 self.phones.add(&secret)?;
@@ -200,12 +200,14 @@ impl Client {
     pub fn unlink(&self, phone: &str) -> Result<()> {
         let store = self.store();
         let mut tasks = self.tasks();
-        let mut link = store.load()?.context("this Mac has no linked phones")?;
+        let mut link = store
+            .load()?
+            .context("this computer has no linked phones")?;
         let at = link
             .phones
             .iter()
             .position(|secret| seal::Keys::derive(secret).is_ok_and(|keys| keys.phone == phone))
-            .context("this phone isn't linked to this Mac")?;
+            .context("this phone isn't linked to this computer")?;
         link.phones.remove(at);
         if !link.phones.is_empty() {
             store.save(&link)?;
@@ -218,10 +220,10 @@ impl Client {
         tasks.pairing = None;
         tasks.connection = None;
         let version = self.version;
-        // The phone shows a Mac the relay keeps as offline until it's removed there.
+        // The phone shows a computer the relay keeps as offline until it's removed there.
         tokio::spawn(async move {
             if let Err(e) = transport::forget(&link, version).await {
-                eprintln!("relay: the relay may still list this Mac: {e:#}");
+                eprintln!("relay: the relay may still list this computer: {e:#}");
             }
         });
         Ok(())

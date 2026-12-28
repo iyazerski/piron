@@ -993,11 +993,11 @@ fn remove_leaf(path: &Path) -> std::io::Result<()> {
 
 // Stage the actual links on the worktree volume. A missing privilege, unsupported
 // filesystem or invalid target must fail before undo removes any worktree files.
-#[cfg(windows)]
 fn stage_links(
     top: &Path,
     restore: &[(String, String, Vec<u8>)],
 ) -> Result<Option<tempfile::TempDir>> {
+    #[cfg(windows)]
     use std::os::windows::fs::{symlink_dir, symlink_file};
 
     let mut links = restore
@@ -1008,34 +1008,46 @@ fn stage_links(
         return Ok(None);
     }
     let staged = tempfile::tempdir_in(top)?;
+    #[cfg(windows)]
     let parents: BTreeSet<_> = restore
         .iter()
         .filter_map(|(path, _, _)| Path::new(path).parent().map(|p| top.join(p)))
         .collect();
     for (i, (path, _, bytes)) in links.enumerate() {
         let link = staged.path().join(i.to_string());
-        let target =
-            Path::new(std::str::from_utf8(bytes).context("invalid Windows symlink target")?);
-        // Git stores only the target text. Resolve relative to the final link, not staging.
-        let resolved = top.join(path).with_file_name(target);
-        // Don't trigger network access by probing UNC targets from Git blobs.
-        let local = match target.components().next() {
-            Some(std::path::Component::Prefix(p)) => matches!(p.kind(), std::path::Prefix::Disk(_)),
-            _ => true,
-        };
-        let is_dir = parents
-            .range(resolved.clone()..)
-            .next()
-            .is_some_and(|p| p.starts_with(&resolved))
-            || (local && resolved.is_dir());
-        if is_dir {
-            symlink_dir(target, link)
-        } else {
-            symlink_file(target, link)
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            std::os::unix::fs::symlink(OsStr::from_bytes(bytes), link)
+                .with_context(|| format!("staging symbolic link {path}"))?;
         }
-        .with_context(|| {
-            format!("Can't restore symbolic link {path}. Check Developer Mode or symlink permissions. No files were changed.")
-        })?;
+        #[cfg(windows)]
+        {
+            let target =
+                Path::new(std::str::from_utf8(bytes).context("invalid Windows symlink target")?);
+            // Git stores only the target text. Resolve relative to the final link, not staging.
+            let resolved = top.join(path).with_file_name(target);
+            // Don't trigger network access by probing UNC targets from Git blobs.
+            let local = match target.components().next() {
+                Some(std::path::Component::Prefix(p)) => {
+                    matches!(p.kind(), std::path::Prefix::Disk(_))
+                }
+                _ => true,
+            };
+            let is_dir = parents
+                .range(resolved.clone()..)
+                .next()
+                .is_some_and(|p| p.starts_with(&resolved))
+                || (local && resolved.is_dir());
+            let result = if is_dir {
+                symlink_dir(target, link)
+            } else {
+                symlink_file(target, link)
+            };
+            result.with_context(|| format!(
+                "Can't restore symbolic link {path}. Check Developer Mode or symlink permissions. No files were changed."
+            ))?;
+        }
     }
     Ok(Some(staged))
 }
@@ -1046,11 +1058,9 @@ fn apply_undo(
     to_restore: Vec<(String, String, Vec<u8>)>,
 ) -> Result<()> {
     #[cfg(unix)]
-    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
 
-    #[cfg(windows)]
     let staged = stage_links(top, &to_restore)?;
-    #[cfg(windows)]
     let mut links = staged
         .iter()
         .flat_map(|dir| (0..).map(|i| dir.path().join(i.to_string())));
@@ -1084,9 +1094,6 @@ fn apply_undo(
             remove_leaf(&full).with_context(|| format!("removing {}", full.display()))?;
         }
         if mode == "120000" {
-            #[cfg(unix)]
-            let result = std::os::unix::fs::symlink(OsStr::from_bytes(&bytes), &full);
-            #[cfg(windows)]
             let result = std::fs::rename(links.next().expect("staged link"), &full);
             result.with_context(|| format!("restoring symlink {}", full.display()))?;
             continue;

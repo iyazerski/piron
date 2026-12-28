@@ -369,7 +369,14 @@ async fn call_tool(
     }
     match app.hub.call(&machine, sealed).await {
         Ok(sealed) => Json(Reply::Sealed(sealed)).into_response(),
-        Err(error) => failure(StatusCode::BAD_REQUEST, error),
+        Err(error) => match piron_relay_proto::CallError::from_wire(&error) {
+            Some(code) => (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": error, "code": code})),
+            )
+                .into_response(),
+            None => failure(StatusCode::BAD_REQUEST, error),
+        },
     }
 }
 

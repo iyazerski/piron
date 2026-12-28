@@ -2,7 +2,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -16,9 +16,8 @@ use objc2_core_services::{
     kFSEventStreamEventFlagKernelDropped, kFSEventStreamEventFlagMustScanSubDirs,
     kFSEventStreamEventFlagUserDropped, kFSEventStreamEventIdSinceNow,
 };
-use tokio::sync::Notify;
 
-use super::Changes;
+use super::{Changes, Pending};
 
 #[derive(Debug)]
 pub struct Watcher {
@@ -40,8 +39,7 @@ struct Shared {
     /// and as the caller gave it.
     reported: PathBuf,
     given: PathBuf,
-    pending: Mutex<Changes>,
-    notify: Notify,
+    pending: Pending,
 }
 
 impl Watcher {
@@ -53,8 +51,7 @@ impl Watcher {
         let shared = Arc::new(Shared {
             reported,
             given: dir.to_owned(),
-            pending: Mutex::default(),
-            notify: Notify::new(),
+            pending: Pending::default(),
         });
         let paths = CFArray::from_retained_objects(&[path]);
         let mut context = FSEventStreamContext {
@@ -104,14 +101,7 @@ impl Watcher {
     }
 
     pub async fn changes(&self) -> Changes {
-        loop {
-            let notified = self.shared.notify.notified();
-            let changes = std::mem::take(&mut *self.shared.pending.lock().expect("lock poisoned"));
-            if changes != Changes::default() {
-                return changes;
-            }
-            notified.await;
-        }
+        self.shared.pending.drain(Duration::ZERO).await
     }
 }
 
@@ -150,25 +140,21 @@ unsafe extern "C-unwind" fn callback(
             std::slice::from_raw_parts(flags.as_ptr(), count),
         )
     };
-    let mut pending = shared.pending.lock().expect("lock poisoned");
-    for (&path, &flag) in paths.iter().zip(flags) {
-        if flag & DROPPED != 0 {
-            pending.rescan = true;
-            continue;
+    shared.pending.record(|pending| {
+        for (&path, &flag) in paths.iter().zip(flags) {
+            if flag & DROPPED != 0 {
+                pending.rescan = true;
+                continue;
+            }
+            // SAFETY: FSEvents' paths are NUL-terminated.
+            let path = Path::new(std::ffi::OsStr::from_bytes(
+                unsafe { CStr::from_ptr(path) }.to_bytes(),
+            ));
+            if let Ok(rest) = path.strip_prefix(&shared.reported) {
+                pending.paths.insert(shared.given.join(rest));
+            }
         }
-        // SAFETY: FSEvents' paths are NUL-terminated.
-        let path = Path::new(std::ffi::OsStr::from_bytes(
-            unsafe { CStr::from_ptr(path) }.to_bytes(),
-        ));
-        if let Ok(rest) = path.strip_prefix(&shared.reported) {
-            pending.paths.insert(shared.given.join(rest));
-        }
-    }
-    let wake = pending.rescan || !pending.paths.is_empty();
-    drop(pending);
-    if wake {
-        shared.notify.notify_one();
-    }
+    });
 }
 
 unsafe extern "C-unwind" fn retain(info: *const c_void) -> *const c_void {

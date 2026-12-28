@@ -4,6 +4,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
+use piron_prompt::{IMAGE_TYPES, MAX_IMAGES};
 use rustc_hash::FxHashMap;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -22,8 +23,6 @@ const DEFAULT_CHATS: usize = 50;
 const MAX_CHATS: usize = 500;
 const DEFAULT_GROUP_CHATS: usize = 5;
 const MAX_MESSAGES: usize = 500;
-const MAX_IMAGES: usize = 8;
-const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -839,6 +838,13 @@ async fn list_models(engine: &Engine) -> Result<Value> {
         .iter()
         .map(|m| {
             let mut out = model(m);
+            let configured =
+                (available.default.as_ref() == Some(&m.id)).then_some(&available.reasoning);
+            let fallback = configured
+                .filter(|level| m.levels.contains(level))
+                .or_else(|| m.levels.iter().find(|level| *level == "medium"))
+                .or_else(|| m.levels.first());
+            out["defaultReasoning"] = json!(fallback);
             if !picked.is_empty() && !picked.contains(&m.id) {
                 out["hidden"] = json!(true);
             }

@@ -372,9 +372,8 @@ impl State {
     }
 
     pub fn open_setup_tour(&mut self) {
-        if self.window == Window::Quick {
-            self.api.peer().update(|s, _| s.open_setup_tour());
-            return self.hide();
+        if self.forward_to_main(|s, _| s.open_setup_tour()) {
+            return;
         }
         if self.settings_page().is_some() {
             self.close_settings();

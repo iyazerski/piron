@@ -469,6 +469,7 @@ fn agent_tools_keep_working_when_a_tool_check_fails() {
             web: Some(crate::data::ToolStatus::Ready),
             browser: Some(crate::data::ToolStatus::Ready),
             computer: None,
+            browser_pairing_code: false,
             errors: crate::data::ToolErrors {
                 computer: Some("cua-driver crashed".to_owned()),
                 ..crate::data::ToolErrors::default()
@@ -477,15 +478,13 @@ fn agent_tools_keep_working_when_a_tool_check_fails() {
     });
     settle(&mut ui);
     let partial = ui.elements();
-    if cfg!(target_os = "macos") {
-        assert!(
-            partial.iter().any(|e| e
-                .text
-                .as_deref()
-                .is_some_and(|t| t.contains("Couldn't check computer use: cua-driver crashed"))),
-            "failing computer-use check reports its own error inline"
-        );
-    }
+    assert!(
+        partial.iter().any(|e| e
+            .text
+            .as_deref()
+            .is_some_and(|t| t.contains("Couldn't check computer use: cua-driver crashed"))),
+        "failing computer-use check reports its own error inline"
+    );
     let web_on = partial
         .into_iter()
         .find(|e| e.label.as_deref() == Some("Web access"))

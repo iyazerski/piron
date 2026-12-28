@@ -393,9 +393,7 @@ fn about_settings_updates_pi_reports_bugs_and_opens_setup() {
     assert!(has_label(&updated, "Version 0.49.0 is available"));
     assert!(has("browse") && has("0.3.0"));
     assert!(has_label(&updated, "Version 0.4.0 is available"));
-    if cfg!(target_os = "macos") {
-        assert!(has("cua-driver") && has("0.73.0"));
-    }
+    assert!(has("cua-driver") && has("0.73.0"));
     click_label(&mut ui, "Update browse");
     assert!(matches!(
         ui.state.settings_page().unwrap().tools.browser_update.state,

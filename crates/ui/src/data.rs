@@ -380,6 +380,7 @@ pub struct Model {
     pub label: Option<String>,
     #[serde(default)]
     pub reasoning_levels: Vec<String>,
+    pub default_reasoning: Option<String>,
     /// Left out of the chat model picker in Settings.
     #[serde(default)]
     pub hidden: bool,
@@ -390,7 +391,6 @@ pub struct Model {
 pub struct Models {
     pub models: Vec<Model>,
     pub default: Option<String>,
-    pub default_reasoning: String,
 }
 
 impl Models {
@@ -408,17 +408,10 @@ impl Models {
         let Some(chosen) = chosen else {
             return (None, None);
         };
-        let supported = |level: &str| chosen.reasoning_levels.iter().any(|l| l == level);
         let level = previous
             .and(reasoning)
-            .filter(|level| supported(level))
-            .or_else(|| {
-                (Some(&chosen.id) == self.default.as_ref())
-                    .then_some(self.default_reasoning.as_str())
-                    .filter(|level| supported(level))
-            })
-            .or_else(|| supported("medium").then_some("medium"))
-            .or_else(|| chosen.reasoning_levels.first().map(String::as_str));
+            .filter(|level| chosen.reasoning_levels.iter().any(|l| l == level))
+            .or(chosen.default_reasoning.as_deref());
         (Some(chosen.id.clone()), level.map(str::to_owned))
     }
 }
@@ -708,6 +701,8 @@ pub struct ToolErrors {
 /// with the reason in `errors`, so one failing probe doesn't hide the other tools.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ToolStatuses {
+    #[serde(rename = "browserPairingCode", default)]
+    pub browser_pairing_code: bool,
     pub web: Option<ToolStatus>,
     pub browser: Option<ToolStatus>,
     pub computer: Option<ToolStatus>,
@@ -883,8 +878,8 @@ mod tests {
     fn new_chat_picks_use_available_history_or_pis_defaults() {
         let mut models: Models = serde_json::from_value(serde_json::json!({
             "models": [
-                {"id":"openai/gpt","reasoningLevels":["off","medium","high"]},
-                {"id":"fake/quick","reasoningLevels":["off"]}
+                {"id":"openai/gpt","defaultReasoning":"medium","reasoningLevels":["off","medium","high"]},
+                {"id":"fake/quick","defaultReasoning":"off","reasoningLevels":["off"]}
             ],
             "default":"openai/gpt","defaultReasoning":"medium"
         }))
@@ -906,7 +901,7 @@ mod tests {
                 (Some(expected.0), Some(expected.1))
             );
         }
-        models.default_reasoning = "high".to_owned();
+        models.models[0].default_reasoning = Some("high".to_owned());
         let got = models.fitted(None, None);
         assert_eq!(got.1.as_deref(), Some("high"));
     }

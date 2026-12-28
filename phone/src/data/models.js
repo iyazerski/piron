@@ -25,8 +25,6 @@ export function scoreQuery(query, value) {
   return n === needle.length ? score : null;
 }
 
-const DEFAULT_LEVELS = ["off", "minimal", "low", "medium", "high"];
-
 const catalogs = new Map();
 export function catalog(machine, refresh = false) {
   let entry = catalogs.get(machine);
@@ -39,8 +37,16 @@ export function catalog(machine, refresh = false) {
     entry.promise = call(machine, "list_models").then(result => {
       entry.checked = Date.now();
       entry.default = result.default;
-      entry.defaultReasoning = result.defaultReasoning;
-      return (entry.ready = result.models || []);
+
+      const models = result.models || [];
+      // Protocol 7 engines predating per-model defaults only send the catalog default.
+      for (const model of models) {
+        if ("defaultReasoning" in model) continue;
+        const levels = model.reasoningLevels || [];
+        const normal = model.id === result.default ? result.defaultReasoning : "medium";
+        model.defaultReasoning = levels.includes(normal) ? normal : levels.includes("medium") ? "medium" : levels[0];
+      }
+      return (entry.ready = models);
     }, error => { entry.checked = Date.now(); throw error; })
       .finally(() => { entry.loading = false; });
   }
@@ -49,5 +55,5 @@ export function catalog(machine, refresh = false) {
 
 export function levelsOf(models, model) {
   const own = models.find(m => m.id === model)?.reasoningLevels;
-  return own?.length ? own : DEFAULT_LEVELS;
+  return own || [];
 }

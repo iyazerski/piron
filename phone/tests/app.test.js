@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mountPhone } from "./harness.js";
 
 for (const [name, outcomes, accepted] of [
+  ["retry codes take precedence over display text", ["disconnected", "offline", "ok"], true],
   ["a first offline answer fails immediately", ["this Mac is offline"], false],
   ["a disconnect stays uncertain while the Mac is offline", ["this Mac went offline", "this Mac is offline", "ok"], true],
   ["a network failure stays uncertain while the Mac is offline", ["network", "this Mac is offline", "ok"], true],
@@ -21,6 +22,7 @@ for (const [name, outcomes, accepted] of [
         if (outcome === "gateway") return new Response("Bad Gateway", { status: 502 });
         if (outcome === "pending") return reply(data, { pending: true });
         if (outcome === "ok") return reply(data, { ok: { delivery: "run" } });
+        if (["disconnected", "offline"].includes(outcome)) return Response.json({ code: outcome, error: "Unavailable" }, { status: 400 });
         return Response.json({ error: outcome }, { status: 503 });
       },
     });
@@ -30,7 +32,7 @@ for (const [name, outcomes, accepted] of [
       if (accepted) {
         expect(await sending).toEqual({ delivery: "run" });
       } else {
-        await expect(sending).rejects.toThrow("this Mac is offline");
+        await expect(sending).rejects.toThrow("This computer is offline");
       }
     } finally {
       await phone.close();

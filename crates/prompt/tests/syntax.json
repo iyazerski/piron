@@ -1,0 +1,17 @@
+{
+  "images": {"maxImages": 8, "maxEdge": 1600, "keepBytes": 1048576, "jpegQuality": 85, "types": ["image/png", "image/jpeg", "image/gif", "image/webp"]},
+  "files": [
+    ["src/one two", "@`src/one two`"],
+    ["`foo`", "@`` `foo` ``"],
+    ["a``b", "@```a``b```"],
+    [" x", "@`  x `"]
+  ],
+  "words": [
+    ["Read @src/x", "@src/x"],
+    ["@`src", null],
+    ["foo@bar", null],
+    ["check /a:b", "/a:b"],
+    ["$skill-2", "$skill-2"],
+    ["https://a", null]
+  ]
+}

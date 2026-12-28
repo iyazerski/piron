@@ -12,7 +12,7 @@ use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 
 #[cfg(unix)]
-use piron_pi::kill_group;
+use piron_process::kill_group;
 
 #[cfg(unix)]
 const POLL: Duration = Duration::from_millis(50);

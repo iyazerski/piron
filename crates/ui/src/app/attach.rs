@@ -4,6 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, RgbaImage};
+use piron_prompt::{IMAGE_TYPES, JPEG_QUALITY, KEEP_BYTES, MAX_EDGE, MAX_IMAGES};
 use rune::{ClipboardContent, Image, TextEdit, Tx};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -16,8 +17,6 @@ use crate::markup;
 /// 72-point thumbnails need 144 pixels on Retina displays.
 const THUMB_PX: u32 = 144;
 const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
-const MAX_EDGE: u32 = 1600;
-const KEEP_BYTES: usize = 1 << 20;
 const MAX_FILE: u64 = 64 << 20;
 
 #[derive(Debug, Serialize)]
@@ -86,6 +85,13 @@ impl State {
         self.next_attached += 1;
         let id = self.next_attached;
         let Some(page) = self.chat_mut() else { return };
+        if page.attached.len() >= MAX_IMAGES {
+            self.fail(
+                "Couldn't attach the image",
+                format!("A message takes up to {MAX_IMAGES} images"),
+            );
+            return;
+        }
         let number = page.next_image_number();
         let target = match &source {
             Source::Pasted(_, id) => format!("attachment:{id}").into(),
@@ -278,10 +284,7 @@ fn prepare_image(bytes: &[u8]) -> Result<(Payload, RgbaImage), String> {
     });
     let small = |image: &DynamicImage| image.width().max(image.height()) <= MAX_EDGE;
     if bytes.len() <= KEEP_BYTES
-        && matches!(
-            format,
-            ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP
-        )
+        && IMAGE_TYPES.contains(&format.to_mime_type())
         && decoded.as_ref().map_or(true, small)
     {
         let keep = Payload {
@@ -304,7 +307,7 @@ fn prepare_image(bytes: &[u8]) -> Result<(Payload, RgbaImage), String> {
     let mut white = RgbaImage::from_pixel(fitted.width(), fitted.height(), [255; 4].into());
     image::imageops::overlay(&mut white, &fitted.into_rgba8(), 0, 0);
     let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
         .encode_image(&DynamicImage::ImageRgba8(white).to_rgb8())
         .map_err(|e| e.to_string())?;
     Ok((

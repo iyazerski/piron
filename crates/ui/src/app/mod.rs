@@ -543,9 +543,22 @@ impl State {
         }
     }
 
-    pub fn open_main(&mut self) {
-        self.api.peer().update(|s, _| s.open());
+    fn forward_to_main(
+        &mut self,
+        action: impl FnOnce(&mut State, &mut Tx) + Send + 'static,
+    ) -> bool {
+        if self.window == Window::Main {
+            return false;
+        }
+        self.api.peer().update(action);
         self.hide();
+        true
+    }
+
+    pub fn open_main(&mut self) {
+        if !self.forward_to_main(|s, _| s.open()) {
+            self.open();
+        }
     }
 
     pub fn present(&mut self, id: &str) {

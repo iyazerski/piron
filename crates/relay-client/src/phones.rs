@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use piron_relay_proto::{Sealed, Up};
+use piron_relay_proto::{ENGINE_CALL_TIMEOUT as CALL_TIMEOUT, Sealed, Up};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -14,8 +14,6 @@ use tokio::time::Instant;
 use crate::Handler;
 use crate::seal::{self, Keys, Opened, Purpose, Replays};
 
-/// Shorter than the relay's 30 s deadline; a timed-out call may still have executed.
-const CALL_TIMEOUT: Duration = Duration::from_secs(25);
 const OP_KEPT: Duration = Duration::from_secs(10 * 60);
 const MAX_OPS: usize = 256;
 
@@ -94,7 +92,7 @@ impl Ops {
         let ended = tokio::time::timeout(wait, done.wait_for(Option::is_some)).await;
         match ended {
             Ok(Ok(outcome)) => outcome.clone(),
-            Ok(Err(_)) => Some(Err("the Mac dropped this call".into())),
+            Ok(Err(_)) => Some(Err("the computer dropped this call".into())),
             Err(_) => None,
         }
     }
@@ -154,7 +152,7 @@ impl Phones {
         purpose: Purpose,
     ) -> Result<(Arc<LinkedPhone>, Opened)> {
         let phone = self.lock().get(&sealed.phone).cloned().context(
-            "this phone isn't linked to this Mac: link it again from the Mac's Settings",
+            "this phone isn't linked to this computer: link it again from the computer's Settings",
         )?;
         tokio::task::spawn_blocking(move || {
             let opened = phone.keys.open(purpose, &sealed.data)?;
@@ -218,7 +216,7 @@ pub(crate) async fn answer(
                 Some(Ok(value)) => json!({ "ok": value }),
                 Some(Err(e)) => json!({ "error": e }),
                 None if tagged => json!({ "pending": true }),
-                None => json!({ "error": "the Mac didn't answer in time" }),
+                None => json!({ "error": "the computer didn't answer in time" }),
             }
         }
         Err(e) => json!({ "error": format!("a bad call: {e}") }),
@@ -290,7 +288,7 @@ pub(crate) async fn watch(
         _ = handler.watch(request.chat, frames) => false,
     };
     if unlinked {
-        let frame = Err("this phone was unlinked from this Mac".to_owned());
+        let frame = Err("this phone was unlinked from this computer".to_owned());
         let _ = ended.send(Up::Frame { id, frame }).await;
     }
 }

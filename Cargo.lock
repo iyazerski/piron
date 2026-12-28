@@ -2406,7 +2406,6 @@ dependencies = [
  "url",
  "uuid",
  "walkdir 3.1.1",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2423,6 +2422,9 @@ dependencies = [
 [[package]]
 name = "piron-prompt"
 version = "0.2.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "piron-relay"

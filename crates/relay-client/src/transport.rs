@@ -86,7 +86,7 @@ pub async fn run(
                 report(LinkStatus::Connecting, None);
             }
             Err(e) if is_rejected(&e) => {
-                eprintln!("relay: the relay rejected this Mac's token; link a phone again");
+                eprintln!("relay: the relay rejected this computer's token; link a phone again");
                 report(LinkStatus::Rejected, None);
                 return;
             }
@@ -141,7 +141,7 @@ pub async fn forget(link: &Link, version: &str) -> Result<()> {
         let mut socket = dial(&url, Some(&link.token)).await?;
         socket.send(encode(&hello(version))?).await?;
         socket.send(encode(&Up::Forget)?).await?;
-        // The relay closes once it has forgotten the Mac.
+        // The relay closes once it has forgotten the computer.
         while let Some(message) = socket.next().await {
             if message?.is_close() {
                 break;
@@ -238,7 +238,7 @@ async fn serve(
                 match frame {
                     Some(Ok(Message::Text(body))) => match serde_json::from_str::<Down>(&body) {
                         Ok(Down::Call { id, .. }) if calls.len() >= MAX_QUEUED_CALLS => {
-                            let busy = Up::Reply { id, result: Err("this Mac is busy; try again".into()) };
+                            let busy = Up::Reply { id, result: Err(piron_relay_proto::CallError::Busy.wire().into()) };
                             send_up(&mut sink, &busy, deadline).await?;
                         }
                         Ok(Down::Call { id, sealed }) => {
@@ -256,7 +256,7 @@ async fn serve(
                             while watches.try_join_next().is_some() {}
                             watching.retain(|_, handle| !handle.is_finished());
                             let opened = if watching.len() >= MAX_WATCHES {
-                                Err(anyhow!("this Mac follows too many chats; close some"))
+                                Err(anyhow!("this computer follows too many chats; close some"))
                             } else {
                                 phones.open(sealed, Purpose::Watch).await
                             };

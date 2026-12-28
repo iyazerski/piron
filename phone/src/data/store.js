@@ -8,7 +8,7 @@ export const statusOf = chat => (chat?.status || "idle").split(" ")[0];
 export const isStale = chat => /stale/.test(chat?.status || "");
 
 export const store = { machines: null, chats: null, loaded: new Set(), failed: new Set() };
-export const machineName = id => store.machines?.find(m => m.id === id)?.name || "Mac";
+export const machineName = id => store.machines?.find(m => m.id === id)?.name || "Computer";
 export const severalMacs = () => (store.machines?.length || 0) > 1;
 
 export const macState = m => !m.status.online ? "offline" : links.has(m.id) ? "ready" : "unlinked";
@@ -25,7 +25,7 @@ export async function loadMachines() {
   store.machines = (await post("/api/machines")).machines;
 }
 
-// Only a Mac's newest load may land: an answer that was slow must not replace a newer one.
+// Only a computer's newest load may land: an answer that was slow must not replace a newer one.
 const listing = new Map();
 export async function loadChats(m) {
   if (!m) { store.chats = []; return; }

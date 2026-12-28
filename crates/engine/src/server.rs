@@ -26,7 +26,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
 
 use crate::engine::{AlertKind, Engine};
-use crate::feed::{self, Feed};
+use crate::feed;
 use crate::tools::{self, SignInTargetArgs, Tool};
 
 /// Throttle layouts to about seven frames per second while replies stream.
@@ -243,12 +243,10 @@ fn subscribe(
         }
         "chat" => {
             let args: ChatArgs = tools::parse(args)?;
-            let changes = engine.subscribe_chat(&args.chat)?;
-            let feed = Feed::new(engine.clone(), args.chat.clone(), args.thinking);
             let chat = args.chat;
-            return Ok(subscriptions.spawn(feed::follow(
-                changes,
-                feed,
+            let subscription =
+                feed::Subscription::new(engine.clone(), chat.clone(), args.thinking)?;
+            return Ok(subscriptions.spawn(subscription.follow(
                 FRAME,
                 async move |result: Result<feed::Frame, String>| {
                     let bytes = match result {

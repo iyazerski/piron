@@ -369,16 +369,10 @@ fn strip_handoff_prefix(message: &str) -> &str {
 }
 
 fn thinking_level(effort: &str) -> Option<&'static str> {
-    Some(match effort {
-        "none" => "off",
-        "minimal" => "minimal",
-        "low" => "low",
-        "medium" => "medium",
-        "high" => "high",
-        "xhigh" => "xhigh",
-        "max" => "max",
-        _ => return None,
-    })
+    let level = if effort == "none" { "off" } else { effort };
+    crate::models::THINKING_LEVELS
+        .into_iter()
+        .find(|&known| known == level)
 }
 
 fn parse_usage(usage: &Value) -> Option<Usage> {

@@ -170,8 +170,8 @@ async fn chats_use_the_model_and_thinking_level_picked_for_them() {
     assert_eq!(
         models["models"],
         json!([
-            {"id": "faux/deep", "label": "Deep", "reasoningLevels": ["off", "minimal", "low", "medium", "high"]},
-            {"id": "faux/quick", "label": "Quick", "reasoningLevels": ["off"]},
+            {"id": "faux/deep", "label": "Deep", "defaultReasoning": "medium", "reasoningLevels": ["off", "minimal", "low", "medium", "high"]},
+            {"id": "faux/quick", "label": "Quick", "defaultReasoning": "off", "reasoningLevels": ["off"]},
         ])
     );
     assert_eq!(

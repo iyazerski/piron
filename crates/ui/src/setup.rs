@@ -122,14 +122,14 @@ pub async fn install_pi(
     cancel: tokio::sync::oneshot::Receiver<()>,
     progress: impl FnMut(String),
 ) -> Result<PiInfo, InstallError> {
+    if let Some(info) = inspect_pi().await.map_err(|e| InstallError {
+        message: e.to_string(),
+        log: None,
+    })? {
+        return Ok(info);
+    }
     #[cfg(windows)]
     let command = if crate::native_windows() {
-        if let Some(info) = inspect_pi().await.map_err(|e| InstallError {
-            message: e.to_string(),
-            log: None,
-        })? {
-            return Ok(info);
-        }
         piron_process::windows::powershell(include_str!("../../../scripts/windows-pi-install.ps1"))
             .map_err(|e| InstallError {
                 message: e.to_string(),
@@ -139,11 +139,7 @@ pub async fn install_pi(
         wsl_setup("install")?
     };
     #[cfg(unix)]
-    let command = {
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", include_str!("../../../scripts/pi-install.sh")]);
-        command
-    };
+    let command = Command::from(piron_process::pi_installer());
     run_pi_setup(
         command,
         "pi's installer",
@@ -174,7 +170,7 @@ pub async fn update_pi() -> Result<PiInfo, InstallError> {
             log: None,
         })?;
         let mut command = Command::from(rune::process::command(pi));
-        command.args(["update", "--self"]);
+        command.args(piron_process::PI_UPDATE_ARGS);
         command
     };
     run_pi_setup(command, "pi update", std::future::pending(), |_| {}).await
@@ -300,10 +296,7 @@ async fn run_pi_setup(
     let message = if let Some(message) = message {
         #[cfg(unix)]
         if let Some(pid) = child.id() {
-            // SAFETY: setsid above made this child the leader of its own group.
-            unsafe {
-                libc::killpg(pid as i32, libc::SIGKILL);
-            }
+            piron_process::kill_group(pid);
         }
         #[cfg(windows)]
         let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
@@ -340,7 +333,7 @@ async fn find_pi() -> Option<PathBuf> {
         return Some(pi);
     }
     let path = login_path().await?;
-    which::which_in_global("pi", Some(path)).ok()?.next()
+    piron_process::find_pi_in(Some(path))
 }
 
 #[cfg(unix)]
@@ -382,9 +375,7 @@ async fn login_path() -> Option<OsString> {
         .await
         .ok()?
         .ok()?;
-    piron_process::parse_login_env(&output.stdout)?
-        .into_iter()
-        .find_map(|(name, value)| (name == "PATH").then_some(value))
+    piron_process::tool_path(&piron_process::parse_login_env(&output.stdout)?)
 }
 
 pub(crate) fn parse_version(stdout: &str) -> Option<String> {

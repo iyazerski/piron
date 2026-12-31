@@ -24,7 +24,6 @@ extensions:
 	cd extensions && bun install --frozen-lockfile && bun run build "$(CURDIR)/target/pi"
 
 engine: extensions
-	scripts/sten.sh
 	PIRON_DIR="$(CURDIR)/target/dev" cargo run --locked -- engine
 
 app: extensions

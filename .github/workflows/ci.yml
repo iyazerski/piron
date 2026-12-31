@@ -118,7 +118,6 @@ jobs:
         run: |
           cargo build --no-default-features --locked -p piron
           cargo clippy --no-default-features --locked -p piron -- -D warnings
-          scripts/sten.sh
           sh scripts/test-wsl-install.sh target/debug/piron
 
   macos:
@@ -145,8 +144,6 @@ jobs:
           plutil -lint target/Piron.app/Contents/Info.plist
           plutil -lint assets/macos/entitlements.plist
           codesign --verify --strict --deep target/Piron.app
-          test -s target/Piron.app/Contents/Resources/sten-notices.txt
-          STEN_MODEL_DIR="$RUNNER_TEMP/empty-models" target/Piron.app/Contents/Helpers/sten status | grep -Fx '{"installed":false}'
 
   windows:
     needs: changes
@@ -196,11 +193,9 @@ jobs:
           New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-x86_64.tar.gz -Value "test" | Out-Null
           New-Item -ItemType File -Force -Path target\wsl\piron-engine-linux-aarch64.tar.gz -Value "test" | Out-Null
           ./scripts/windows-msix.ps1 -Version 0.6.1 -BuildProfile debug
-          $env:STEN_MODEL_DIR = Join-Path $env:RUNNER_TEMP "empty-models"
-          if ((& ./target/msix/sten.exe status) -ne '{"installed":false}') { throw "Can't run Windows Sten" }
           $package = [IO.Compression.ZipFile]::OpenRead((Resolve-Path target/Piron.msix))
           try {
-            foreach ($path in "Piron.exe", "sten.exe", "sten-notices.txt", "pi/chat.js", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
+            foreach ($path in "Piron.exe", "pi/chat.js", "wsl/piron-engine-linux-x86_64.tar.gz", "wsl/piron-engine-linux-aarch64.tar.gz") {
               if (!$package.GetEntry($path)) { throw "Missing $path in MSIX" }
             }
             $manifest = [xml]::new()

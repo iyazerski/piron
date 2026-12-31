@@ -15,7 +15,6 @@ Linux and WSL skip input idle checks. Native Windows uses user-scoped DPAPI for 
                                          │
                                          ├── pi --mode rpc  (one per active chat)
                                          ├── pi -p          (titles)
-                                         ├── sten           (dictation, on demand)
                                          └── git            (turn changes)
 ```
 
@@ -27,7 +26,9 @@ Linux and WSL skip input idle checks. Native Windows uses user-scoped DPAPI for 
 
 `piron-engine` decides when to start or stop a process, queue a message, or take a snapshot. `piron-pi` interprets RPC records and session files. `piron-git` reads the working tree and stores diffs. `piron-relay-client` owns phone links and authenticated transport. These three crates depend on neither the engine nor each other. The engine decides which tools a phone can call, what chat data to send and when to notify. The engine must finish the initial snapshot before it sends the prompt.
 
-The desktop app captures microphone audio. The engine owns the Sten child, so native Windows and WSL use separate workers and model stores. Only a desktop setting can opt in to the shared model download. Audio and project terms go over private pipes, never through pi. The worker exits after 60 seconds idle or when disabled. A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
+Desktop audio goes to the engine's in-process TinyASR recognizer, never to pi. The engine verifies model downloads and cached files before loading them, and releases the recognizer after 60 seconds idle or when disabled. Native Windows and WSL use separate model stores.
+
+A development run (`PIRON_DIR` set, or outside a bundle) leaves the installed engine's job and login item alone.
 
 On Linux and in WSL, the app runs `piron connect`, which joins its stdin and stdout to `engine.sock`, and first starts the engine in its own process group if nothing answers. `engine.lock` keeps a second engine from starting and records its PID and version so `piron connect` replaces an older engine after an upgrade. The Windows app runs the same command in the selected WSL distribution with `wsl.exe`, so it needs no open port, and the socket's 0600 mode stays the only access check. Paths in the API are the engine's, so the Windows app maps project folders in both directions with `wslpath`, refuses folders in another distribution, and doesn't open individual files inside WSL.
 

@@ -1,8 +1,7 @@
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use piron_engine::engine::Status;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{append, engine, last_reply, tool, until};
 
@@ -134,114 +133,57 @@ async fn chat_details_show_pr_states_from_github() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn dictation_uses_only_the_selected_project_and_chat() {
+async fn dictation_requires_desktop_opt_in() {
     let dir = tempfile::tempdir().unwrap();
-    let project = dir.path().join("Piron");
-    std::fs::create_dir(&project).unwrap();
-    std::fs::write(
-        project.join("Cargo.toml"),
-        r#"
-        [package]
-        name = "piron"
-        [workspace.dependencies]
-        rune = { git = "https://example.org/private" }
-    "#,
-    )
-    .unwrap();
-    std::fs::write(
-        project.join("package.json"),
-        r#"{"dependencies":{"@org/happy-dom":"1"}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        project.join("pyproject.toml"),
-        "[project]\ndependencies = ['httpx>=1']",
-    )
-    .unwrap();
     let engine = engine(dir.path(), Duration::from_secs(60)).await;
     assert!(tool(&engine, "start_dictation", json!({})).await.is_err());
-    // Stand-in for Sten: echo the request's terms as a transcript.
-    let helper = dir.path().join("sten");
-    std::fs::write(&helper, r#"#!/usr/bin/env bun
-if (process.argv[2] === "install") {
-    console.log('{"installed":true}');
-} else {
-    console.log('{"ready":1}');
-    let buffer = Buffer.alloc(0);
-    for await (const chunk of Bun.stdin.stream()) {
-        buffer = Buffer.concat([buffer,chunk]);
-        if (buffer.length < 4) continue;
-        const end = buffer.readUInt32BE() + 4;
-        if (buffer.length < end) continue;
-        const {bytes,sampleRate,vocabulary} = JSON.parse(buffer.subarray(4,end));
-        if (buffer.length < end + bytes) continue;
-        if (sampleRate !== 16000 || buffer.subarray(end,end+bytes).toString() !== "pcm!") process.exit(1);
-        console.log(JSON.stringify({text:JSON.stringify(vocabulary)}));
-        buffer = buffer.subarray(end+bytes);
+    for name in [
+        "start_dictation",
+        "dictation_audio",
+        "finish_dictation",
+        "cancel_dictation",
+    ] {
+        assert!(
+            !name
+                .parse::<piron_engine::tools::Tool>()
+                .unwrap()
+                .for_phone()
+        );
     }
+    engine.shutdown().await.unwrap();
 }
-"#).unwrap();
-    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    tool(&engine, "set_settings", json!({"dictation": true}))
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "downloads the TinyASR English model"]
+async fn dictation_recognizes_silence_at_device_sample_rate() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), Duration::from_secs(60)).await;
+    tool(&engine, "set_settings", json!({"dictation":true}))
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while tool(&engine, "dictation_status", json!({})).await.unwrap() != "ready" {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+    tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            let status = tool(&engine, "dictation_status", json!({})).await.unwrap();
+            if status == "ready" {
+                break;
+            }
+            assert!(status.get("downloading").is_some(), "{status}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
     .await
     .unwrap();
-    let vocabulary = async |target: Value| {
-        let session = tool(&engine, "start_dictation", target).await.unwrap();
-        let chunk = json!({"session":session, "sequence":0, "data":"cGNtIQ=="});
-        tool(&engine, "dictation_audio", chunk.clone())
-            .await
-            .unwrap();
-        assert!(tool(&engine, "dictation_audio", chunk).await.is_err());
-        let finish = json!({"session":session,"sequence":1,"sampleRate":16000});
-        let result = tool(&engine, "finish_dictation", finish.clone())
-            .await
-            .unwrap();
-        assert!(tool(&engine, "finish_dictation", finish).await.is_err());
-        serde_json::from_str::<Vec<String>>(result["text"].as_str().unwrap()).unwrap()
-    };
-    let id = engine.create(&project).await.unwrap();
-    engine
-        .send(
-            &id,
-            "Check `src/relay.rs` and WebSocket for GPUI and Parakeet",
-            Vec::new(),
-        )
-        .await
-        .unwrap();
-    last_reply(&engine, &id).await;
-
-    let draft = vocabulary(json!({"project":project})).await;
-    assert_eq!(draft, ["Piron", "rune", "happy-dom", "httpx"]);
-
-    std::fs::write(project.join("package.json"), "not JSON").unwrap();
-    let chat = vocabulary(json!({"chat":id})).await;
-    for term in ["Piron", "rune", "relay.rs", "WebSocket", "GPUI", "Parakeet"] {
-        assert!(
-            chat.iter().any(|t| t == term),
-            "{term} missing from {chat:?}"
-        );
-    }
-    assert!(!chat.iter().any(|t| t == "happy-dom" || t == "Check"));
-    assert!(vocabulary(json!({})).await.is_empty());
     let session = tool(&engine, "start_dictation", json!({})).await.unwrap();
-    tool(&engine, "set_settings", json!({"dictation": false}))
+    let chunk = json!({"session":session,"sequence":0,"data":"A".repeat(128000)});
+    tool(&engine, "dictation_audio", chunk.clone())
         .await
         .unwrap();
-    assert!(
-        tool(
-            &engine,
-            "dictation_audio",
-            json!({"session":session,"sequence":0,"data":"cGNtIQ=="})
-        )
+    assert!(tool(&engine, "dictation_audio", chunk).await.is_err());
+    let finish = json!({"session":session,"sequence":1,"sampleRate":48000});
+    let result = tool(&engine, "finish_dictation", finish.clone())
         .await
-        .is_err()
-    );
+        .unwrap();
+    assert_eq!(result["text"], "");
+    assert!(tool(&engine, "finish_dictation", finish).await.is_err());
     engine.shutdown().await.unwrap();
 }

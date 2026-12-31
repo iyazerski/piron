@@ -23,12 +23,6 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         .filter(|_| piron_process::state_dir_override().is_none())
         .map(Path::to_owned);
     let extensions = extensions_dir(&exe)?;
-    let speech = match bundle_of(&exe) {
-        Some(app) => app.join("Contents/Helpers/sten"),
-        None => extensions.with_file_name("sten"),
-    };
-    #[cfg(windows)]
-    let speech = speech.with_extension("exe");
     let config = Config {
         pi: piron_process::find_pi().context("can't find pi: install it from https://pi.dev")?,
         sessions_dir: agent_dir.join("sessions"),
@@ -38,7 +32,6 @@ pub async fn run(state_dir: PathBuf) -> Result<()> {
         home,
         app,
         extensions,
-        speech,
         #[cfg(target_os = "macos")]
         secrets: SecretStore::Keychain,
         #[cfg(not(target_os = "macos"))]

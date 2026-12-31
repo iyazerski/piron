@@ -41,11 +41,12 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
   const micBtn = h("button", { class: "mic", "aria-label": "Dictate", onclick: () => dictate() }, icon("mic"));
   let dictation = null;
   const recTime = h("span", { class: "rec-time" }, "0:00");
+  const progress = h("span", {}, "Preparing…");
   const recorder = h("div", { class: "recorder", "aria-live": "polite" },
     h("div", { class: "wave", "aria-label": "Listening" }, Array.from({ length: 72 }, (_, i) =>
       h("i", { style: { "--h": (0.3 + ((i * 37) % 70) / 100).toFixed(2), "--d": `${380 + ((i * 53) % 320)}ms`, "--o": `-${(i * 97) % 600}ms` } }))),
     recTime,
-    h("span", { class: "rec-busy" }, glyph("pulse"), "Transcribing…"));
+    h("span", { class: "rec-busy" }, glyph("pulse"), progress));
   const composerTarget = () => isDraft ? (draft.project ? { project: draft.project } : {}) : { chat: id };
   const menu = completions(textarea, currentMac, composerTarget);
   let attached = [];
@@ -87,9 +88,10 @@ export function messageComposer({ id, draft, currentMac, modelChip, isWorking, s
     haptic(5);
     const mac = currentMac();
     let clock;
-    const session = record(mac, composerTarget(), state => {
+    const session = record(state => {
       if (gone) return;
       clearInterval(clock);
+      progress.textContent = state;
       const listening = state === "recording";
       micBtn.classList.toggle("on", listening);
       micBtn.setAttribute("aria-label", listening ? "Stop dictating" : "Dictate");

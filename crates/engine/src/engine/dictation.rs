@@ -63,7 +63,7 @@ enum CommandMessage {
     Warm,
     Transcribe {
         recording: Recording,
-        rate: Option<u32>,
+        rate: u32,
         reply: oneshot::Sender<Result<String>>,
     },
 }
@@ -75,11 +75,11 @@ impl Engine {
 
     pub(super) fn configure_dictation(&self, enabled: bool) {
         *self.speech() = enabled.then(|| {
-            let binary = self.config().speech.clone();
+            let models = self.config().state_dir.join("tinyasr");
             let (updates, status) = watch::channel(Status::Downloading(0));
             let (commands, requests) = mpsc::channel(4);
             let task = tokio::spawn(async move {
-                worker::serve(&binary, updates, requests).await;
+                worker::serve(&models, updates, requests).await;
             });
             Service {
                 task,
@@ -174,7 +174,7 @@ impl Engine {
         );
         recording.audio.extend_from_slice(&bytes);
         recording.sequence += 1;
-        // One queued warm-up is enough. Never crowd out a finish while Ribbon loads.
+        // One queued warm-up is enough. Never crowd out a finish while TinyASR loads.
         if service.commands.capacity() == service.commands.max_capacity() {
             let _ = service.commands.try_send(CommandMessage::Warm);
         }
@@ -185,7 +185,7 @@ impl Engine {
         &self,
         id: &str,
         sequence: usize,
-        rate: Option<u32>,
+        rate: u32,
     ) -> Result<String> {
         let (reply, answer) = oneshot::channel();
         {

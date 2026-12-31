@@ -242,7 +242,6 @@ jobs:
           mkdir -p dist/wsl/piron/bin "$share"
           cp target/release/piron dist/wsl/piron/bin/
           cp LICENSE THIRD_PARTY_LICENSES.md "$share/"
-          scripts/sten.sh "$share"
           (cd extensions && bun run build "$GITHUB_WORKSPACE/$share/pi")
           tar -czf "piron-engine-linux-${{ matrix.arch }}.tar.gz" -C dist/wsl piron
       - uses: actions/upload-artifact@v7

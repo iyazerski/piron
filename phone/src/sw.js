@@ -2,7 +2,7 @@
 
 importScripts("/seal.js");
 
-const SHELL = "piron-shell-v8";
+const SHELL = "piron-shell-v9";
 const FILES = ["/", "/app.css", "/icon.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", event => {
@@ -13,7 +13,7 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== SHELL) await caches.delete(key);
+    for (const key of await caches.keys()) if (key.startsWith("piron-shell-") && key !== SHELL) await caches.delete(key);
     await self.clients.claim();
   })());
 });

@@ -107,7 +107,7 @@ test("Codemode keeps helper code out of headers and shows nested calls", async (
   }
 });
 
-test("phone streams mono PCM, flushes the last samples and appends the transcript", async () => {
+test("phone sends mono PCM only to its local worker and appends the transcript", async () => {
   const calls = [];
   const first = Promise.withResolvers();
   let stopped = false;
@@ -118,6 +118,15 @@ test("phone streams mono PCM, flushes the last samples and appends the transcrip
       Object.defineProperty(window.navigator, "mediaDevices", { value: {
         getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }),
       } });
+
+      window.Worker = class {
+        postMessage({ type, samples }) {
+          if (type === "prepare") this.onmessage({ data: { type: "ready" } });
+          if (type === "audio") { calls.push(samples); first.resolve(); }
+          if (type === "finish") this.onmessage({ data: { type: "result", text: "Fix Piron." } });
+        }
+        terminate() {}
+      };
 
       // Run the actual worklet with a synthetic microphone, including a partial final block.
       const { port1, port2 } = new MessageChannel();
@@ -149,9 +158,6 @@ test("phone streams mono PCM, flushes the last samples and appends the transcrip
       if (path.startsWith("/api/watch/")) return new Promise(() => {});
       const { data, request } = await openCall(options);
       if (request.tool.includes("dictation")) calls.push(request);
-      if (request.tool === "dictation_audio") first.resolve();
-      if (request.tool === "start_dictation") return reply(data, { ok: "recording" });
-      if (request.tool === "finish_dictation") return reply(data, { ok: { text: "Fix Piron." } });
       return reply(data, { ok: {} });
     },
   });
@@ -165,32 +171,36 @@ test("phone streams mono PCM, flushes the last samples and appends the transcrip
     mic.click();
     await phone.waitFor(() => input.value === "Now Fix Piron.");
     expect(stopped).toBe(true);
-    const pcm = new Int16Array(32000).fill(16384);
-    expect(calls).toEqual([
-      { tool: "start_dictation", args: { chat: "test" } },
-      { tool: "dictation_audio", args: { session: "recording", sequence: 0, data: new Uint8Array(pcm.buffer).toBase64() } },
-      { tool: "dictation_audio", args: { session: "recording", sequence: 1, data: "AIAAAP9/" } },
-      { tool: "finish_dictation", args: { session: "recording", sequence: 2, sampleRate: 16000 } },
-    ]);
+    expect(calls).toEqual([new Float32Array(32000).fill(0.5), Float32Array.of(-1, 0, 1)]);
   } finally { await phone.close(); }
 });
 
-test("disabled dictation keeps the mic visible without requesting permission", async () => {
+test("declining the local model download leaves the phone microphone off", async () => {
+  let terminated = false;
   const phone = await mountPhone({
     url: "https://relay.example/#/m/mac/chat/test",
+    setup({ window }) {
+      window.AudioWorkletNode = class {};
+      Object.defineProperty(window.navigator, "mediaDevices", { value: {
+        getUserMedia: () => { throw new Error("Unexpected microphone access"); },
+      } });
+      window.confirm = () => false;
+      window.Worker = class {
+        postMessage() { this.onmessage({ data: { type: "confirm" } }); }
+        terminate() { terminated = true; }
+      };
+    },
     fetch: async (path, options, { openCall, reply }) => {
       if (path.startsWith("/api/watch/")) return new Promise(() => {});
-      const { data, request } = await openCall(options);
-      return reply(data, request.tool === "start_dictation"
-        ? { error: "Enable Dictation in Settings → General on your computer first." } : { ok: {} });
+      const { data } = await openCall(options);
+      return reply(data, { ok: {} });
     },
   });
   try {
     bootMac(phone);
     const mic = phone.document.querySelector('[aria-label="Dictate"]');
     mic.click();
-    await phone.waitFor(() => phone.document.body.textContent.includes("Settings → General"));
-    expect(mic.disabled).toBe(false);
+    await phone.waitFor(() => terminated && !mic.disabled);
   } finally { await phone.close(); }
 });
 

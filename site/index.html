@@ -906,14 +906,14 @@
           <details>
             <summary>Where do my code, prompts, and audio go?</summary>
             <div class="faq-body">
-              <p>Prompts and files go straight from your computer to the model provider you picked. Dictation runs locally and never saves recordings. No analytics or crash reports are sent anywhere. See the <a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">privacy policy</a> for details.</p>
+              <p>Prompts and files go straight from your computer to the model provider you picked. Piron transcribes on the device you’re using and doesn’t save recordings. No analytics or crash reports are sent anywhere. See the <a href="https://github.com/iyazerski/piron/blob/main/PRIVACY.md">privacy policy</a> for details.</p>
             </div>
           </details>
 
           <details>
             <summary>Is the phone app safe to expose over the internet?</summary>
             <div class="faq-body">
-              <p>You don’t open any ports or run a VPN. Your computer dials out to a small relay (<code>piron.iyazerski.dev</code> by default), phones sign in with a passkey, and chats, tool calls, and audio are end-to-end encrypted with AES-256-GCM. The relay does serve the phone web app’s code, so you can <a href="https://github.com/iyazerski/piron/blob/main/relay/README.md">host your own</a> if you’d rather not use the default one.</p>
+              <p>You don’t open any ports or run a VPN. Your computer dials out to a small relay (<code>piron.iyazerski.dev</code> by default), phones sign in with a passkey, and chats and tool calls are end-to-end encrypted with AES-256-GCM. Dictation audio stays on your phone. The relay does serve the phone web app’s code, so you can <a href="https://github.com/iyazerski/piron/blob/main/relay/README.md">host your own</a> if you’d rather not use the default one.</p>
             </div>
           </details>
         </div>

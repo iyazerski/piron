@@ -62,7 +62,11 @@ Choose **Link new phone** in Settings and scan the QR code to sign in with a pas
 <details>
 <summary><b>How do I enable dictation?</b></summary>
 
-On your computer, turn on **Settings → General → Dictation** to download [TinyASR](https://github.com/dkaraush/tinyasr) (~35 MB). On your phone, tap the microphone and confirm the separate download (~36 MB). Each device transcribes English locally for up to five minutes at a time. Turning desktop dictation off keeps the downloaded files.
+On your computer, turn on **Settings → General → Dictation** to download [TinyASR](https://github.com/dkaraush/tinyasr) (~35 MB). Turning it off keeps the downloaded files.
+
+On your phone, tap the microphone and confirm the separate download (~36 MB). You don't need to enable desktop dictation. If you host your own relay, update it to serve the latest phone app.
+
+Each device transcribes English locally for up to five minutes at a time. Audio never goes through the relay.
 
 </details>
 <details>

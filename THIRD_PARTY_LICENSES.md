@@ -1630,7 +1630,7 @@ Used by:
 
 Used by:
 - moxcms 0.8.2
-- pxfm 0.2.4
+- pxfm 0.2.5
 
 ```text
                                  Apache License
@@ -3324,7 +3324,7 @@ limitations under the License.
 ## Apache License 2.0
 
 Used by:
-- reqwest 0.13.5
+- reqwest 0.13.6
 
 ```text
                               Apache License
@@ -5431,7 +5431,7 @@ Used by:
 - base64 0.21.7
 - base64 0.22.1
 - base64 0.23.1
-- bitflags 2.13.2
+- bitflags 2.13.4
 - cfg-if 1.0.5
 - core-foundation-sys 0.8.7
 - core-foundation 0.10.1
@@ -5472,7 +5472,7 @@ Used by:
 - serde_with 3.25.0
 - serde_with_macros 3.25.0
 - signal-hook-registry 1.4.9
-- smallvec 1.16.7
+- smallvec 1.16.8
 - socket2 0.6.7
 - stable_deref_trait 1.2.1
 - tempfile 3.27.0
@@ -5481,7 +5481,7 @@ Used by:
 - unicase 2.10.0
 - unicode-segmentation 1.14.0
 - url 2.5.9
-- uuid 1.30.0
+- uuid 1.30.1
 - xdg 2.5.2
 
 ```text
@@ -7740,17 +7740,17 @@ Used by:
 - serde 1.0.230
 - serde_core 1.0.230
 - serde_derive 1.0.230
-- serde_json 1.0.157
+- serde_json 1.0.158
 - serde_path_to_error 0.1.20
 - serde_urlencoded 0.7.1
 - shlex 2.0.1
 - syn 2.0.119
-- syn 3.0.11
+- syn 3.0.14
 - sync_wrapper 1.0.3
 - thiserror-impl 1.0.69
-- thiserror-impl 2.0.24
+- thiserror-impl 2.0.28
 - thiserror 1.0.69
-- thiserror 2.0.24
+- thiserror 2.0.28
 - time-core 0.1.9
 - time-macros 0.2.32
 - time 0.3.55
@@ -9143,7 +9143,7 @@ pub(super) mod x86_64;
 ## ISC License
 
 Used by:
-- inotify-sys 0.1.8
+- inotify-sys 0.1.9
 
 ```text
 Copyright (c) Hanno Braun and contributors
@@ -9409,7 +9409,7 @@ THE SOFTWARE.
 ## MIT License
 
 Used by:
-- plist 1.11.0
+- plist 1.11.1
 
 ```text
 Copyright (c) 2015 Edward Barnard
@@ -9778,7 +9778,7 @@ DEALINGS IN THE SOFTWARE.
 ## MIT License
 
 Used by:
-- tower-http 0.6.11
+- tower-http 0.7.1
 
 ```text
 Copyright (c) 2019-2021 Tower Contributors
@@ -9863,7 +9863,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## MIT License
 
 Used by:
-- hyper-util 0.1.22
+- hyper-util 0.1.23
 
 ```text
 Copyright (c) 2023-2025 Sean McArthur
@@ -10120,7 +10120,6 @@ Used by:
 - rune-cpu-boot 0.0.1
 - rune-dbus 0.0.1
 - rune-deflate 0.1.0
-- rune-devtools 0.0.1
 - rune-edit 0.0.1
 - rune-el 0.0.1
 - rune-font 0.1.0
@@ -10495,13 +10494,13 @@ SOFTWARE.
 ## MIT License
 
 Used by:
-- data-encoding 2.11.1
+- data-encoding 2.12.0
 
 ```text
 The MIT License (MIT)
 
-Copyright (c) 2015-2020 Julien Cretin
-Copyright (c) 2017-2020 Google Inc.
+Copyright (c) 2015 Julien Cretin
+Copyright (c) 2017 Google Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -10520,38 +10519,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-```
-
-## MIT License
-
-Used by:
-- quick-xml 0.42.0
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2016 Johann Tuffe
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 
 ```
 
@@ -10643,6 +10610,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## MIT License
+
+Used by:
+- quick-xml 0.43.0
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2016 Johann Tuffe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
 ```
 
 ## Mozilla Public License 2.0

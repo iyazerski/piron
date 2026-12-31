@@ -9,10 +9,7 @@ out=$3
 id=dev.iyazerski.piron
 app="$out/Piron.app"
 rm -rf "$app"
-scripts/sten.sh
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
-cp target/sten "$app/Contents/Helpers/"
-cp target/sten-notices.txt "$app/Contents/Resources/"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/piron"
 cp assets/macos/Piron.icns "$app/Contents/Resources/Piron.icns"
 cp LICENSE THIRD_PARTY_LICENSES.md "$app/Contents/Resources/"
@@ -27,7 +24,6 @@ fi
 if [[ "${PIRON_SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
   sign_args+=(--options runtime --timestamp)
 fi
-codesign "${sign_args[@]}" --identifier "$id.sten" "$app/Contents/Helpers/sten"
 if [[ "${PIRON_SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
   sign_args+=(--entitlements assets/macos/entitlements.plist)
 fi

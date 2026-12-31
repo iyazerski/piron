@@ -76,7 +76,7 @@ impl Listening {
                     if data.is_empty() || failed.load(Ordering::Relaxed) {
                         return;
                     }
-                    // Sten accepts mono signed 16-bit PCM at the device's sample rate.
+                    // Send mono signed 16-bit PCM at the device's sample rate.
                     let count = data.len() / channels;
                     let mut bytes = Vec::with_capacity(count * 2);
                     let mut power = 0.0;

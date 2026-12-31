@@ -86,7 +86,6 @@ install -m 0644 assets/linux/dev.iyazerski.piron.desktop "$stage/share/applicati
 install -m 0644 site/icon.svg "$stage/share/icons/hicolor/scalable/apps/dev.iyazerski.piron.svg"
 install -m 0644 site/icon.png "$stage/share/icons/hicolor/512x512/apps/dev.iyazerski.piron.png"
 
-scripts/sten.sh "$share"
 abs_share=$(cd "$share" && pwd)
 (cd extensions && bun install --frozen-lockfile >/dev/null && bun run build "$abs_share/pi" >/dev/null)
 

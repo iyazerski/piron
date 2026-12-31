@@ -128,10 +128,6 @@ impl Tool {
                 | Self::ComposerInfo
                 | Self::ListSkills
                 | Self::SearchFiles
-                | Self::StartDictation
-                | Self::DictationAudio
-                | Self::FinishDictation
-                | Self::CancelDictation
                 | Self::GetSettings
         )
     }
@@ -934,7 +930,7 @@ struct AudioArgs {
 struct FinishArgs {
     session: String,
     sequence: usize,
-    sample_rate: Option<u32>,
+    sample_rate: u32,
 }
 
 fn context_usage(composer: &Composer) -> Value {

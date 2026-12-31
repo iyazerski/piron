@@ -183,11 +183,7 @@ fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {
         assert!(has_text(&ui.elements(), "Run pi in"));
     }
     assert!(super::has_label(&ui.elements(), "Dictation"));
-    let size = if cfg!(target_os = "macos") {
-        "556 MB"
-    } else {
-        "508 MB"
-    };
+    let size = "35 MB";
     assert!(
         ui.elements()
             .iter()
@@ -202,7 +198,7 @@ fn dictation_is_discoverable_before_opt_in_and_shows_download_progress() {
     settle(&mut ui);
     assert!(has_text(
         &ui.elements(),
-        &format!("Downloading Ribbon… 42% of {size}")
+        &format!("Downloading TinyASR… 42% of {size}")
     ));
 }
 

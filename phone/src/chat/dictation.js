@@ -1,19 +1,15 @@
-import { call } from "../data/transport.js";
-
-export function record(mac, target, show) {
-  let stop, session, sequence = 0, pending = Promise.resolve();
+export function record(show) {
+  let stop, worker, pending = Promise.resolve();
+  const ready = Promise.withResolvers();
+  const result = Promise.withResolvers();
   const control = {
     cancelled: false,
     stop() { stop?.(); stop = null; },
-    abort() { this.cancelled = true; this.stop(); },
+    abort() { this.cancelled = true; this.stop(); result.resolve(); },
   };
 
   async function capture() {
-    if (!window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error("This browser doesn't support microphone recording.");
-    }
-
-    // Avoid call processing and lossy MediaRecorder codecs. Sten uses 16 kHz mono PCM.
+    // Avoid call processing and lossy MediaRecorder codecs. TinyASR expects 16 kHz mono PCM.
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
@@ -46,9 +42,17 @@ export function record(mac, target, show) {
         if (!samples.length || control.cancelled) return;
         pending = pending.then(async () => {
           if (control.cancelled) return;
-          const data = new Uint8Array(samples.buffer).toBase64();
-          await call(mac, "dictation_audio", { session, sequence, data });
-          sequence++;
+          let pcm = samples;
+          if (context.sampleRate !== 16000) {
+            const offline = new OfflineAudioContext(1, Math.ceil(samples.length * 16000 / context.sampleRate), 16000);
+            const source = offline.createBufferSource();
+            source.buffer = offline.createBuffer(1, samples.length, context.sampleRate);
+            source.buffer.copyToChannel(samples, 0);
+            source.connect(offline.destination);
+            source.start();
+            pcm = (await offline.startRendering()).getChannelData(0).slice();
+          }
+          worker.postMessage({ type: "audio", samples: pcm }, [pcm.buffer]);
         });
         pending.catch(stopped.reject);
       };
@@ -64,7 +68,7 @@ export function record(mac, target, show) {
       limit = setTimeout(control.stop, 299000);
       show("recording");
       await stopped.promise;
-      return context.sampleRate;
+      await pending;
     } finally {
       stop = null;
       clearTimeout(limit);
@@ -74,21 +78,40 @@ export function record(mac, target, show) {
   }
 
   async function run() {
-    // Ask before prompting for microphone permission. A linked phone cannot enable dictation.
-    session = await call(mac, "start_dictation", target);
+    if (!window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("This browser doesn't support microphone recording.");
+    }
+    worker = new window.Worker("/chat/asr.js");
+    worker.onerror = () => result.reject(new Error("Couldn't start TinyASR."));
+    worker.onmessage = ({ data }) => {
+      if (control.cancelled) return;
+      switch (data.type) {
+        case "confirm":
+          if (!window.confirm("Download TinyASR (~36 MB) to transcribe English on this phone? Audio stays on this device.")) {
+            return control.abort();
+          }
+          show("Downloading TinyASR…");
+          worker.postMessage({ type: "prepare", download: true });
+          break;
+        case "ready": ready.resolve(); break;
+        case "result": result.resolve(data.text); break;
+        case "error": result.reject(new Error(data.message)); break;
+      }
+    };
+    worker.postMessage({ type: "prepare" });
+    await ready.promise;
     if (control.cancelled) return;
-    const sampleRate = await capture();
+    await capture();
     if (control.cancelled) return;
-    show("transcribing");
-    await pending;
-    if (control.cancelled) return;
-    const result = await call(mac, "finish_dictation", { session, sequence, sampleRate });
-    session = null;
-    return result.text;
+    show("Transcribing…");
+    worker.postMessage({ type: "finish" });
   }
 
-  control.result = run().finally(() => {
-    if (session) call(mac, "cancel_dictation", { session }).catch(() => {});
+  show("Preparing TinyASR…");
+  run().catch(result.reject);
+  control.result = result.promise.finally(() => {
+    worker?.terminate();
+    stop?.();
   });
   return control;
 }

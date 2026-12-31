@@ -62,11 +62,7 @@ Choose **Link new phone** in Settings and scan the QR code to sign in with a pas
 <details>
 <summary><b>How do I enable dictation?</b></summary>
 
-Turn on **Settings → General → Dictation**. [Sten](https://github.com/iyazerski/sten) downloads [Ribbon 1 Clean](https://huggingface.co/OpenWhispr/ribbon-1) if needed. Your computer transcribes up to five minutes at a time, including audio from a linked phone. Turning dictation off stops the worker and keeps the model for other apps.
-
-- **Mac:** Apple silicon, macOS 14 or newer (~556 MB).
-- **Windows:** x64 Windows (~508 MB). No WSL required.
-- **Linux and WSL:** x64 Linux with glibc 2.38 or newer, such as Ubuntu 24.04 (~508 MB).
+On your computer, turn on **Settings → General → Dictation** to download [TinyASR](https://github.com/dkaraush/tinyasr) (~35 MB). On your phone, tap the microphone and confirm the separate download (~36 MB). Each device transcribes English locally for up to five minutes at a time. Turning desktop dictation off keeps the downloaded files.
 
 </details>
 <details>
@@ -89,7 +85,7 @@ Existing WSL installs stay on WSL. To switch, go to **Settings → General → R
 
 ## Build from source
 
-Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Linux desktop builds also need ALSA development headers (`libasound2-dev` on Ubuntu). `make engine` downloads the [pinned Sten binary](scripts/sten.sh) on supported platforms, not the dictation model.
+Requires [Rust](https://rustup.rs) and [Bun](https://bun.sh). Linux desktop builds also need ALSA development headers (`libasound2-dev` on Ubuntu).
 
 ```sh
 make test

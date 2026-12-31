@@ -16,15 +16,11 @@ trap 'exit 1' HUP INT TERM
 mkdir -p "$work/payload/piron/bin" "$work/payload/piron/share/piron/pi" "$work/home/.pi/agent"
 cp "$binary" "$work/payload/piron/bin/piron"
 strip "$work/payload/piron/bin/piron"
-cp target/sten target/sten-notices.txt "$work/payload/piron/share/piron/"
 printf 'bundled extension\n' > "$work/payload/piron/share/piron/pi/extension.js"
 printf '{"keep":"my pi settings"}\n' > "$work/home/.pi/agent/settings.json"
 tar -czf "$work/engine.tar.gz" -C "$work/payload" piron
 
 HOME="$work/home" sh -c "$(cat scripts/wsl-install.sh)" sh "$version" < "$work/engine.tar.gz"
-share="$work/home/.local/share/piron"
-test -s "$share/sten-notices.txt"
-STEN_MODEL_DIR="$work/empty-models" "$share/sten" status | grep -Fx '{"installed":false}'
 # Like a version manager, put pi on PATH only in the login shell. Startup
 # chatter must not hide it, and clicking install again must not reinstall it.
 mkdir "$work/home/node tools"
